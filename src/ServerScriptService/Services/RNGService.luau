@@ -14,6 +14,7 @@ local RNGService = {}
 type PlayerRNGState = {
 	collection: { [string]: boolean },
 	activeVariant: string,
+	activeKing: string,
 	equipped: { Weapon: string, Armor: string },
 	shards: number,
 }
@@ -153,6 +154,7 @@ function RNGService.InitPlayer(player: Player, savedRNG: any?)
 		StandardWorker = true,
 	}
 	local active = "Standard"
+	local activeKing = "VillageKing"
 	local equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" }
 	local shards = 0
 
@@ -166,6 +168,9 @@ function RNGService.InitPlayer(player: Player, savedRNG: any?)
 		end
 		if type(savedRNG.activeVariant) == "string" and col[savedRNG.activeVariant] and Config.RNG.KEEP_VARIANTS[savedRNG.activeVariant] then
 			active = savedRNG.activeVariant
+		end
+		if type(savedRNG.activeKing) == "string" and col[savedRNG.activeKing] and Config.RNG.KINGS[savedRNG.activeKing] then
+			activeKing = savedRNG.activeKing
 		end
 		if type(savedRNG.equipped) == "table" then
 			if type(savedRNG.equipped.Weapon) == "string" and col[savedRNG.equipped.Weapon] and Config.RNG.EQUIPMENT[savedRNG.equipped.Weapon] then
@@ -181,6 +186,7 @@ function RNGService.InitPlayer(player: Player, savedRNG: any?)
 	playerStates[player.UserId] = {
 		collection = col,
 		activeVariant = active,
+		activeKing = activeKing,
 		equipped = equipped,
 		shards = shards,
 	}
@@ -219,9 +225,15 @@ function RNGService.Serialize(player: Player)
 	return {
 		collection = colCopy,
 		activeVariant = st.activeVariant,
+		activeKing = st.activeKing,
 		equipped = { Weapon = st.equipped.Weapon, Armor = st.equipped.Armor },
 		shards = st.shards,
 	}
+end
+
+function RNGService.GetActiveKing(player: Player): string
+	local st = playerStates[player.UserId]
+	return if st and st.activeKing then st.activeKing else "VillageKing"
 end
 
 function RNGService.GetSummary(player: Player)
@@ -230,6 +242,7 @@ function RNGService.GetSummary(player: Player)
 		return {
 			collection = { Standard = true, WoodenSword = true, LeatherArmor = true, VillageKing = true, StandardWorker = true },
 			activeVariant = "Standard",
+			activeKing = "VillageKing",
 			equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
 			shards = 0,
 		}
@@ -237,6 +250,7 @@ function RNGService.GetSummary(player: Player)
 	return {
 		collection = st.collection,
 		activeVariant = st.activeVariant,
+		activeKing = st.activeKing,
 		equipped = st.equipped,
 		shards = st.shards,
 	}
@@ -474,6 +488,31 @@ function RNGService.EquipKeepVariant(player: Player, variantId: any): (boolean, 
 	if plot then
 		PlotService.ApplyKeepVariantVisual(plot.plotId, def.bannerColor)
 	end
+	return true, nil
+end
+
+-- G5.1 Server-authoritative King selection (preserves Equipment, never heals King — caller checks safe village & flushes PassiveGold)
+function RNGService.EquipKing(player: Player, kingId: any): (boolean, string?)
+	local sessOk, sessErr = checkSessionAllowed(player)
+	if not sessOk then
+		return false, sessErr
+	end
+	if type(kingId) ~= "string" or kingId == "" then
+		return false, "Geçersiz kral kimliği"
+	end
+	local def = Config.RNG.KINGS[kingId]
+	if not def or def.category ~= "King" or def.enabled == false then
+		return false, "Geçersiz veya devre dışı kral"
+	end
+	local st = playerStates[player.UserId]
+	if not st or not st.collection[kingId] then
+		return false, "Bu krala sahip değilsin"
+	end
+	local unlockOk, unlockErr = checkContentUnlock(player, def)
+	if not unlockOk then
+		return false, unlockErr
+	end
+	st.activeKing = kingId
 	return true, nil
 end
 

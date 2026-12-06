@@ -45,6 +45,7 @@ local simpleAutoBalanceFunc = ensureRemote("RemoteFunction", "SimpleAutoBalance"
 local rollKeepVariantFunc = ensureRemote("RemoteFunction", "RollKeepVariant") :: RemoteFunction
 local rollTableFunc = ensureRemote("RemoteFunction", "RollTable") :: RemoteFunction
 local equipKeepVariantFunc = ensureRemote("RemoteFunction", "EquipKeepVariant") :: RemoteFunction
+local equipKingFunc = ensureRemote("RemoteFunction", "EquipKing") :: RemoteFunction
 local unlockVariantWithShardsFunc = ensureRemote("RemoteFunction", "UnlockVariantWithShards") :: RemoteFunction
 local rollEquipmentFunc = ensureRemote("RemoteFunction", "RollEquipment") :: RemoteFunction
 local equipItemFunc = ensureRemote("RemoteFunction", "EquipItem") :: RemoteFunction
@@ -711,6 +712,26 @@ equipKeepVariantFunc.OnServerInvoke = function(player: Player, variantId: any)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
 	local ok, reason = RNGService.EquipKeepVariant(player, variantId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, state = st }
+end
+
+equipKingFunc.OnServerInvoke = function(player: Player, kingId: any)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	if not KingService.IsKingInSafeVillage(player) then
+		return { ok = false, reason = "Kral yalnızca güvenli köy alanında değiştirilebilir" }
+	end
+	-- G5.1 Section 14 / G5-T14: Flush passive Gold at old rate BEFORE swapping King (e.g. MerchantKing)
+	PassiveIncomeService.FlushNow(player)
+	local ok, reason = RNGService.EquipKing(player, kingId)
+	if ok then
+		KingService.RefreshStats(player)
+		CombatService.RefreshSoldierStats(player)
+	end
 	local st = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, st)

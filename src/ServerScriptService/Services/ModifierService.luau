@@ -22,20 +22,54 @@ function ModifierService.GetMiningSpeedBonus(player: Player): number
 	return math.clamp(lv * (def and def.bonusPerLevel or 0.10), 0, 2.0)
 end
 
+local function getActiveKingModifiers(player: Player): { [string]: number }
+	local kingId = RNGService.GetActiveKing(player)
+	local def = Config.RNG.KINGS[kingId]
+	return (def and def.modifiers) or {}
+end
+
+function ModifierService.GetKingWoodGatherBonus(player: Player): number
+	local m = getActiveKingModifiers(player)
+	return math.clamp((m.woodGatherSpeed or 0) + (m.allGatherSpeed or 0), 0, 1.0)
+end
+
+function ModifierService.GetKingMiningGatherBonus(player: Player): number
+	local m = getActiveKingModifiers(player)
+	return math.clamp((m.miningSpeed or 0) + (m.allGatherSpeed or 0), 0, 1.0)
+end
+
+function ModifierService.GetKingFoodGatherBonus(player: Player): number
+	local m = getActiveKingModifiers(player)
+	return math.clamp(m.allGatherSpeed or 0, 0, 1.0)
+end
+
+function ModifierService.GetKingPassiveGoldBonus(player: Player): number
+	local m = getActiveKingModifiers(player)
+	return math.clamp(m.passiveGoldBonus or 0, 0, 1.0)
+end
+
+function ModifierService.GetKingSoldierDamageBonus(player: Player): number
+	local m = getActiveKingModifiers(player)
+	return math.clamp(m.soldierDamageBonus or 0, 0, 1.0)
+end
+
 -- Gather time = baseGatherTime / (1 + speedBonus), clamped to safe minimum
 function ModifierService.GetWorkerGatherTime(player: Player, resType: string?): number
 	if resType == "Wood" then
 		local base = Config.WORKER.WOOD_GATHER_TIME
-		local bonus = ModifierService.GetWoodGatherSpeedBonus(player)
+		local bonus = math.clamp(ModifierService.GetWoodGatherSpeedBonus(player) + ModifierService.GetKingWoodGatherBonus(player), 0, 2.5)
 		local minT = (Config.SKILLS.WoodGatherSpeed and Config.SKILLS.WoodGatherSpeed.minGatherTime) or 0.8
 		return math.max(minT, base / (1 + bonus))
 	elseif resType == "Stone" then
 		local base = Config.WORKER.STONE_GATHER_TIME
-		local bonus = ModifierService.GetMiningSpeedBonus(player)
+		local bonus = math.clamp(ModifierService.GetMiningSpeedBonus(player) + ModifierService.GetKingMiningGatherBonus(player), 0, 2.5)
 		local minT = (Config.SKILLS.MiningSpeed and Config.SKILLS.MiningSpeed.minGatherTime) or 1.0
 		return math.max(minT, base / (1 + bonus))
+	else
+		local base = Config.WORKER.FOOD_GATHER_TIME
+		local bonus = ModifierService.GetKingFoodGatherBonus(player)
+		return math.max(0.8, base / (1 + bonus))
 	end
-	return Config.WORKER.FOOD_GATHER_TIME
 end
 
 -- Carry capacity = baseAmount + flat additive bonus (never exceeds physical ResourceService remaining)
@@ -104,7 +138,8 @@ function ModifierService.GetGoldIncomeBonus(player: Player): number
 	local def = Config.SKILLS.TaxEfficiency
 	local lv = SkillService.GetLevel(player, "TaxEfficiency")
 	local perLv = (def and def.bonusPerLevel) or 0.10
-	return math.clamp(lv * perLv, 0, 5.0)
+	local kingBonus = ModifierService.GetKingPassiveGoldBonus(player)
+	return math.clamp(lv * perLv + kingBonus, 0, 5.0)
 end
 
 function ModifierService.GetGoldIncomeMultiplier(player: Player): number
@@ -121,10 +156,11 @@ function ModifierService.GetEffectiveGoldPerMinute(player: Player, baseGoldPerMi
 	return baseGoldPerMinute * ModifierService.GetGoldIncomeMultiplier(player)
 end
 
--- W4 Military & Tower modifier hooks (forward-compatible for Military Skill Tree / Merge / W5)
-function ModifierService.GetSoldierDamage(_player: Player, unitType: string): number
+-- W4 / G5.1 Military & Tower modifier hooks (bounded additive King bonus; no double-stacking)
+function ModifierService.GetSoldierDamage(player: Player, unitType: string): number
 	local def = Config.SOLDIER_TYPES[unitType] or Config.SOLDIER_TYPES.Infantry
-	return def.damage
+	local kingBonus = ModifierService.GetKingSoldierDamageBonus(player)
+	return math.max(1, math.round(def.damage * (1 + kingBonus)))
 end
 
 function ModifierService.GetSoldierMaxHealth(_player: Player, unitType: string): number

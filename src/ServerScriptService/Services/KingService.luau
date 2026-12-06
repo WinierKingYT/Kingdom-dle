@@ -184,6 +184,42 @@ function KingService.InitPlayer(player: Player)
 		lastAttackAt = 0,
 		model = model,
 	}
+	KingService.ApplyKingVariantVisual(player)
+end
+
+function KingService.IsKingInSafeVillage(player: Player): boolean
+	local k = kings[player.UserId]
+	if not k then
+		return true -- No active King entity (e.g., headless mock test without King spawned)
+	end
+	if ResourceService.IsInsideAnyPlot(k.pos) then
+		return true
+	end
+	return (k.pos - k.plotOrigin).Magnitude <= 42
+end
+
+function KingService.ApplyKingVariantVisual(player: Player)
+	local k = kings[player.UserId]
+	if not k or not k.model then
+		return
+	end
+	local kingId = RNGService.GetActiveKing(player)
+	local def = Config.RNG.KINGS[kingId] or Config.RNG.KINGS.VillageKing
+	local vis = def and def.visualRef
+	local robe = k.model:FindFirstChild("Robe")
+	if robe and robe:IsA("BasePart") and vis and vis.robeColor then
+		robe.Color = vis.robeColor
+	end
+	local crown = k.model:FindFirstChild("Crown")
+	if crown and crown:IsA("BasePart") and vis and vis.crownColor then
+		crown.Color = vis.crownColor
+	end
+	local head = k.model:FindFirstChild("Head")
+	local bb = head and head:FindFirstChildOfClass("BillboardGui")
+	local lbl = bb and bb:FindFirstChildOfClass("TextLabel")
+	if lbl and def then
+		lbl.Text = string.format("%s · %s", def.displayName or def.name, player.DisplayName)
+	end
 end
 
 function KingService.GetPosition(userId: number): Vector3?
@@ -198,8 +234,9 @@ function KingService.RefreshStats(player: Player)
 	end
 	local mods = RNGService.GetModifiers(player)
 	k.maxHp = mods.kingMaxHp
-	-- Never heal on armor swap (prevents infinite heal exploit — G4-T09)
+	-- Never heal on armor or King variant swap (prevents infinite heal exploit — G4-T09 / G5-T13)
 	k.hp = math.min(k.hp, k.maxHp)
+	KingService.ApplyKingVariantVisual(player)
 end
 
 function KingService.GetHealth(player: Player): (number, number)

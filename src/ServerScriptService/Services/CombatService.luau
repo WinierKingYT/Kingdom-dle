@@ -381,6 +381,13 @@ function CombatService.SetPlayerFrozen(player: Player, frozen: boolean)
 	frozenUsers[player.UserId] = if frozen then true else nil
 end
 
+-- G5.1: Recompute living soldiers' effective damage from ModifierService (no double-stacking on King swap)
+function CombatService.RefreshSoldierStats(player: Player)
+	for _, s in ipairs(playerSoldiers[player.UserId] or {}) do
+		s.damage = ModifierService.GetSoldierDamage(player, s.unitType)
+	end
+end
+
 function CombatService.DamageMob(attackerPlayer: Player, mobId: string, amount: number): (boolean, string?, boolean)
 	if attackerPlayer and frozenUsers[attackerPlayer.UserId] then
 		return false, "Dünya geçişi sırasında savaş kilitli", false

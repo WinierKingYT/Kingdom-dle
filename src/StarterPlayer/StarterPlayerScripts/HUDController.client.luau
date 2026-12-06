@@ -25,6 +25,7 @@ local simpleWorkerAdjustFunc = Remotes:WaitForChild("SimpleWorkerAdjust") :: Rem
 local simpleAutoBalanceFunc = Remotes:WaitForChild("SimpleAutoBalance") :: RemoteFunction
 local rollKeepVariantFunc = Remotes:WaitForChild("RollKeepVariant") :: RemoteFunction
 local equipKeepVariantFunc = Remotes:WaitForChild("EquipKeepVariant") :: RemoteFunction
+local unlockVariantWithShardsFunc = Remotes:WaitForChild("UnlockVariantWithShards") :: RemoteFunction
 local kingGatherFunc = Remotes:WaitForChild("KingGather") :: RemoteFunction
 local kingAttackFunc = Remotes:WaitForChild("KingAttack") :: RemoteFunction
 local requestLeaderboardFunc = Remotes:WaitForChild("RequestLeaderboard") :: RemoteFunction
@@ -205,7 +206,17 @@ rngOddsLabel.TextWrapped = true
 rngOddsLabel.Font = Enum.Font.Gotham
 rngOddsLabel.TextSize = 11
 rngOddsLabel.TextColor3 = Color3.fromRGB(210, 220, 236)
-rngOddsLabel.Text = "Oranlar: Standart %60 · Ekonomi %25 (+%25 Üretim) · Askeri %15 (-%20 Asker)"
+-- Generate transparent odds dynamically from Config.RNG.TABLES (G3)
+local rngTable = Config.RNG.TABLES.KeepVariantBanner
+local totalW = 0
+for _, e in ipairs(rngTable.entries) do totalW += e.weight end
+local oddsParts = {}
+for _, e in ipairs(rngTable.entries) do
+	local d = Config.RNG.KEEP_VARIANTS[e.contentId]
+	local pct = math.round((e.weight / math.max(1, totalW)) * 100)
+	table.insert(oddsParts, string.format("%s %%%d", d.name, pct))
+end
+rngOddsLabel.Text = "Oranlar: " .. table.concat(oddsParts, " · ")
 rngOddsLabel.Parent = rngPanel
 
 local rollBtn = Instance.new("TextButton")
@@ -244,11 +255,21 @@ for idx, vid in ipairs({ "Standard", "Economy", "Military" }) do
 	b.Parent = rngPanel
 	addCorner(b, 6)
 	b.Activated:Connect(function()
-		local ok, res = pcall(function() return equipKeepVariantFunc:InvokeServer(vid) end)
-		if ok and res and res.ok then
-			feedbackEvent:Fire({ ok = true, text = def.name .. " aktif edildi!" })
+		local owned = currentState.rng and currentState.rng.collection and currentState.rng.collection[vid]
+		if owned then
+			local ok, res = pcall(function() return equipKeepVariantFunc:InvokeServer(vid) end)
+			if ok and res and res.ok then
+				feedbackEvent:Fire({ ok = true, text = def.name .. " aktif edildi!" })
+			else
+				feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Kuşanılamadı" })
+			end
 		else
-			feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Kuşanılamadı" })
+			local ok, res = pcall(function() return unlockVariantWithShardsFunc:InvokeServer(vid) end)
+			if ok and res and res.ok then
+				feedbackEvent:Fire({ ok = true, text = def.name .. " Parça ile açıldı!" })
+			else
+				feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Açılamadı" })
+			end
 		end
 	end)
 	variantButtons[vid] = b
@@ -950,7 +971,8 @@ local function applyState(st: any)
 					btn.Text = def.name .. " · Kuşan (" .. def.bonusText .. ")"
 				else
 					btn.BackgroundColor3 = Color3.fromRGB(40, 46, 58)
-					btn.Text = def.name .. " · Kilitli (" .. def.bonusText .. ")"
+					local costStr = if (def.shardUnlockCost or 0) > 0 then string.format("Aç: %d Parça", def.shardUnlockCost) else "Kilitli"
+					btn.Text = string.format("%s · %s (%s)", def.name, costStr, def.bonusText)
 				end
 			end
 		end

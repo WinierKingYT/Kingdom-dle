@@ -188,3 +188,14 @@
   - Genel `Attack` hedefleme (`targetId`: `"EnemyCamp"` veya `"Slime_1"`), atomik tek ölüm ödülü (`DamageMob`).
   - `KingService` savaş entegrasyonu (`100 Can`, `18 Hasar`, `F` / `[Saldır (F)]` butonu, yenilgide kayıpsız yeniden doğma).
 - **Studio Senkronizasyonu & Manuel Testler:** `src/` + `default.project.json` tamamen güncel ve Rojo ile hatasız derleniyor. Canlı Studio'da G1.1 + G2'yi tek seferde senkronize etmek için `rojo serve` → Studio `Plugins → Rojo → Connect` ardından Play ile Kral (`K`, `WASD`, `F`), Slime (`Slime_1`) ve askerlerin ortak savaşını test edebilirsin.
+
+---
+
+## 14. G2.1 & G3 General RNG & Collection Foundation Özeti (2026-12-06)
+
+- **Rojo Derleme:**
+  - **G2.1 (`374e245`):** `rojo build` OK (`198.724` bayt).
+  - **G3:** `rojo build` OK (`203.800+` bayt — aşağıda kesin bayt kayıtlı).
+- **G2.1 Uygulananlar:** Kamp hedef izolasyonu, mob `spawnGen` koruması, RTS sağ tık Slime hedefleme, Kral canlı can göstergesi, `PlayerStateService` atomik `UpdateAsync` oturum kilidi + `saveRevision` + çıkış kaydı beklemesi.
+- **G3 Uygulananlar:** `Config.RNG.TABLES.KeepVariantBanner`, `RNGService.RollTable`, sınırlı bellekli (`32`) `requestId` dedup, `RNGService.UnlockWithShards` (`Ekonomi: 100`, `Askeri: 150` Parça) + `UnlockVariantWithShards` remote'u, dinamik olasılık ve doğrudan Parça ile açma butonlu RNG arayüzü.
+- **Manuel / Canlı Studio Testi Gerekenler:** `rojo serve` → Studio `Plugins → Rojo → Connect` ardından Play'de G2-T01..T15 (Slime + Kral + Asker ortak savaşı, kamp fethi izolasyonu, yeniden girişte DataStore `saveRevision`) ve G3 (Roll, Shard ile Ekonomi/Askeri açma, varyant kuşanma) test edilmelidir.

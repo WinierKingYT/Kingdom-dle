@@ -61,3 +61,8 @@
 - **Tarih:** 2026-12-06
 - **G1.1:** `CombatService` (`Return` → `homePos`, `Stop`/`HoldPosition` rota iptali, `AttackCamp` `applied == 0` reddi), `UnitService` (atomik `Move`/`Gather`/`Return` doğrulama + `navVersion` güncellemesi), `NavigationService` (çapraz köşe kontrolü + adım sınırı `CELL * 0.85`), `PlayerStateService` (`sessionLockExpiresAt = 180 sn`, `saveInProgress` kilidi, `120 sn` periyodik kayıt).
 - **G2:** `CombatService` `EnemyCamp` bağımlılığından çıkarılıp genel `targetId` (`EnemyCamp` veya canlı mob `Slime_1`) + ortak `DamageMob` sözleşmesine geçirildi. İlk açık dünya düşmanı `Config.ENEMIES.Slime` (`60 Can`, aggro/leash/respawn, `+15 Odun, +10 Taş, +15 Gıda, +5 Parça`) eklendi. `KingService` ortak savaşa bağlandı (`100 Can`, `18 Hasar`, `F` / `[Saldır]` butonu, yenilgide sıfır kayıpla köyde yeniden doğma).
+
+## DEC-011: G2.1 Regresyon Düzeltmeleri & G3 Genel RNG / Shard Sistemi
+- **Tarih:** 2026-12-06
+- **G2.1:** `CombatService` kamp karşı saldırısı ve fetih sıfırlaması yalnızca `EnemyCamp` hedefindeki askerlere sınırlandı; mob yeniden doğuşları `spawnGen` sayacıyla eski emirlerden ayrıldı; RTS sağ tık `Mobs` klasöründen `MobId` çözümleyerek `targetId` gönderir; `KingService.GetHealth` + HUD canlı Kral canı eklendi; `PlayerStateService` `UpdateAsync` ile atomik `saveRevision` oturum sahipliği ve derin kopya snapshot kullanır.
+- **G3:** `Config.RNG.TABLES` ile veri odaklı genel Roll tabloları (`RNGService.RollTable`), sınırlı bellekli (`MAX_DEDUP_IDS = 32`) FIFO mükerrer koruma, `RNGService.UnlockWithShards` (`Ekonomi: 100 Parça`, `Askeri: 150 Parça`) ve `Config.RNG.TABLES` üzerinden dinamik olasılık gösteren RNG arayüzü eklendi.

@@ -44,6 +44,7 @@ local simpleWorkerAdjustFunc = ensureRemote("RemoteFunction", "SimpleWorkerAdjus
 local simpleAutoBalanceFunc = ensureRemote("RemoteFunction", "SimpleAutoBalance") :: RemoteFunction
 local rollKeepVariantFunc = ensureRemote("RemoteFunction", "RollKeepVariant") :: RemoteFunction
 local equipKeepVariantFunc = ensureRemote("RemoteFunction", "EquipKeepVariant") :: RemoteFunction
+local unlockVariantWithShardsFunc = ensureRemote("RemoteFunction", "UnlockVariantWithShards") :: RemoteFunction
 local kingMoveEvent = ensureRemote("RemoteEvent", "KingMoveInput") :: RemoteEvent
 local kingGatherFunc = ensureRemote("RemoteFunction", "KingGather") :: RemoteFunction
 local kingAttackFunc = ensureRemote("RemoteFunction", "KingAttack") :: RemoteFunction
@@ -321,6 +322,15 @@ end
 
 equipKeepVariantFunc.OnServerInvoke = function(player: Player, variantId: any)
 	local ok, reason = RNGService.EquipKeepVariant(player, variantId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, state = st }
+end
+
+unlockVariantWithShardsFunc.OnServerInvoke = function(player: Player, variantId: any)
+	local ok, reason = RNGService.UnlockWithShards(player, variantId)
 	local st = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, st)

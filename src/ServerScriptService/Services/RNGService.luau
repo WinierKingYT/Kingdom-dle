@@ -17,7 +17,35 @@ type PlayerRNGState = {
 
 local playerStates: { [number]: PlayerRNGState } = {}
 local rollLocks: { [number]: boolean } = {}
-local recentRequestIds: { [number]: { [string]: boolean } } = {}
+local recentRequestIds: { [number]: { map: { [string]: boolean }, queue: { string } } } = {}
+local MAX_DEDUP_IDS = 32
+
+local function isDuplicateRequest(userId: number, requestId: any): boolean
+	if type(requestId) ~= "string" or requestId == "" then
+		return false
+	end
+	local rec = recentRequestIds[userId]
+	return rec ~= nil and rec.map[requestId] == true
+end
+
+local function recordRequestId(userId: number, requestId: any)
+	if type(requestId) ~= "string" or requestId == "" then
+		return
+	end
+	local rec = recentRequestIds[userId]
+	if not rec then
+		rec = { map = {}, queue = {} }
+		recentRequestIds[userId] = rec
+	end
+	rec.map[requestId] = true
+	table.insert(rec.queue, requestId)
+	if #rec.queue > MAX_DEDUP_IDS then
+		local oldest = table.remove(rec.queue, 1)
+		if oldest then
+			rec.map[oldest] = nil
+		end
+	end
+end
 
 local VARIANT_ORDER = { "Standard", "Economy", "Military" }
 
@@ -99,16 +127,17 @@ function RNGService.AddShards(player: Player, amount: number)
 	end
 end
 
-function RNGService.RollKeepVariant(player: Player, requestId: any?)
+function RNGService.RollTable(player: Player, tableId: any, requestId: any?)
 	local userId = player.UserId
 	if rollLocks[userId] then
 		return false, "Roll işlemi devam ediyor", nil
 	end
-	if type(requestId) == "string" and requestId ~= "" then
-		local seen = recentRequestIds[userId]
-		if seen and seen[requestId] then
-			return false, "Mükerrer Roll isteği reddedildi", nil
-		end
+	local tbl = type(tableId) == "string" and Config.RNG.TABLES[tableId] or nil
+	if not tbl then
+		return false, "Geçersiz Roll tablosu", nil
+	end
+	if isDuplicateRequest(userId, requestId) then
+		return false, "Mükerrer Roll isteği reddedildi", nil
 	end
 	local st = playerStates[userId]
 	if not st then
@@ -116,37 +145,34 @@ function RNGService.RollKeepVariant(player: Player, requestId: any?)
 	end
 
 	rollLocks[userId] = true
-	if not EconomyService.TrySpend(player, Config.RNG.ROLL_COST) then
+	if not EconomyService.TrySpend(player, tbl.cost) then
 		rollLocks[userId] = nil
 		return false, "Yetersiz kaynak (30 Odun, 15 Taş)", nil
 	end
 
-	if type(requestId) == "string" and requestId ~= "" then
-		local seen = recentRequestIds[userId] or {}
-		seen[requestId] = true
-		recentRequestIds[userId] = seen
-	end
+	recordRequestId(userId, requestId)
 
 	local totalWeight = 0
-	for _, id in ipairs(VARIANT_ORDER) do
-		totalWeight += Config.RNG.KEEP_VARIANTS[id].weight
+	for _, entry in ipairs(tbl.entries) do
+		totalWeight += entry.weight
 	end
 
-	local roll = math.random(1, totalWeight)
+	local roll = math.random(1, math.max(1, totalWeight))
 	local acc = 0
-	local chosen = Config.RNG.KEEP_VARIANTS.Standard
-	for _, id in ipairs(VARIANT_ORDER) do
-		local def = Config.RNG.KEEP_VARIANTS[id]
-		acc += def.weight
+	local chosenId = tbl.entries[1].contentId
+	for _, entry in ipairs(tbl.entries) do
+		acc += entry.weight
 		if roll <= acc then
-			chosen = def
+			chosenId = entry.contentId
 			break
 		end
 	end
 
+	local chosen = Config.RNG.KEEP_VARIANTS[chosenId] or Config.RNG.KEEP_VARIANTS.Standard
 	local isDuplicate = st.collection[chosen.id] == true
+	local dupShards = tbl.duplicateShards or Config.RNG.DUPLICATE_SHARDS
 	if isDuplicate then
-		st.shards += Config.RNG.DUPLICATE_SHARDS
+		st.shards += dupShards
 	else
 		st.collection[chosen.id] = true
 	end
@@ -157,8 +183,42 @@ function RNGService.RollKeepVariant(player: Player, requestId: any?)
 		variantName = chosen.name,
 		rarity = chosen.rarity,
 		isDuplicate = isDuplicate,
-		shardsGained = if isDuplicate then Config.RNG.DUPLICATE_SHARDS else 0,
+		shardsGained = if isDuplicate then dupShards else 0,
 	}
+end
+
+function RNGService.RollKeepVariant(player: Player, requestId: any?)
+	return RNGService.RollTable(player, "KeepVariantBanner", requestId)
+end
+
+function RNGService.UnlockWithShards(player: Player, variantId: any): (boolean, string?)
+	local userId = player.UserId
+	if rollLocks[userId] then
+		return false, "Başka bir RNG işlemi devam ediyor"
+	end
+	if type(variantId) ~= "string" then
+		return false, "Geçersiz varyant"
+	end
+	local def = Config.RNG.KEEP_VARIANTS[variantId]
+	if not def or not def.shardUnlockCost or def.shardUnlockCost <= 0 then
+		return false, "Bu varyant Parça ile açılamaz"
+	end
+	local st = playerStates[userId]
+	if not st then
+		return false, "Oyuncu durumu bulunamadı"
+	end
+	if st.collection[variantId] then
+		return false, "Bu varyanta zaten sahipsin"
+	end
+	if st.shards < def.shardUnlockCost then
+		return false, string.format("Yetersiz Parça (%d gerekli)", def.shardUnlockCost)
+	end
+
+	rollLocks[userId] = true
+	st.shards -= def.shardUnlockCost
+	st.collection[variantId] = true
+	rollLocks[userId] = nil
+	return true, nil
 end
 
 function RNGService.EquipKeepVariant(player: Player, variantId: any): (boolean, string?)

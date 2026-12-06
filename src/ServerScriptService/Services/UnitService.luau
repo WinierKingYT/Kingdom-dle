@@ -15,6 +15,7 @@ local EconomyService = require(script.Parent.EconomyService)
 local BuildingService = require(script.Parent.BuildingService)
 local RNGService = require(script.Parent.RNGService)
 local NavigationService = require(script.Parent.NavigationService)
+local ResourceService = require(script.Parent.ResourceService)
 
 local UnitService = {}
 
@@ -285,12 +286,32 @@ local function stepSimulation(dt: number)
 			elseif w.state == "Gathering" then
 				w.gatherTimer -= dt
 				if w.gatherTimer <= 0 then
-					w.carryAmount = if w.resourceType == "Wood"
+					local baseAmt = if w.resourceType == "Wood"
 						then Config.WORKER.WOOD_CARRY_AMOUNT
 						elseif w.resourceType == "Stone" then Config.WORKER.STONE_CARRY_AMOUNT
 						else Config.WORKER.FOOD_CARRY_AMOUNT
-					w.state = "Returning"
-					assignWorkerPath(w, w.dropoffWorldPos)
+					local actual, depleted = if w.targetResourceId
+						then ResourceService.Consume(w.targetResourceId, baseAmt)
+						else 0, true
+					if actual > 0 then
+						w.carryAmount = actual
+						w.state = "Returning"
+						assignWorkerPath(w, w.dropoffWorldPos)
+					else
+						-- Node depleted before we finished; find next active node of same type
+						local nextNode = ResourceService.FindNearestActive(w.plotId, w.resourceType, w.pos)
+						if nextNode then
+							w.targetResourceId = nextNode.id
+							w.targetWorldPos = nextNode.worldPos
+							w.state = "MovingToResource"
+							assignWorkerPath(w, nextNode.worldPos)
+						else
+							w.state = "Idle"
+							w.targetResourceId = nil
+							w.targetWorldPos = nil
+							w.path = nil
+						end
+					end
 					updateWorkerVisual(w)
 					stateDirty = true
 				end
@@ -315,9 +336,21 @@ local function stepSimulation(dt: number)
 						end
 						w.carryAmount = 0
 					end
-					w.state = "MovingToResource"
-					if w.targetWorldPos then
-						assignWorkerPath(w, w.targetWorldPos)
+					-- After deposit, verify target node is still active or switch to another active node (W1)
+					local curNode = w.targetResourceId and ResourceService.GetNode(w.targetResourceId)
+					if not curNode then
+						curNode = ResourceService.FindNearestActive(w.plotId, w.resourceType, w.pos)
+					end
+					if curNode then
+						w.targetResourceId = curNode.id
+						w.targetWorldPos = curNode.worldPos
+						w.state = "MovingToResource"
+						assignWorkerPath(w, curNode.worldPos)
+					else
+						w.state = "Idle"
+						w.targetResourceId = nil
+						w.targetWorldPos = nil
+						w.path = nil
 					end
 					updateWorkerVisual(w)
 					stateDirty = true
@@ -510,21 +543,24 @@ function UnitService.IssueCommand(
 		return true, nil
 	elseif commandType == UnitCommands.Type.Gather then
 		local resourceId = payload and payload.resourceId
-		local resDef = type(resourceId) == "string" and Config.RESOURCE_NODES[resourceId]
-		if not resDef then
-			return false, "Geçersiz kaynak düğümü"
+		local node = ResourceService.GetNode(resourceId)
+		-- Backward-compat: if a generic ID like "Tree_1" is passed for Plot 2+, find nearest active of that type
+		if not node and type(resourceId) == "string" and Config.RESOURCE_NODES[resourceId] then
+			node = ResourceService.FindNearestActive(worker.plotId, Config.RESOURCE_NODES[resourceId].resourceType, worker.pos)
 		end
-		local goal = GridMath.gridToWorld(worker.plotOrigin, resDef.gx, resDef.gz, 0.5)
-		local path, ok = NavigationService.ComputePath(worker.pos, goal)
+		if not node or node.plotId ~= worker.plotId then
+			return false, "Kaynak tükenmiş veya geçersiz"
+		end
+		local path, ok = NavigationService.ComputePath(worker.pos, node.worldPos)
 		if not ok or not path then
 			return false, "Kaynağa giden yol kapalı"
 		end
 		worker.carryAmount = 0
 		worker.gatherTimer = 0
 		worker.moveTargetPos = nil
-		worker.targetResourceId = resDef.id
-		worker.resourceType = resDef.resourceType
-		worker.targetWorldPos = goal
+		worker.targetResourceId = node.id
+		worker.resourceType = node.resourceType
+		worker.targetWorldPos = node.worldPos
 		worker.path = path
 		worker.pathIndex = 1
 		worker.pathNavVersion = NavigationService.GetVersion()

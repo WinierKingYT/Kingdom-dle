@@ -61,8 +61,10 @@ local PlayerStateService = require(script.Parent.Services.PlayerStateService)
 local CombatService = require(script.Parent.Services.CombatService)
 local RNGService = require(script.Parent.Services.RNGService)
 local KingService = require(script.Parent.Services.KingService)
+local ResourceService = require(script.Parent.Services.ResourceService)
 
 PlotService.Init()
+ResourceService.InitAllPlots()
 CombatService.Init()
 
 local function buildStatePayload(player: Player, offlineGain: any?)

@@ -3,7 +3,7 @@
 **Son Güncelleme:** 2026-12-06  
 **Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1`  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **G3.1 (`42e1622`) ve G4 (Playable King Ekipman Altyapısı: Silah/Zırh Kataloğu, `EquipmentBanner`, Slime Ganimeti, Kral İstatistikleri & Schema v3) tamamlandı, `rojo build` hatasız derlendi ve GitHub'a push edildi.** G5'e geçmeden önce `rojo serve` ile Studio senkronizasyonu ve kullanıcı incelemesi bekleniyor.
+**Genel Durum:** **V0.3 — W0 (`b6a8cfe`) ve W1 (Tükenebilir Kaynak Prototipi: `ResourceService`, 50 Odun Ağaç / 60 Taş Kaya, Atomik Tüketim, Engel Kaldırma & Yeniden Doğuş) tamamlandı, `rojo build` hatasız derlendi ve GitHub'a push edildi.** W2'ye (Ortak Dünya & Kaynak Bölgeleri) geçmeden önce `rojo serve` senkronizasyonu ve kullanıcı incelemesi bekleniyor.
 
 ### V0.2 Tamamlanan Sistemler
 - **F0 & F1:** Ortak emir altyapısı (`Move`, `Gather`, `Attack`, `Stop`, `Return`, `HoldPosition`, `ResumeAuto`) + manuel emir koruması.

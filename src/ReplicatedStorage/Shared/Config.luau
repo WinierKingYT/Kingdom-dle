@@ -93,6 +93,12 @@ Config.RESOURCE_NODES = {
 	Farm_1 = { id = "Farm_1", resourceType = "Food", gx = 2, gz = 11 },
 }
 
+Config.RESOURCE_TYPES = {
+	Tree = { id = "Tree", resourceType = "Wood", label = "Ağaç", maxCapacity = 50, depletable = true, respawnMin = 60, respawnMax = 120 },
+	Rock = { id = "Rock", resourceType = "Stone", label = "Kaya", maxCapacity = 60, depletable = true, respawnMin = 75, respawnMax = 120 },
+	Farm = { id = "Farm", resourceType = "Food", label = "Tarla", maxCapacity = 0, depletable = false, respawnMin = 0, respawnMax = 0 },
+}
+
 Config.AGES = {
 	[1] = {
 		id = 1,

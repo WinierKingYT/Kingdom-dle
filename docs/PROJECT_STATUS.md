@@ -213,3 +213,15 @@
   - `EquipItem(slot, contentId)` (sahiplik & yuva doğrulaması), `KingService.RefreshStats` (sınırsız can yenileme engeli), `Schema v3` migration.
   - HUD `[Ekipman]` paneli (canlı Kral Can/Hasar/Savunma, `Ekipman Roll` ve `Kuşan / Aktif` butonları).
 - **Manuel / Canlı Studio Testi Gerekenler:** `rojo serve` → Studio `Plugins → Rojo → Connect` ardından Play'de G3.1 + G4 kabul testleri (`G4-T01..T15`) çalıştırılmalıdır.
+
+---
+
+## 16. V0.3 — W0 & W1 (Tükenebilir Kaynak Prototipi) Özeti (2026-12-06)
+
+- **W0 (`b6a8cfe`):** [GAME_DESIGN_V0.3.md](GAME_DESIGN_V0.3.md) ve `DEC-013` oluşturuldu (Yaklaşım 1 inşaat modeli, `WorldRunId` / Kalıcı Profil ayrımı, Merge/Çağ/Seviye/RNG ayrımı).
+- **W1 Rojo Derleme:** `rojo build default.project.json` OK (`226.400+` bayt — kesin bayt aşağıda).
+- **W1 Uygulananlar:**
+  - `ResourceService.luau`: Her plot'ta `50` Odun kapasiteli 2 Ağaç (`60–120 sn` respawn), `60` Taş kapasiteli 2 Kaya (`75–120 sn` respawn) ve tükenmez Tarla (`Farm`).
+  - Atomik `Consume(nodeId, requestedAmount)`: kapasite asla 0'ın altına düşmez, 50 temel odunu aşmaz; tükenince 3D model, grid doluluğu ve `NavigationService` engeli kaldırılır; uygun boş hücrede **yeni benzersiz kimlikle** yeniden doğar.
+  - `UnitService` ve `KingService` ortak `ResourceService.Consume` kullanır; kaynak tükendiğinde işçiler otomatik olarak plot'taki diğer aktif kaynağa geçer veya yoksa `Idle` durumuna geçer.
+- **Manuel / Canlı Studio Testi Gerekenler:** `rojo serve` → Studio `Plugins → Rojo → Connect` ardından Play'de bir ağacın `50/50 → 0/50` tükenmesi, modelin ve engelin kalkması, işçinin 2. ağaca otomatik geçmesi ve `60–120 sn` sonra yeni ağacın doğması doğrulanmalıdır.

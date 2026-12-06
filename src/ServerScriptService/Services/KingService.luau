@@ -14,6 +14,7 @@ local EconomyService = require(script.Parent.EconomyService)
 local RNGService = require(script.Parent.RNGService)
 local NavigationService = require(script.Parent.NavigationService)
 local CombatService = require(script.Parent.CombatService)
+local ResourceService = require(script.Parent.ResourceService)
 
 local KingService = {}
 
@@ -284,25 +285,20 @@ function KingService.TryGatherNearest(player: Player): (boolean, string?, { reso
 		return false, "Toplama bekleme süresinde", nil
 	end
 
-	local nearestNode = nil
-	local nearestDist = math.huge
-	for _, node in pairs(Config.RESOURCE_NODES) do
-		local nodePos = GridMath.gridToWorld(k.plotOrigin, node.gx, node.gz, 0.5)
-		local d = (nodePos - k.pos).Magnitude
-		if d < nearestDist then
-			nearestDist = d
-			nearestNode = node
-		end
+	local nearestNode = ResourceService.FindNearestActive(k.plotId, nil, k.pos, GATHER_RANGE)
+	if not nearestNode then
+		return false, "Yakında aktif kaynak yok (Ağaç, Kaya veya Tarlaya yaklaş)", nil
 	end
 
-	if not nearestNode or nearestDist > GATHER_RANGE then
-		return false, "Yakında kaynak yok (Ağaç, Kaya veya Tarlaya yaklaş)", nil
+	local baseAmt = GATHER_AMOUNTS[nearestNode.resourceType] or 4
+	local actual = ResourceService.Consume(nearestNode.id, baseAmt)
+	if actual <= 0 then
+		return false, "Kaynak tükendi", nil
 	end
 
 	k.lastGatherAt = now
-	local baseAmt = GATHER_AMOUNTS[nearestNode.resourceType] or 4
 	local mult = RNGService.GetModifiers(player).productionMult
-	local finalAmt = math.max(1, math.round(baseAmt * mult))
+	local finalAmt = math.max(1, math.round(actual * mult))
 
 	if nearestNode.resourceType == "Wood" then
 		EconomyService.AddResources(player, finalAmt, 0, 0)

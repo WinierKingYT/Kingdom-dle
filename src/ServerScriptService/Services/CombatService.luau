@@ -29,6 +29,7 @@ type SoldierRecord = {
 	attackInterval: number,
 	state: string, -- "Idle" | "Marching" | "Fighting" | "MovingToPoint" | "ReturningHome" | "Holding"
 	targetId: string?, -- "EnemyCamp" or mob id e.g. "Slime_1"
+	targetGen: number?,
 	activeOrder: string,
 	orderSource: string,
 	autoEnabled: boolean,
@@ -59,6 +60,7 @@ type MobRecord = {
 	spawnPos: Vector3,
 	pos: Vector3,
 	alive: boolean,
+	spawnGen: number,
 	respawnTimer: number,
 	attackTimer: number,
 	model: Model,
@@ -207,6 +209,7 @@ function CombatService.Init()
 		spawnPos = sDef.spawnPos,
 		pos = sDef.spawnPos,
 		alive = true,
+		spawnGen = 1,
 		respawnTimer = 0,
 		attackTimer = 0,
 		model = mModel,
@@ -355,8 +358,8 @@ local function stepCombat(dt: number)
 				local targetPos = campPos
 				local mobTarget = s.targetId and mobs[s.targetId] or nil
 				if s.targetId and s.targetId ~= "EnemyCamp" then
-					if not mobTarget or not mobTarget.alive then
-						s.state = "Idle"; s.targetId = nil; s.path = nil; dirty = true; continue
+					if not mobTarget or not mobTarget.alive or mobTarget.spawnGen ~= s.targetGen then
+						s.state = "Idle"; s.targetId = nil; s.targetGen = nil; s.path = nil; dirty = true; continue
 					end
 					targetPos = mobTarget.pos
 				end
@@ -365,7 +368,9 @@ local function stepCombat(dt: number)
 					s.path = nil
 					s.state = "Fighting"
 					s.attackTimer = 0.2
-					anyFighting = true
+					if not s.targetId or s.targetId == "EnemyCamp" then
+						anyFighting = true
+					end
 				else
 					local _, blocked = stepSoldierMove(s, targetPos, dt)
 					if blocked then
@@ -377,10 +382,10 @@ local function stepCombat(dt: number)
 			elseif s.state == "Fighting" then
 				local mobTarget = s.targetId and mobs[s.targetId] or nil
 				if s.targetId and s.targetId ~= "EnemyCamp" then
-					if not mobTarget or not mobTarget.alive then
-						s.state = "Idle"; s.targetId = nil; dirty = true; continue
+					if not mobTarget or not mobTarget.alive or mobTarget.spawnGen ~= s.targetGen then
+						s.state = "Idle"; s.targetId = nil; s.targetGen = nil; dirty = true; continue
 					end
-					if (mobTarget.pos - s.pos).Magnitude > s.range + 2 then
+					if (mobTarget.pos - s.pos).Magnitude > s.range + 1.5 then
 						s.state = "Marching"; continue
 					end
 					s.attackTimer -= dt
@@ -416,13 +421,13 @@ local function stepCombat(dt: number)
 			end
 		end
 
-		-- Camp retaliation against first fighting soldier
+		-- Camp retaliation ONLY against soldiers fighting EnemyCamp (G2.1)
 		if anyFighting and (campHpByUser[userId] or 0) > 0 then
 			campAttackTimerByUser[userId] = (campAttackTimerByUser[userId] or Config.ENEMY_CAMP.ATTACK_INTERVAL) - dt
 			if campAttackTimerByUser[userId] <= 0 then
 				campAttackTimerByUser[userId] = Config.ENEMY_CAMP.ATTACK_INTERVAL
 				for i, s in ipairs(list) do
-					if s.state == "Fighting" then
+					if s.state == "Fighting" and (s.targetId == nil or s.targetId == "EnemyCamp") then
 						s.hp -= Config.ENEMY_CAMP.DAMAGE
 						if s.hp <= 0 then
 							s.model:Destroy()
@@ -435,16 +440,20 @@ local function stepCombat(dt: number)
 			end
 		end
 
-		-- Check conquest victory (one-time reward!)
+		-- Check conquest victory (only reset soldiers targeting EnemyCamp — G2.1)
 		if not campConqueredByUser[userId] and (campHpByUser[userId] or Config.ENEMY_CAMP.MAX_HP) <= 0 then
 			campConqueredByUser[userId] = true
 			local reward = Config.ENEMY_CAMP.REWARD
 			EconomyService.AddResources(player, reward.Wood, reward.Stone, reward.Food)
-			RNGService.AddShards(player, 25) -- F5: conquest loot grants RNG shards!
+			RNGService.AddShards(player, 25)
 			for _, s in ipairs(list) do
-				s.state = "Idle"
-				s.pos = s.homePos
-				s.model:PivotTo(CFrame.new(s.pos + Vector3.new(0, 1.3, 0)))
+				if s.targetId == nil or s.targetId == "EnemyCamp" then
+					s.state = "Idle"
+					s.targetId = nil
+					s.path = nil
+					s.pos = s.homePos
+					s.model:PivotTo(CFrame.new(s.pos + Vector3.new(0, 1.3, 0)))
+				end
 			end
 			dirty = true
 		end
@@ -460,6 +469,7 @@ local function stepCombat(dt: number)
 			mob.respawnTimer -= dt
 			if mob.respawnTimer <= 0 then
 				mob.alive = true
+				mob.spawnGen += 1
 				mob.hp = mob.maxHp
 				mob.pos = mob.spawnPos
 				mob.hpLabel.Text = string.format("%s · %d/%d", mob.name, mob.hp, mob.maxHp)
@@ -826,6 +836,7 @@ function CombatService.IssueCommand(
 				return false, "Hedefe giden yol kapalı"
 			end
 			soldier.targetId = mob.id
+			soldier.targetGen = mob.spawnGen
 			soldier.moveTargetPos = nil
 			soldier.path = path
 			soldier.pathIndex = 1

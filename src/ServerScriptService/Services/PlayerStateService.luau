@@ -24,6 +24,7 @@ end)
 local playerAges: { [number]: number } = {}
 local loadSucceeded: { [number]: boolean } = {}
 local sessionIds: { [number]: string } = {}
+local sessionRevisions: { [number]: number } = {}
 local testSeededUsers: { [number]: boolean } = {}
 local saveInProgress: { [number]: boolean } = {}
 local SESSION_LOCK_TTL = 180 -- 3 min crash-recovery lease
@@ -105,25 +106,55 @@ function PlayerStateService.LoadPlayer(player: Player): (any?, any?)
 		return nil, nil
 	end
 
-	local ok, rawData = pcall(function()
-		return dataStore:GetAsync(getKey(userId))
+	local mySession = sessionIds[userId]
+	local now = os.time()
+	local loadedData: any = nil
+	local lockConflict = false
+
+	local ok, err = pcall(function()
+		dataStore:UpdateAsync(getKey(userId), function(oldData)
+			if type(oldData) == "table" and oldData.sessionId and oldData.sessionId ~= mySession then
+				if (oldData.sessionLockExpiresAt or 0) > now then
+					lockConflict = true
+					return nil -- Another live session owns this player's save
+				end
+			end
+			local migrated = migrateSave(oldData)
+			local nextRev = (type(migrated) == "table" and tonumber(migrated.saveRevision) or 0) + 1
+			sessionRevisions[userId] = nextRev
+			if type(migrated) == "table" then
+				-- Clone minimal fields and claim lock atomically
+				loadedData = migrated
+				migrated.sessionId = mySession
+				migrated.sessionLockExpiresAt = now + SESSION_LOCK_TTL
+				migrated.saveRevision = nextRev
+				return migrated
+			else
+				return {
+					schemaVersion = SCHEMA_VERSION,
+					sessionId = mySession,
+					sessionLockExpiresAt = now + SESSION_LOCK_TTL,
+					saveRevision = nextRev,
+					lastSavedAt = now,
+				}
+			end
+		end)
 	end)
 
-	if not ok then
-		warn("[IdleKingdoms] DataStore load failed for", player.Name, "— will not overwrite on save")
+	if not ok or lockConflict then
+		warn("[IdleKingdoms] DataStore load/lock failed for", player.Name, err or "session lock conflict")
 		loadSucceeded[userId] = false
 		return nil, nil
 	end
 
 	loadSucceeded[userId] = true
-	local data = migrateSave(rawData)
-	if type(data) ~= "table" then
+	if type(loadedData) ~= "table" then
 		return nil, nil
 	end
 
-	playerAges[userId] = math.clamp(tonumber(data.age) or 1, 1, #Config.AGES)
-	local offlineGain = computeOfflineGain(data)
-	return data, offlineGain
+	playerAges[userId] = math.clamp(tonumber(loadedData.age) or 1, 1, #Config.AGES)
+	local offlineGain = computeOfflineGain(loadedData)
+	return loadedData, offlineGain
 end
 
 function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?)
@@ -131,28 +162,40 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?)
 	if not dataStore or not loadSucceeded[userId] then
 		return
 	end
-	if testSeededUsers[userId] or saveInProgress[userId] then
+	if testSeededUsers[userId] then
 		return
+	end
+	-- Wait briefly on exit save instead of silently skipping (G2.1)
+	if saveInProgress[userId] then
+		if not releaseLock then
+			return
+		end
+		local waited = 0
+		while saveInProgress[userId] and waited < 3 do
+			task.wait(0.1)
+			waited += 0.1
+		end
 	end
 	saveInProgress[userId] = true
 
 	local workersSummary = UnitService.GetWorkersSummary(player)
 	local savedWorkers = {}
 	for _, w in ipairs(workersSummary) do
-		table.insert(savedWorkers, {
-			targetResourceId = w.targetResourceId,
-		})
+		table.insert(savedWorkers, { targetResourceId = w.targetResourceId })
 	end
 
 	local mySession = sessionIds[userId]
+	local myRev = sessionRevisions[userId] or 1
 	local now = os.time()
+	local resSnap = EconomyService.GetResources(player)
 	local payload = {
 		schemaVersion = SCHEMA_VERSION,
 		sessionId = if releaseLock then nil else mySession,
 		sessionLockExpiresAt = if releaseLock then 0 else (now + SESSION_LOCK_TTL),
+		saveRevision = myRev,
 		lastSavedAt = now,
 		age = playerAges[userId] or 1,
-		resources = EconomyService.GetResources(player),
+		resources = { Wood = resSnap.Wood, Stone = resSnap.Stone, Food = resSnap.Food },
 		buildings = BuildingService.SerializeBuildings(player),
 		workers = savedWorkers,
 		rng = RNGService.Serialize(player),
@@ -161,11 +204,9 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?)
 
 	local ok, err = pcall(function()
 		dataStore:UpdateAsync(getKey(userId), function(oldData)
-			-- Block stale session from overwriting an active newer session
-			if type(oldData) == "table" and oldData.sessionId and oldData.sessionId ~= mySession then
-				if (oldData.sessionLockExpiresAt or 0) > now then
-					return nil -- Another live session owns the lock; abort
-				end
+			-- Stale session cannot overwrite a newer revision even after newer session closed (G2.1)
+			if type(oldData) == "table" and (tonumber(oldData.saveRevision) or 0) > myRev then
+				return nil
 			end
 			return payload
 		end)
@@ -184,6 +225,7 @@ function PlayerStateService.CleanupPlayer(player: Player)
 	playerAges[player.UserId] = nil
 	loadSucceeded[player.UserId] = nil
 	sessionIds[player.UserId] = nil
+	sessionRevisions[player.UserId] = nil
 	testSeededUsers[player.UserId] = nil
 	saveInProgress[player.UserId] = nil
 end

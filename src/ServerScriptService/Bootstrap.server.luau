@@ -68,6 +68,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 	local age = PlayerStateService.GetAge(player)
 	local ageDef = Config.AGES[age] or Config.AGES[1]
 	local combat = CombatService.GetSummary(player)
+	local kingHp, kingMaxHp = KingService.GetHealth(player)
 	return {
 		resources = EconomyService.GetResources(player),
 		popUsed = UnitService.GetPopulationUsed(player),
@@ -78,6 +79,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		pendingRecruits = pending,
 		hasBarracks = BuildingService.HasBuilding(player, "Barracks"),
 		combat = combat,
+		king = { hp = kingHp, maxHp = kingMaxHp },
 		rng = RNGService.GetSummary(player),
 		plotId = myPlot and myPlot.plotId or nil,
 		occupiedCells = myPlot and myPlot.occupiedCells or {},

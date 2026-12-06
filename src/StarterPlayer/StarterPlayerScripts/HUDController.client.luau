@@ -954,6 +954,13 @@ local function applyState(st: any)
 				end
 			end
 		end
+		if st.king then
+			if isKingActive then
+				kingBtn.Text = string.format("Kral: %d/%d (K)", st.king.hp or 0, st.king.maxHp or 100)
+			else
+				kingBtn.Text = string.format("Kral: Kapalı (%d)", st.king.hp or 0)
+			end
+		end
 		if st.combat then
 			local campStr = if st.combat.campConquered
 				then "Fethedildi! (+80 Odun, +50 Taş, +50 Gıda)"

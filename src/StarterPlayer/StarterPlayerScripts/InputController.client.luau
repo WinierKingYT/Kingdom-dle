@@ -280,12 +280,30 @@ local function issueRTSContextCommand(screenPos: Vector2)
 		return
 	end
 
-	-- 1. Right-click on EnemyCamp -> Attack
+	-- 1. Right-click on EnemyCamp or Mob -> Attack with targetId (G2.1)
 	local camp = world:FindFirstChild("EnemyCamp")
 	if camp and result.Instance:IsDescendantOf(camp) then
-		local ok, res = pcall(function() return issueUnitCommandFunc:InvokeServer(ids, "Attack", nil) end)
-		if ok and res then feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "RTS: Saldırı emri verildi" else (res.reason or "Saldırı reddedildi") }) end
+		local ok, res = pcall(function() return issueUnitCommandFunc:InvokeServer(ids, "Attack", { targetId = "EnemyCamp" }) end)
+		if ok and res then feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "RTS: Kampa saldırı emri" else (res.reason or "Saldırı reddedildi") }) end
 		return
+	end
+
+	local mobsFolder = world:FindFirstChild("Mobs")
+	if mobsFolder and result.Instance:IsDescendantOf(mobsFolder) then
+		local cur: Instance? = result.Instance
+		local mobId: string? = nil
+		while cur and cur ~= mobsFolder do
+			if cur:IsA("Model") and cur:GetAttribute("MobId") then
+				mobId = cur:GetAttribute("MobId") :: string
+				break
+			end
+			cur = cur.Parent
+		end
+		if mobId then
+			local ok, res = pcall(function() return issueUnitCommandFunc:InvokeServer(ids, "Attack", { targetId = mobId }) end)
+			if ok and res then feedbackEvent:Fire({ ok = res.ok, text = if res.ok then ("RTS: " .. mobId .. " hedefine saldırı emri") else (res.reason or "Saldırı reddedildi") }) end
+			return
+		end
 	end
 
 	-- 2. Right-click on Resource cell -> Gather

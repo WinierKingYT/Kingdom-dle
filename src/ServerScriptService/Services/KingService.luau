@@ -190,6 +190,14 @@ function KingService.GetPosition(userId: number): Vector3?
 	return k and k.pos or nil
 end
 
+function KingService.GetHealth(player: Player): (number, number)
+	local k = kings[player.UserId]
+	if not k then
+		return 0, Config.KING_COMBAT.MAX_HP
+	end
+	return k.hp, k.maxHp
+end
+
 function KingService.DamageKing(userId: number, amount: number)
 	local k = kings[userId]
 	if not k or amount <= 0 then
@@ -202,6 +210,10 @@ function KingService.DamageKing(userId: number, amount: number)
 		k.pos = k.spawnPos
 		k.moveDir = Vector3.zero
 		k.model:PivotTo(CFrame.new(k.pos + Vector3.new(0, 1.3, 0)))
+	end
+	local p = game:GetService("Players"):GetPlayerByUserId(userId)
+	if p and onStateChangedCallback then
+		onStateChangedCallback(p)
 	end
 end
 

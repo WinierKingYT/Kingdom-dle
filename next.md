@@ -1,44 +1,45 @@
 # Idle Kingdoms — Proje Raporu ve Sonraki Adımlar (`next.md`)
 
-**Son Güncelleme:** 2026-12-06  
+**Son Güncelleme:** 2026-12-07  
 **Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1`  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **W6 — Persistent Profile & World Sessions (`W6.0: 0a7e90e`, `W6.1: d718e79`, `W6.2`: Schema v7 `PersistentProfile` + `ActiveCivilization`, `WorldSessionService`, güvenli `RequestNewWorld` geçişi, `WorldPanel` UI, `W6-T01..T26` + 10 hata enjeksiyonu & P2/W4/W5 regresyonları) tamamlandı, canlı Studio Play'de doğrulandı ve GitHub'a push edildi.** M1'e geçmeden önce kullanıcı incelemesi bekleniyor.
+**Genel Durum:** **W6.3 (`5833a6a` — Geçiş Güvenliği, `Unknown` Kurtarma, Oyuncu Bazlı Dondurma & Atomik Offline İşareti) ve M1 (First Merge Gameplay Loop: `Merge 0 → 1`, `MergeService`, `Stable`, `Cavalry`, `MiningSpeed`, Birleşik Erişim Kontrolleri, `MergePanel` UI & `M1-T01..T38`) tamamlandı, canlı Studio Play'de doğrulandı ve GitHub'a push edildi.** Sonraki aşamaya geçmeden önce kullanıcı incelemesi bekleniyor.
 
 ---
 
-## 1. Güncel Kaynak Dosya Envanteri (`src/` — 23 Luau Script)
+## 1. Güncel Kaynak Dosya Envanteri (`src/` — 24 Luau Script)
 
 - **Paylaşılan (`src/ReplicatedStorage/Shared/`):**
-  - `Config.luau` — `WORLD_BOUNDS`, `CURRENCIES`, `STARTING_RESOURCES`, `PASSIVE_INCOME`, `REGIONS`, `PROTECTED_ROADS`, `BUILDINGS` (`House` Lv.1–3, `Barracks`, `LumberCamp`/`MiningCamp`, `ArcherTower` `MinMerge=2`), `PROTOTYPE_ACCESS`, `WORLD_SESSION` (`ALLOW_NEW_WORLD_IN_PROD = false`), `CAMP_GUARD`, `CAMP_THREAT`, `WORKER`, `RESOURCE_TYPES`, `OFFLINE` (`ALLOW_DEPLETABLE = false`), `SOLDIER_TYPES`, `ENEMIES` (`Slime`, `ForestSlime`, `QuarrySlime`, `CampRaiderForest`, `CampRaiderQuarry`), `KING_COMBAT`, `RNG`, `SKILL_CATEGORIES`, `SKILLS`.
+  - `Config.luau` — `WORLD_BOUNDS`, `CURRENCIES`, `STARTING_RESOURCES`, `PASSIVE_INCOME`, `REGIONS`, `PROTECTED_ROADS`, `BUILDINGS` (`House` Lv.1–3, `Barracks`, `Stable` 2×2 `MinMerge=1`, `LumberCamp`/`MiningCamp`, `ArcherTower` `MinMerge=2`), `PROTOTYPE_ACCESS` (`ALLOW_ARCHER_TOWER = false`), `WORLD_SESSION` (`ALLOW_NEW_WORLD_IN_PROD = false`, `ALLOW_MERGE_IN_PROD = false`), `MERGE_TIERS[1]`, `CAMP_GUARD`, `CAMP_THREAT`, `WORKER`, `RESOURCE_TYPES`, `OFFLINE`, `SOLDIER_TYPES` (`Infantry`, `Cavalry`, `Archer`), `ENEMIES`, `KING_COMBAT`, `RNG`, `SKILL_CATEGORIES`, `SKILLS` (`MiningSpeed` dahil).
   - `GridMath.luau` — 12×12 plot grid koordinat dönüşümleri.
   - `UnitCommands.luau` — Ortak emir sözleşmesi (`Move`, `Gather`, `Attack`, `Stop`, `Return`, `HoldPosition`, `ResumeAuto`).
 - **Sunucu (`src/ServerScriptService/`):**
-  - `Bootstrap.server.luau` — Sunucu yaşam döngüsü, `IsSessionActive` + `IsInitialized` + geçiş kilidi korumalı Remote'lar (`RequestWorldSession`, `RequestNewWorld` dahil), `NoFreePlot` / init hatası güvenli kilit bırakma, `120 sn` periyodik kayıt, `BindToClose`.
+  - `Bootstrap.server.luau` — Sunucu yaşam döngüsü, `IsSessionActive` + `IsInitialized` + geçiş/Unknown kilidi korumalı Remote'lar (`RequestMergeSummary`, `RequestMerge` dahil), `120 sn` periyodik kayıt, `BindToClose`.
   - `Services/PlotService.luau` — 4 plot, 12×12 grid, korunan yollar, `NavigationService` engel senkronizasyonu.
-  - `Services/NavigationService.luau` — Dünya-geneli 8 yönlü A\* (`CELL = 6`, `[-180, +180]`), `avoidSafePlots`, `FollowPath`, rota ölçüm sayaçları.
+  - `Services/NavigationService.luau` — Dünya-geneli 8 yönlü A\* (`CELL = 6`, `[-180, +180]`), `avoidSafePlots`, `FollowPath`, rota sayaçları.
   - `Services/ResourceService.luau` — Plot + ortak dünya tükenebilir kaynakları (`Tree 50`, `Rock 60`, `Farm`), `IsInsideAnyPlot`, `FindReachableActive`, `15 sn` bölge yenileme.
-  - `Services/EconomyService.luau` — Sunucu otoriteli atomik `Wood/Stone/Food/Gold` cüzdanı, doğrulama, `TryGrantRewardOnce`, `LockPlayer`/`UnlockPlayer`.
-  - `Services/SkillService.luau` — Veri odaklı Civilization Skill Tree (`Config.SKILLS`).
-  - `Services/ModifierService.luau` — Ortak additive/bounded modifier katmanı (Üretim, Pasif Gold, Asker/Muhafız, Kule istatistikleri).
-  - `Services/BuildingService.luau` — Ana köy binaları, genelleştirilmiş `sizeX×sizeZ` açık dünya kampları ve ayrı `DefenseStructure` kayıtları (`ArcherTower`, `SetMergeCountProvider` + `CheckUnlockAccess`).
-  - `Services/PassiveIncomeService.luau` — Tek merkezi sunucu pasif altın tick döngüsü (`TICK_INTERVAL = 1.0 sn`), kesirli birikim, `FlushNow`.
-  - `Services/UnitService.luau` — İşçi simülasyonu, kamp otomasyonu, tehdit altında güvenli `WaitingForDropoff` duraklatma & otomatik devam.
-  - `Services/CombatService.luau` — Piyade/Okçu, kamp muhafızları, `CampRaider`, merkezi `0.5 sn` kamp tehdit değerlendiricisi, merkezi `ArcherTower` PvE-only savaş döngüsü.
+  - `Services/EconomyService.luau` — Sunucu otoriteli atomik `Wood/Stone/Food/Gold` cüzdanı, `LockPlayer`/`UnlockPlayer`.
+  - `Services/SkillService.luau` — Veri odaklı Civilization Skill Tree + `MergeCount` kilit doğrulaması (`MiningSpeed` dahil).
+  - `Services/ModifierService.luau` — Ortak additive/bounded modifier katmanı (`MiningSpeed`, `WoodGatherSpeed`, Pasif Gold, Asker/Muhafız/Kule kancaları).
+  - `Services/BuildingService.luau` — Ana köy binaları (`House`, `Barracks`, `Stable` 2×2), açık dünya kampları (`GetPlacedCampCount`), savunma kuleleri ve birleşik sunucu `CheckUnlockAccess`.
+  - `Services/PassiveIncomeService.luau` — Merkezi sunucu pasif altın döngüsü (`1.0 sn`), kesirli birikim, `FlushNow`.
+  - `Services/UnitService.luau` — İşçi simülasyonu, oyuncu bazlı dondurma (`SetPlayerFrozen`), `civGeneration` bayat callback koruması, `WaitingForDropoff`.
+  - `Services/CombatService.luau` — Veri odaklı `TrainSoldier` & `countsByType` (`Infantry`, `Cavalry`, `Archer`), oyuncu bazlı dondurma, kamp muhafızları, `CampRaider`, merkezi kamp tehdidi & `ArcherTower` döngüsü.
   - `Services/KingService.luau` — 2.5D Playable King hareketi, toplama ve ortak savaş.
-  - `Services/RNGService.luau` — Genel `RollTable`, FIFO `requestId` dedup, `UnlockWithShards`, `EquipItem` (kalıcı profil verisi).
-  - `Services/PlayerStateService.luau` — `SCHEMA_VERSION = 7` (`persistentProfile` + `activeCivilization`), güvenli ileri-sürüm korumalı migration (`v1–v6 → v7`), `CommitCivilizationTransition`, `QueryPersistedTransitionId`, `ReleaseSessionLockOnly`, Studio test çıkış kilit bırakma & hata enjeksiyon kancası, `IdleKingdoms_Studio_V1` izolasyonu.
-  - `Services/WorldSessionService.luau` — Mantıksal `WorldRunId` / `CivilizationRunId` koordinasyonu, test edilebilir adapter (`StudioLocalAdapter` / `ReservedServerIdAdapter`), 11 adımlı güvenli `RequestNewWorld` geçişi ve M1 Merge hazırlığı.
-  - `Services/StudioTestSuite.luau` — Yalnızca `RunService:IsStudio()` altında yüklenen izole P2.1, W4, W4.1, W5 ve W6 (`W6-T01..T26` + 10 hata enjeksiyonu) doğrulama modülü.
+  - `Services/RNGService.luau` — Genel `RollTable`, FIFO `requestId` dedup, kalıcı koleksiyon/Shard/ekipman.
+  - `Services/PlayerStateService.luau` — `SCHEMA_VERSION = 7`, `Committed | DefinitiveFailure | Unknown` atomik `CommitCivilizationTransition`, salt-okunur `UpdateAsync` `VerifyAuthoritativeRecord`, atomik offline Food damgası, `civGenerations`, `IdleKingdoms_Studio_V1` izolasyonu.
+  - `Services/WorldSessionService.luau` — Mantıksal `WorldRunId` / `CivilizationRunId` koordinasyonu, oyuncu bazlı tam dondurma, `Unknown` & post-commit init kurtarması, ortak `NewWorld` & `ExecuteMergeTransition` hattı.
+  - `Services/MergeService.luau` — `Merge 0 → 1` gereksinim değerlendirme, açılım özeti ve atomik Merge koordinasyonu.
+  - `Services/StudioTestSuite.luau` — Studio-only izole P2.1, W4, W4.1, W5, W6 ve M1 (`M1-T01..T38` + 20 adımlı senaryo) doğrulama modülü.
 - **İstemci (`src/StarterPlayer/StarterPlayerScripts/`):**
-  - `CameraController.client.luau` — İzometrik `Scriptable` kamera (`WORLD_BOUNDS` uyumlu), Kral takip (`K`) ve köy ziyareti.
-  - `InputController.client.luau` — Basit + RTS kutu seçimi, sağ tık bağlamsal emirler, kamp & `ArcherTower` hayalet + `24 stud` menzil önizlemesi, kule tıklama seçimi, Kral `WASD/E/F`.
-  - `HUDController.client.luau` — Üst bar, `BuildPanel`, `CampPanel` (tehdit/kule/duraklama), `TowerPanel`, kozmetik `TowerShot`, `WorldButton` + `WorldPanel` + `ConfirmNewWorldModal` ve tüm yönetim panelleri.
-  - `SkillTreeUI.luau` — Bağımsız veri odaklı Civilization Skill Tree kart modülü.
+  - `CameraController.client.luau` — İzometrik `Scriptable` kamera, Kral takip (`K`) ve köy ziyareti.
+  - `InputController.client.luau` — Basit + RTS kutu seçimi, sağ tık emirler, `Stable` 2×2 / kamp / `ArcherTower` önizleme, Kral `WASD/E/F`.
+  - `HUDController.client.luau` — Üst bar, `BuildPanel` (`BuildStableButton`, kilitli `ArcherTower`), `ArmyPanel` (`TrainCavalryButton`, `countsByType`), `CampPanel`, `TowerPanel`, `WorldPanel`, `MergeButton` + `MergePanel` + `ConfirmMergeModal`.
+  - `SkillTreeUI.luau` — Bağımsız veri odaklı Civilization Skill Tree kart modülü (`MiningSpeed` kilit gösterimi dahil).
 
 ---
 
 ## 2. Onaylanan Sıradaki Aşamalar (Kullanıcı Onayı Bekleniyor)
 
-1. **M1 — İlk Merge / Prestige Döngüsü & Kule/Yetenek Kalıcı Kilit Entegrasyonu.**
-2. **Yayımlanmış Test Deneyiminde Gerçek `TeleportOptions.ReservedServerId` Doğrulaması & W5/W6 Denge Geçişi.**
+1. **Ekonomi & Savunma Denge Geçişi / Doğal Oynanış Süre Ölçümü / G5.**
+2. **Merge 2 (`ArcheryRange`, `Archer`, `ArcherTower` tam akışı) & Yayımlanmış Çok Sunuculu Teleport Doğrulaması.**

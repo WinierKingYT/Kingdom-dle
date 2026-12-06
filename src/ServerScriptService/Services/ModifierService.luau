@@ -16,6 +16,12 @@ function ModifierService.GetWoodGatherSpeedBonus(player: Player): number
 	return math.clamp(lv * (def and def.bonusPerLevel or 0.10), 0, 2.0)
 end
 
+function ModifierService.GetMiningSpeedBonus(player: Player): number
+	local def = Config.SKILLS.MiningSpeed
+	local lv = SkillService.GetLevel(player, "MiningSpeed")
+	return math.clamp(lv * (def and def.bonusPerLevel or 0.10), 0, 2.0)
+end
+
 -- Gather time = baseGatherTime / (1 + speedBonus), clamped to safe minimum
 function ModifierService.GetWorkerGatherTime(player: Player, resType: string?): number
 	if resType == "Wood" then
@@ -24,7 +30,10 @@ function ModifierService.GetWorkerGatherTime(player: Player, resType: string?): 
 		local minT = (Config.SKILLS.WoodGatherSpeed and Config.SKILLS.WoodGatherSpeed.minGatherTime) or 0.8
 		return math.max(minT, base / (1 + bonus))
 	elseif resType == "Stone" then
-		return Config.WORKER.STONE_GATHER_TIME
+		local base = Config.WORKER.STONE_GATHER_TIME
+		local bonus = ModifierService.GetMiningSpeedBonus(player)
+		local minT = (Config.SKILLS.MiningSpeed and Config.SKILLS.MiningSpeed.minGatherTime) or 1.0
+		return math.max(minT, base / (1 + bonus))
 	end
 	return Config.WORKER.FOOD_GATHER_TIME
 end

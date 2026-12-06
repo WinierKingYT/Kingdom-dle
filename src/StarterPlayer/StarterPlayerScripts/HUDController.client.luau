@@ -40,6 +40,7 @@ local SkillTreeUI = require(script.Parent:WaitForChild("SkillTreeUI"))
 local requestLeaderboardFunc = Remotes:WaitForChild("RequestLeaderboard") :: RemoteFunction
 local leaderboardUpdatedEvent = Remotes:WaitForChild("LeaderboardUpdated") :: RemoteEvent
 local requestNewWorldFunc = Remotes:WaitForChild("RequestNewWorld") :: RemoteFunction
+local requestMergeFunc = Remotes:WaitForChild("RequestMerge") :: RemoteFunction
 local HttpService = game:GetService("HttpService")
 
 local focusEvent = script.Parent:WaitForChild("FocusPlotEvent") :: BindableEvent
@@ -538,11 +539,28 @@ barracksBtn.Text = string.format("Kışla (%d Odun, %d Taş)", barracksDef.cost.
 barracksBtn.Parent = buildPanel
 addCorner(barracksBtn, 8)
 
+local stableDef = Config.BUILDINGS.Stable
+local stableBtn = Instance.new("TextButton")
+stableBtn.Name = "BuildStableButton"
+stableBtn.Size = UDim2.new(1, -16, 0, 36)
+stableBtn.Position = UDim2.new(0, 8, 0, 104)
+stableBtn.BackgroundColor3 = Color3.fromRGB(168, 122, 46)
+stableBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+stableBtn.Font = Enum.Font.GothamBold
+stableBtn.TextSize = 12
+stableBtn.Text = string.format("Ahır 0/%d (%dO, %dT · Merge 1)", stableDef.maxCount, stableDef.cost.Wood, stableDef.cost.Stone)
+stableBtn.Parent = buildPanel
+addCorner(stableBtn, 8)
+stableBtn.Activated:Connect(function()
+	buildModeEvent:Fire("Stable")
+	feedbackEvent:Fire({ ok = true, text = "Köyünde 2x2 boş alana tıkla (Ahır — Merge 1 gerekli)" })
+end)
+
 local lumberDef = Config.BUILDINGS.LumberCamp
 local lumberBtn = Instance.new("TextButton")
 lumberBtn.Name = "BuildLumberCampButton"
 lumberBtn.Size = UDim2.new(1, -16, 0, 36)
-lumberBtn.Position = UDim2.new(0, 8, 0, 104)
+lumberBtn.Position = UDim2.new(0, 8, 0, 144)
 lumberBtn.BackgroundColor3 = Color3.fromRGB(54, 128, 66)
 lumberBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 lumberBtn.Font = Enum.Font.GothamBold
@@ -559,7 +577,7 @@ local miningDef = Config.BUILDINGS.MiningCamp
 local miningBtn = Instance.new("TextButton")
 miningBtn.Name = "BuildMiningCampButton"
 miningBtn.Size = UDim2.new(1, -16, 0, 36)
-miningBtn.Position = UDim2.new(0, 8, 0, 144)
+miningBtn.Position = UDim2.new(0, 8, 0, 184)
 miningBtn.BackgroundColor3 = Color3.fromRGB(72, 100, 142)
 miningBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 miningBtn.Font = Enum.Font.GothamBold
@@ -576,23 +594,23 @@ local towerDef = Config.BUILDINGS.ArcherTower
 local towerBtn = Instance.new("TextButton")
 towerBtn.Name = "BuildArcherTowerButton"
 towerBtn.Size = UDim2.new(1, -16, 0, 36)
-towerBtn.Position = UDim2.new(0, 8, 0, 184)
+towerBtn.Position = UDim2.new(0, 8, 0, 224)
 towerBtn.BackgroundColor3 = Color3.fromRGB(116, 86, 154)
 towerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 towerBtn.Font = Enum.Font.GothamBold
 towerBtn.TextSize = 11
-towerBtn.Text = string.format("Okçu Kulesi 0/%d (%dO, %dT · Menzil %d)", towerDef.maxCount, towerDef.cost.Wood, towerDef.cost.Stone, towerDef.towerRange)
+towerBtn.Text = string.format("Okçu Kulesi 0/%d (%dO, %dT · Merge 2)", towerDef.maxCount, towerDef.cost.Wood, towerDef.cost.Stone)
 towerBtn.Parent = buildPanel
 addCorner(towerBtn, 8)
 towerBtn.Activated:Connect(function()
 	buildModeEvent:Fire("ArcherTower")
-	feedbackEvent:Fire({ ok = true, text = "Kampının yakınına Okçu Kulesi yerleştirmek için tıkla (Menzil: 24 stud)" })
+	feedbackEvent:Fire({ ok = true, text = "Kampının yakınına Okçu Kulesi yerleştirmek için tıkla (Merge 2 gerekli)" })
 end)
 
 local cancelBtn = Instance.new("TextButton")
 cancelBtn.Name = "CancelBuildButton"
 cancelBtn.Size = UDim2.new(1, -16, 0, 34)
-cancelBtn.Position = UDim2.new(0, 8, 0, 224)
+cancelBtn.Position = UDim2.new(0, 8, 0, 264)
 cancelBtn.BackgroundColor3 = Color3.fromRGB(92, 98, 112)
 cancelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 cancelBtn.Font = Enum.Font.GothamSemibold
@@ -600,8 +618,8 @@ cancelBtn.TextSize = 13
 cancelBtn.Text = "İptal (ESC)"
 cancelBtn.Parent = buildPanel
 addCorner(cancelBtn, 8)
-buildPanel.Size = UDim2.new(0, 276, 0, 266)
-buildPanel.Position = UDim2.new(1, -288, 1, -332)
+buildPanel.Size = UDim2.new(0, 276, 0, 306)
+buildPanel.Position = UDim2.new(1, -288, 1, -372)
 
 -- W3/W4 Camp Management & Defense Panel (opened by clicking an owned camp)
 local selectedCampId: string? = nil
@@ -1068,22 +1086,38 @@ trainBtn.Text = "+ Piyade Eğit (10 Odun, 25 Gıda)"
 trainBtn.Parent = armyPanel
 addCorner(trainBtn, 8)
 
+local trainCavalryBtn = Instance.new("TextButton")
+trainCavalryBtn.Name = "TrainCavalryButton"
+trainCavalryBtn.Size = UDim2.new(1, -16, 0, 38)
+trainCavalryBtn.Position = UDim2.new(0, 8, 0, 100)
+trainCavalryBtn.BackgroundColor3 = Color3.fromRGB(178, 128, 42)
+trainCavalryBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+trainCavalryBtn.Font = Enum.Font.GothamBold
+trainCavalryBtn.TextSize = 12
+trainCavalryBtn.Text = "+ Süvari Eğit (60 Odun, 60 Gıda · Merge 1)"
+trainCavalryBtn.Parent = armyPanel
+addCorner(trainCavalryBtn, 8)
+trainCavalryBtn.Activated:Connect(function()
+	local ok, res = pcall(function() return trainSoldierFunc:InvokeServer("Cavalry") end)
+	feedbackEvent:Fire({ ok = ok and res and res.ok, text = if ok and res and res.ok then "Süvari eğitildi!" else ((res and res.reason) or "Süvari eğitilemedi") })
+end)
+
 local trainArcherBtn = Instance.new("TextButton")
 trainArcherBtn.Name = "TrainArcherButton"
 trainArcherBtn.Size = UDim2.new(1, -16, 0, 38)
-trainArcherBtn.Position = UDim2.new(0, 8, 0, 100)
+trainArcherBtn.Position = UDim2.new(0, 8, 0, 144)
 trainArcherBtn.BackgroundColor3 = Color3.fromRGB(54, 148, 86)
 trainArcherBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 trainArcherBtn.Font = Enum.Font.GothamBold
-trainArcherBtn.TextSize = 13
-trainArcherBtn.Text = "+ Okçu Eğit (20 Odun, 20 Gıda)"
+trainArcherBtn.TextSize = 12
+trainArcherBtn.Text = "+ Okçu Eğit (20 Odun, 20 Gıda · Merge 2)"
 trainArcherBtn.Parent = armyPanel
 addCorner(trainArcherBtn, 8)
 
 local attackBtn = Instance.new("TextButton")
 attackBtn.Name = "AttackCampButton"
 attackBtn.Size = UDim2.new(1, -16, 0, 42)
-attackBtn.Position = UDim2.new(0, 8, 0, 152)
+attackBtn.Position = UDim2.new(0, 8, 0, 190)
 attackBtn.BackgroundColor3 = Color3.fromRGB(214, 104, 38)
 attackBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 attackBtn.Font = Enum.Font.GothamBold
@@ -1091,6 +1125,8 @@ attackBtn.TextSize = 14
 attackBtn.Text = "Haydut Kampına Saldır"
 attackBtn.Parent = armyPanel
 addCorner(attackBtn, 8)
+armyPanel.Size = UDim2.new(0, 290, 0, 242)
+armyPanel.Position = UDim2.new(1, -302, 1, -308)
 
 local ageBtn = Instance.new("TextButton")
 ageBtn.Name = "AdvanceAgeButton"
@@ -1116,6 +1152,185 @@ worldBtn.TextSize = 15
 worldBtn.Text = "Dünya"
 worldBtn.Parent = screenGui
 addCorner(worldBtn, 10)
+
+-- M1 Merge Button, Panel & Explicit Second Confirmation Modal
+local mergeBtn = Instance.new("TextButton")
+mergeBtn.Name = "MergeButton"
+mergeBtn.Size = UDim2.new(0, 96, 0, 46)
+mergeBtn.Position = UDim2.new(1, -844, 1, -58)
+mergeBtn.BackgroundColor3 = Color3.fromRGB(186, 134, 38)
+mergeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+mergeBtn.Font = Enum.Font.GothamBold
+mergeBtn.TextSize = 15
+mergeBtn.Text = "Merge"
+mergeBtn.Parent = screenGui
+addCorner(mergeBtn, 10)
+
+local mergePanel = Instance.new("Frame")
+mergePanel.Name = "MergePanel"
+mergePanel.Size = UDim2.new(0, 380, 0, 354)
+mergePanel.Position = UDim2.new(0.5, -190, 0.5, -177)
+mergePanel.BackgroundColor3 = Color3.fromRGB(22, 24, 36)
+mergePanel.BackgroundTransparency = 0.06
+mergePanel.Visible = false
+mergePanel.Parent = screenGui
+addCorner(mergePanel, 12)
+
+local mergeTitle = Instance.new("TextLabel")
+mergeTitle.Name = "MergeTitle"
+mergeTitle.Size = UDim2.new(1, -48, 0, 28)
+mergeTitle.Position = UDim2.new(0, 12, 0, 8)
+mergeTitle.BackgroundTransparency = 1
+mergeTitle.Font = Enum.Font.GothamBold
+mergeTitle.TextSize = 16
+mergeTitle.TextXAlignment = Enum.TextXAlignment.Left
+mergeTitle.TextColor3 = Color3.fromRGB(255, 214, 112)
+mergeTitle.Text = "Merge 0 → Merge 1"
+mergeTitle.Parent = mergePanel
+
+local mergeCloseBtn = Instance.new("TextButton")
+mergeCloseBtn.Size = UDim2.new(0, 28, 0, 28)
+mergeCloseBtn.Position = UDim2.new(1, -36, 0, 8)
+mergeCloseBtn.BackgroundColor3 = Color3.fromRGB(92, 54, 54)
+mergeCloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+mergeCloseBtn.Font = Enum.Font.GothamBold
+mergeCloseBtn.TextSize = 13
+mergeCloseBtn.Text = "X"
+mergeCloseBtn.Parent = mergePanel
+addCorner(mergeCloseBtn, 6)
+
+local mergeBodyLabel = Instance.new("TextLabel")
+mergeBodyLabel.Name = "MergeBodyLabel"
+mergeBodyLabel.Size = UDim2.new(1, -24, 0, 256)
+mergeBodyLabel.Position = UDim2.new(0, 12, 0, 42)
+mergeBodyLabel.BackgroundTransparency = 1
+mergeBodyLabel.Font = Enum.Font.Gotham
+mergeBodyLabel.TextSize = 12
+mergeBodyLabel.TextWrapped = true
+mergeBodyLabel.TextXAlignment = Enum.TextXAlignment.Left
+mergeBodyLabel.TextYAlignment = Enum.TextYAlignment.Top
+mergeBodyLabel.TextColor3 = Color3.fromRGB(228, 234, 244)
+mergeBodyLabel.Text = "Merge gereksinimleri yükleniyor..."
+mergeBodyLabel.Parent = mergePanel
+
+local startMergeBtn = Instance.new("TextButton")
+startMergeBtn.Name = "StartMergeButton"
+startMergeBtn.Size = UDim2.new(1, -24, 0, 38)
+startMergeBtn.Position = UDim2.new(0, 12, 1, -48)
+startMergeBtn.BackgroundColor3 = Color3.fromRGB(186, 134, 38)
+startMergeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+startMergeBtn.Font = Enum.Font.GothamBold
+startMergeBtn.TextSize = 14
+startMergeBtn.Text = "Merge Yap (0 → 1)"
+startMergeBtn.Parent = mergePanel
+addCorner(startMergeBtn, 8)
+
+local confirmMergeModal = Instance.new("Frame")
+confirmMergeModal.Name = "ConfirmMergeModal"
+confirmMergeModal.Size = UDim2.new(0, 370, 0, 270)
+confirmMergeModal.Position = UDim2.new(0.5, -185, 0.5, -135)
+confirmMergeModal.BackgroundColor3 = Color3.fromRGB(28, 22, 34)
+confirmMergeModal.BackgroundTransparency = 0.04
+confirmMergeModal.Visible = false
+confirmMergeModal.ZIndex = 12
+confirmMergeModal.Parent = screenGui
+addCorner(confirmMergeModal, 12)
+
+local confirmMergeTitle = Instance.new("TextLabel")
+confirmMergeTitle.Size = UDim2.new(1, -20, 0, 28)
+confirmMergeTitle.Position = UDim2.new(0, 10, 0, 10)
+confirmMergeTitle.BackgroundTransparency = 1
+confirmMergeTitle.Font = Enum.Font.GothamBold
+confirmMergeTitle.TextSize = 15
+confirmMergeTitle.TextColor3 = Color3.fromRGB(255, 214, 112)
+confirmMergeTitle.Text = "Merge 1 Onayı (Medeniyet Yenilenir)"
+confirmMergeTitle.ZIndex = 13
+confirmMergeTitle.Parent = confirmMergeModal
+
+local confirmMergeBody = Instance.new("TextLabel")
+confirmMergeBody.Size = UDim2.new(1, -20, 0, 168)
+confirmMergeBody.Position = UDim2.new(0, 10, 0, 42)
+confirmMergeBody.BackgroundTransparency = 1
+confirmMergeBody.Font = Enum.Font.Gotham
+confirmMergeBody.TextSize = 12
+confirmMergeBody.TextWrapped = true
+confirmMergeBody.TextXAlignment = Enum.TextXAlignment.Left
+confirmMergeBody.TextYAlignment = Enum.TextYAlignment.Top
+confirmMergeBody.TextColor3 = Color3.fromRGB(235, 238, 246)
+confirmMergeBody.Text = "AÇILACAK KALICI İÇERİKLER:\n• Ahır (2x2), Süvari Askeri, Madencilik Hızı Yeteneği\n\nKORUNACAK:\n• Merge (+1), RNG Koleksiyonu, Ekipmanlar, Parça (Shard)\n\nSIFIRLANACAK:\n• Binalar, Kaynaklar, Altın, Askerler, İşçiler, Skill Tree, Çağ, Kamplar, Kuleler, Fetihler"
+confirmMergeBody.ZIndex = 13
+confirmMergeBody.Parent = confirmMergeModal
+
+local confirmMergeBtn = Instance.new("TextButton")
+confirmMergeBtn.Name = "ConfirmMergeButton"
+confirmMergeBtn.Size = UDim2.new(0.48, -12, 0, 38)
+confirmMergeBtn.Position = UDim2.new(0, 10, 1, -48)
+confirmMergeBtn.BackgroundColor3 = Color3.fromRGB(198, 136, 36)
+confirmMergeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+confirmMergeBtn.Font = Enum.Font.GothamBold
+confirmMergeBtn.TextSize = 13
+confirmMergeBtn.Text = "Onayla (Merge 1)"
+confirmMergeBtn.ZIndex = 13
+confirmMergeBtn.Parent = confirmMergeModal
+addCorner(confirmMergeBtn, 8)
+
+local cancelMergeBtn = Instance.new("TextButton")
+cancelMergeBtn.Name = "CancelMergeButton"
+cancelMergeBtn.Size = UDim2.new(0.48, -12, 0, 38)
+cancelMergeBtn.Position = UDim2.new(0.52, 2, 1, -48)
+cancelMergeBtn.BackgroundColor3 = Color3.fromRGB(64, 74, 92)
+cancelMergeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+cancelMergeBtn.Font = Enum.Font.GothamBold
+cancelMergeBtn.TextSize = 13
+cancelMergeBtn.Text = "İptal"
+cancelMergeBtn.ZIndex = 13
+cancelMergeBtn.Parent = confirmMergeModal
+addCorner(cancelMergeBtn, 8)
+
+mergeBtn.Activated:Connect(function()
+	mergePanel.Visible = not mergePanel.Visible
+	if not mergePanel.Visible then
+		confirmMergeModal.Visible = false
+	end
+end)
+mergeCloseBtn.Activated:Connect(function()
+	mergePanel.Visible = false
+	confirmMergeModal.Visible = false
+end)
+startMergeBtn.Activated:Connect(function()
+	local m = currentState.merge
+	if not m or not m.canMerge then
+		feedbackEvent:Fire({ ok = false, text = (m and m.isUnknown and "Geçiş sonucu doğrulanıyor; lütfen yeniden bağlan") or (m and m.firstMissing and ("Eksik hedef: " .. m.firstMissing)) or "Merge gereksinimleri henüz tamamlanmadı" })
+		return
+	end
+	confirmMergeModal.Visible = true
+end)
+cancelMergeBtn.Activated:Connect(function()
+	confirmMergeModal.Visible = false
+	feedbackEvent:Fire({ ok = true, text = "Merge işlemi iptal edildi." })
+end)
+
+local mergeBusy = false
+confirmMergeBtn.Activated:Connect(function()
+	if mergeBusy then return end
+	mergeBusy = true
+	startMergeBtn.Active = false
+	startMergeBtn.Text = "Merge İşleniyor..."
+	local m = currentState.merge
+	local srcCivId = m and m.civilizationRunId or nil
+	local trId = "MG_" .. HttpService:GenerateGUID(false)
+	local ok, res = pcall(function()
+		return requestMergeFunc:InvokeServer(trId, true, srcCivId)
+	end)
+	mergeBusy = false
+	confirmMergeModal.Visible = false
+	if ok and res and res.ok then
+		mergePanel.Visible = false
+		feedbackEvent:Fire({ ok = true, text = "Merge 1 tamamlandı! Açılanlar: Ahır, Süvari, Madencilik Hızı." })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Merge tamamlanamadı" })
+	end
+end)
 
 local worldPanel = Instance.new("Frame")
 worldPanel.Name = "WorldPanel"
@@ -1396,10 +1611,16 @@ local function refreshTopBar()
 	)
 	ageBtn.Visible = (currentState.age or 1) < #Config.AGES
 	local bc = currentState.buildingCounts
+	local curMergeLvl = (currentState.persistentProfile and currentState.persistentProfile.mergeCount) or 0
 	if bc then
 		houseBtn.Text = string.format("Ev %d/%d (%dO, %dT · +%d Nüf)", bc.House or 0, bc.HouseCap or 3, houseDef.cost.Wood, houseDef.cost.Stone, houseDef.populationBonus)
 		barracksBtn.Text = string.format("Kışla %d/%d (%dO, %dT)", bc.Barracks or 0, bc.BarracksCap or 1, barracksDef.cost.Wood, barracksDef.cost.Stone)
-		towerBtn.Text = string.format("Okçu Kulesi %d/%d (%dO, %dT · Menzil %d)", bc.ArcherTower or 0, bc.ArcherTowerCap or 2, towerDef.cost.Wood, towerDef.cost.Stone, towerDef.towerRange)
+		local stableTag = if curMergeLvl >= 1 then string.format("%d/%d", bc.Stable or 0, bc.StableCap or 1) else "Kilitli: Merge 1"
+		stableBtn.BackgroundColor3 = if curMergeLvl >= 1 then Color3.fromRGB(168, 122, 46) else Color3.fromRGB(64, 68, 78)
+		stableBtn.Text = string.format("Ahır [%s] (%dO, %dT · +3 Ordu)", stableTag, stableDef.cost.Wood, stableDef.cost.Stone)
+		local towerTag = if curMergeLvl >= 2 then string.format("%d/%d", bc.ArcherTower or 0, bc.ArcherTowerCap or 2) else "Kilitli: Merge 2"
+		towerBtn.BackgroundColor3 = if curMergeLvl >= 2 then Color3.fromRGB(116, 86, 154) else Color3.fromRGB(64, 68, 78)
+		towerBtn.Text = string.format("Okçu Kulesi [%s] (%dO, %dT)", towerTag, towerDef.cost.Wood, towerDef.cost.Stone)
 	end
 	skillTreeWidget.Refresh(currentState.skills)
 	refreshCampPanel()
@@ -1799,15 +2020,79 @@ local function applyState(st: any)
 			local campStr = if st.combat.campConquered
 				then "Fethedildi! (+80 Odun, +50 Taş, +50 Gıda)"
 				else string.format("Can: %d/%d", st.combat.campHp, st.combat.campMaxHp)
+			local cbt = st.combat.countsByType or {}
+			local infC = cbt.Infantry or st.combat.infantryCount or 0
+			local cavC = cbt.Cavalry or st.combat.cavalryCount or 0
+			local arcC = cbt.Archer or st.combat.archerCount or 0
 			armyStatusLabel.Text = string.format(
-				"Piyade: %d · Okçu: %d (%d/%d) | Kamp: %s",
-				st.combat.infantryCount or 0,
-				st.combat.archerCount or 0,
+				"Piyade:%d · Süvari:%d · Okçu:%d (%d/%d) | Kamp: %s",
+				infC, cavC, arcC,
 				st.combat.soldierCount or 0,
 				st.combat.armyCap or 0,
 				campStr
 			)
 			attackBtn.Text = if st.combat.campConquered then "Kamp Fethedildi" else "Haydut Kampına Saldır"
+			local curM = (st.persistentProfile and st.persistentProfile.mergeCount) or 0
+			local hasStable = (st.buildingCounts and (st.buildingCounts.Stable or 0) > 0) or false
+			if curM < 1 then
+				trainCavalryBtn.BackgroundColor3 = Color3.fromRGB(64, 68, 78)
+				trainCavalryBtn.Text = "Süvari · Kilitli (Merge 1 Gerekli)"
+			elseif not hasStable then
+				trainCavalryBtn.BackgroundColor3 = Color3.fromRGB(112, 86, 48)
+				trainCavalryBtn.Text = "Süvari · Ahır Gerekli (60O, 60G)"
+			else
+				trainCavalryBtn.BackgroundColor3 = Color3.fromRGB(178, 128, 42)
+				trainCavalryBtn.Text = "+ Süvari Eğit (60 Odun, 60 Gıda)"
+			end
+			if curM < 2 then
+				trainArcherBtn.BackgroundColor3 = Color3.fromRGB(64, 68, 78)
+				trainArcherBtn.Text = "Okçu · Kilitli (Merge 2 Gerekli)"
+			else
+				trainArcherBtn.BackgroundColor3 = Color3.fromRGB(54, 148, 86)
+				trainArcherBtn.Text = "+ Okçu Eğit (20 Odun, 20 Gıda)"
+			end
+		end
+		if st.merge then
+			local m = st.merge
+			if m.maxTierReached then
+				mergeTitle.Text = string.format("Merge %d (M1 Maksimum)", m.currentMerge or 1)
+				mergeBodyLabel.Text = "Birinci Merge tamamlandı!\n\nAçık İçerikler: Ahır, Süvari, Madencilik Hızı.\n\nMerge 2 ve üzeri gelecek aşamalarda eklenecektir."
+				startMergeBtn.Active = false
+				startMergeBtn.BackgroundColor3 = Color3.fromRGB(68, 74, 86)
+				startMergeBtn.Text = "Merge 2 Yakında"
+			else
+				mergeTitle.Text = string.format("Merge %d → Merge %d", m.currentMerge or 0, m.nextMerge or 1)
+				local lines = { "GEREKSİNİMLER:" }
+				for _, r in ipairs(m.requirements or {}) do
+					table.insert(lines, string.format("%s %s", if r.met then "[✓]" else "[✗]", r.label))
+				end
+				table.insert(lines, "")
+				table.insert(lines, "AÇILACAK: " .. table.concat(m.unlockLabels or {}, ", "))
+				table.insert(lines, "KORUNACAK: Merge, RNG Koleksiyonu, Ekipman, Shard")
+				table.insert(lines, "SIFIRLANACAK: Binalar, Kaynak/Altın, Asker/İşçi, Skill Tree, Çağ, Kamplar, Kuleler, Fetih")
+				mergeBodyLabel.Text = table.concat(lines, "\n")
+				if m.isUnknown then
+					startMergeBtn.Active = false
+					startMergeBtn.BackgroundColor3 = Color3.fromRGB(142, 68, 68)
+					startMergeBtn.Text = "Geçiş Doğrulanıyor (Yeniden Bağlan)"
+				elseif m.isTransitioning or mergeBusy then
+					startMergeBtn.Active = false
+					startMergeBtn.BackgroundColor3 = Color3.fromRGB(96, 86, 64)
+					startMergeBtn.Text = "Merge İşleniyor..."
+				elseif not m.allowMerge then
+					startMergeBtn.Active = false
+					startMergeBtn.BackgroundColor3 = Color3.fromRGB(68, 74, 86)
+					startMergeBtn.Text = "Merge Üretimde Kapalı"
+				elseif m.canMerge then
+					startMergeBtn.Active = true
+					startMergeBtn.BackgroundColor3 = Color3.fromRGB(198, 136, 36)
+					startMergeBtn.Text = string.format("Merge Yap (%d → %d)", m.currentMerge or 0, m.nextMerge or 1)
+				else
+					startMergeBtn.Active = false
+					startMergeBtn.BackgroundColor3 = Color3.fromRGB(72, 78, 92)
+					startMergeBtn.Text = "Eksik Gereksinimler Var"
+				end
+			end
 		end
 		if st.worldSession or st.persistentProfile then
 			local ws = st.worldSession or {}

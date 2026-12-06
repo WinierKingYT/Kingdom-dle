@@ -2,6 +2,7 @@
 -- Server-authoritative building placement, footprint validation, and population capacity
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local GridMath = require(Shared:WaitForChild("GridMath"))
@@ -171,6 +172,40 @@ local function applyHouseLevelVisual(model: Model?, level: number)
 	end
 end
 
+local function spawnStableModel(parentFolder: Instance, worldPos: Vector3, buildingId: string): Model
+	local model = Instance.new("Model")
+	model.Name = buildingId
+
+	local base = makePart({
+		Name = "Base",
+		Size = Vector3.new(10.2, 4.0, 10.2),
+		Position = worldPos + Vector3.new(0, 2.0, 0),
+		Color = Color3.fromRGB(152, 104, 62),
+		Material = Enum.Material.WoodPlanks,
+		Parent = model,
+	})
+	makePart({
+		Name = "Roof",
+		Size = Vector3.new(11.0, 1.8, 11.0),
+		Position = base.Position + Vector3.new(0, 2.9, 0),
+		Color = Color3.fromRGB(168, 122, 46),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+	makePart({
+		Name = "ArchGate",
+		Size = Vector3.new(4.2, 3.0, 0.8),
+		Position = base.Position + Vector3.new(0, -0.4, 5.1),
+		Color = Color3.fromRGB(78, 52, 30),
+		Material = Enum.Material.Wood,
+		Parent = model,
+	})
+
+	model.PrimaryPart = base
+	model.Parent = parentFolder
+	return model
+end
+
 local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3, def: any, gx: number, gz: number, level: number?): boolean
 	nextBuildingSeq += 1
 	local buildingId = def.id .. "_" .. tostring(nextBuildingSeq)
@@ -191,6 +226,8 @@ local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3
 		local worldPos = GridMath.footprintToWorld(plotOrigin, gx, gz, def.sizeX, def.sizeZ, 0.5)
 		if def.id == "Barracks" then
 			spawnedModel = spawnBarracksModel(buildingsFolder, worldPos, buildingId)
+		elseif def.id == "Stable" then
+			spawnedModel = spawnStableModel(buildingsFolder, worldPos, buildingId)
 		else
 			spawnedModel = spawnHouseModel(buildingsFolder, worldPos, buildingId)
 			applyHouseLevelVisual(spawnedModel, lv)
@@ -664,6 +701,16 @@ function BuildingService.GetAllActiveCamps(): { CampRecord }
 	return out
 end
 
+function BuildingService.GetPlacedCampCount(player: Player): number
+	local count = 0
+	for _, c in ipairs(playerCamps[player.UserId] or {}) do
+		if not c.pendingPlacement then
+			count += 1
+		end
+	end
+	return count
+end
+
 function BuildingService.IsCampProductionBlockedByThreat(camp: CampRecord?): boolean
 	if not camp then
 		return false
@@ -677,7 +724,7 @@ function BuildingService.SetMergeCountProvider(fn: ((Player) -> number)?)
 	mergeCountProvider = fn
 end
 
--- W5 / W6.1 Server-side unlock & prototype access policy check (reads persistent MergeCount first, client cannot bypass)
+-- W5 / W6.1 / M1 Unified server-side unlock check (reads persistent MergeCount; Studio test bypass strictly isolated)
 function BuildingService.CheckUnlockAccess(player: Player, def: any): (boolean, string?)
 	local req = def and def.unlockRequirements
 	if type(req) == "table" and type(req.minMerge) == "number" and req.minMerge > 0 then
@@ -685,10 +732,13 @@ function BuildingService.CheckUnlockAccess(player: Player, def: any): (boolean, 
 		if mergeCount >= req.minMerge then
 			return true, nil
 		end
+		if RunService:IsStudio() and Config.PROTOTYPE_ACCESS and Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS == true then
+			return true, nil
+		end
 		if def.id == "ArcherTower" and Config.PROTOTYPE_ACCESS and Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER == true then
 			return true, nil
 		end
-		return false, string.format("Bu yapı için Merge %d gerekli (Mevcut: %d)", req.minMerge, mergeCount)
+		return false, string.format("Bu içerik için Merge %d gerekli (Mevcut: %d)", req.minMerge, mergeCount)
 	end
 	return true, nil
 end
@@ -1187,6 +1237,12 @@ function BuildingService.TryPlaceBuilding(player: Player, definitionId: any, gx:
 	-- P1.1: Separate village vs open-world building permissions on server
 	if def.worldPlacement then
 		return false, "Bu yapı yalnızca açık dünya bölgelerine kurulabilir"
+	end
+
+	-- M1 Section 12: Enforce unified server unlock requirements on village buildings (e.g., Stable requires Merge 1)
+	local unlockOk, unlockReason = BuildingService.CheckUnlockAccess(player, def)
+	if not unlockOk then
+		return false, unlockReason
 	end
 
 	-- Enforce data-driven building limit (P1-T11/T12; never deletes existing buildings)

@@ -455,7 +455,7 @@ local function computeGuardPost(camp: BuildingService.CampRecord, slotIndex: num
 	return NavigationService.FindNearestWalkable(camp.dropoffPos, 3) or camp.dropoffPos
 end
 
-local function spawnSoldierModel(ownerUserId: number, soldierId: string, pos: Vector3, armorColor: Color3): Model
+local function spawnSoldierModel(ownerUserId: number, soldierId: string, pos: Vector3, armorColor: Color3, unitType: string?): Model
 	local worldFolder = workspace:FindFirstChild("World")
 	local folder = worldFolder and worldFolder:FindFirstChild("Soldiers")
 	if worldFolder and not folder then
@@ -467,21 +467,34 @@ local function spawnSoldierModel(ownerUserId: number, soldierId: string, pos: Ve
 	local model = Instance.new("Model")
 	model.Name = soldierId
 	model:SetAttribute("OwnerUserId", ownerUserId)
+	model:SetAttribute("UnitType", unitType or "Infantry")
 
+	local isCavalry = (unitType == "Cavalry")
 	local body = makePart({
 		Name = "Armor",
-		Size = Vector3.new(2.0, 2.6, 1.5),
-		Position = pos + Vector3.new(0, 1.3, 0),
-		Color = armorColor,
+		Size = if isCavalry then Vector3.new(2.4, 2.2, 4.2) else Vector3.new(2.0, 2.6, 1.5),
+		Position = pos + Vector3.new(0, if isCavalry then 1.4 else 1.3, 0),
+		Color = if isCavalry then Color3.fromRGB(122, 82, 48) else armorColor,
 		Material = Enum.Material.SmoothPlastic,
 		Parent = model,
 	})
 
+	if isCavalry then
+		makePart({
+			Name = "Rider",
+			Size = Vector3.new(1.8, 2.2, 1.6),
+			Position = body.Position + Vector3.new(0, 2.0, 0),
+			Color = armorColor,
+			Material = Enum.Material.SmoothPlastic,
+			Parent = model,
+		})
+	end
+
 	makePart({
 		Name = "Helmet",
 		Size = Vector3.new(1.4, 1.4, 1.4),
-		Position = body.Position + Vector3.new(0, 2.0, 0),
-		Color = Color3.fromRGB(178, 186, 198),
+		Position = body.Position + Vector3.new(0, if isCavalry then 3.6 else 2.0, 0),
+		Color = if isCavalry then Color3.fromRGB(238, 206, 108) else Color3.fromRGB(178, 186, 198),
 		Material = Enum.Material.SmoothPlastic,
 		Parent = model,
 	})
@@ -1351,7 +1364,7 @@ local function createSoldierRecord(
 	local pid = forcedPersistentId or ("S_" .. tostring(player.UserId) .. "_" .. tostring(nextSoldierSeq))
 	local angle = listCount * 0.8
 	local homePos = plotOrigin + Vector3.new(math.cos(angle) * 5, 0.5, -10 + math.sin(angle) * 3)
-	local model = spawnSoldierModel(player.UserId, sid, homePos, def.armorColor)
+	local model = spawnSoldierModel(player.UserId, sid, homePos, def.armorColor, def.id)
 	local maxHp = ModifierService.GetSoldierMaxHealth(player, def.id)
 	local dmg = ModifierService.GetSoldierDamage(player, def.id)
 	local spd = ModifierService.GetSoldierMoveSpeed(player, def.id)
@@ -1712,9 +1725,12 @@ end
 function CombatService.GetSummary(player: Player)
 	local list = playerSoldiers[player.UserId] or {}
 	local soldiers = {}
-	local infCount, archCount = 0, 0
+	local countsByType: { [string]: number } = {}
+	for typeId in pairs(Config.SOLDIER_TYPES) do
+		countsByType[typeId] = 0
+	end
 	for _, s in ipairs(list) do
-		if s.unitType == "Archer" then archCount += 1 else infCount += 1 end
+		countsByType[s.unitType] = (countsByType[s.unitType] or 0) + 1
 		table.insert(soldiers, {
 			id = s.id,
 			persistentId = s.persistentId,
@@ -1735,8 +1751,10 @@ function CombatService.GetSummary(player: Player)
 	return {
 		soldierCount = #list,
 		armyCap = BuildingService.GetArmyCapacity(player),
-		infantryCount = infCount,
-		archerCount = archCount,
+		countsByType = countsByType,
+		infantryCount = countsByType.Infantry or 0,
+		cavalryCount = countsByType.Cavalry or 0,
+		archerCount = countsByType.Archer or 0,
 		soldiers = soldiers,
 		campHp = campHpByUser[player.UserId] or Config.ENEMY_CAMP.MAX_HP,
 		campMaxHp = Config.ENEMY_CAMP.MAX_HP,
@@ -1744,31 +1762,55 @@ function CombatService.GetSummary(player: Player)
 	}
 end
 
+-- M1 Section 16: Data-driven soldier training (strict unitType, Merge unlock, requiredBuilding, armyCap, multi-currency cost & plot check before spending)
 function CombatService.TrainSoldier(player: Player, unitType: any?): (boolean, string?)
-	if not BuildingService.HasBuilding(player, "Barracks") then
-		return false, "Önce Kışla inşa etmelisin"
+	if frozenUsers[player.UserId] then
+		return false, "Dünya geçişi sırasında asker eğitilemez"
 	end
+	if type(unitType) ~= "string" or not Config.SOLDIER_TYPES[unitType] then
+		return false, "Geçersiz asker türü"
+	end
+	local def = Config.SOLDIER_TYPES[unitType]
+
+	local unlockOk, unlockReason = BuildingService.CheckUnlockAccess(player, def)
+	if not unlockOk then
+		return false, unlockReason
+	end
+
+	local reqBuildingId = def.requiredBuilding or "Barracks"
+	if not BuildingService.HasBuilding(player, reqBuildingId) then
+		local bDef = Config.BUILDINGS[reqBuildingId]
+		local bName = if bDef then bDef.name else reqBuildingId
+		return false, string.format("Önce %s inşa etmelisin", bName)
+	end
+
 	local list = playerSoldiers[player.UserId] or {}
 	local armyCap = BuildingService.GetArmyCapacity(player)
 	if #list >= armyCap then
-		return false, string.format("Asker kapasitesi dolu (%d/%d — Yeni Kışla inşa et)", #list, armyCap)
-	end
-	local typeKey = if type(unitType) == "string" and Config.SOLDIER_TYPES[unitType] then unitType else "Infantry"
-	local def = Config.SOLDIER_TYPES[typeKey]
-
-	local mult = RNGService.GetModifiers(player).soldierCostMult
-	local scaledCost = {
-		Wood = math.max(1, math.round((def.cost.Wood or 0) * mult)),
-		Stone = 0,
-		Food = math.max(1, math.round((def.cost.Food or 0) * mult)),
-	}
-	if not EconomyService.TrySpend(player, scaledCost) then
-		return false, string.format("Yetersiz kaynak (%d Odun, %d Gıda)", scaledCost.Wood, scaledCost.Food)
+		return false, string.format("Asker kapasitesi dolu (%d/%d — Yeni eğitim binası inşa et)", #list, armyCap)
 	end
 
 	local plot = PlotService.GetPlotForPlayer(player)
 	if not plot then
 		return false, "Plot bulunamadı"
+	end
+
+	local mult = RNGService.GetModifiers(player).soldierCostMult
+	local scaledCost: { [string]: number } = {}
+	for currKey, rawAmt in pairs(def.cost or {}) do
+		if type(rawAmt) == "number" and rawAmt > 0 then
+			scaledCost[currKey] = math.max(1, math.round(rawAmt * mult))
+		end
+	end
+	if not EconomyService.TrySpend(player, scaledCost) then
+		local parts = {}
+		local labels = { Wood = "Odun", Stone = "Taş", Food = "Gıda", Gold = "Altın" }
+		for _, k in ipairs({ "Wood", "Stone", "Food", "Gold" }) do
+			if scaledCost[k] and scaledCost[k] > 0 then
+				table.insert(parts, string.format("%d %s", scaledCost[k], labels[k]))
+			end
+		end
+		return false, "Yetersiz kaynak (" .. table.concat(parts, ", ") .. ")"
 	end
 
 	local targetList = playerSoldiers[player.UserId]

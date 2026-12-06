@@ -23,6 +23,7 @@ local ModifierService = require(script.Parent.ModifierService)
 local PassiveIncomeService = require(script.Parent.PassiveIncomeService)
 local NavigationService = require(script.Parent.NavigationService)
 local WorldSessionService = require(script.Parent.WorldSessionService)
+local MergeService = require(script.Parent.MergeService)
 
 local StudioTestSuite = {}
 
@@ -210,9 +211,10 @@ local function runW4VerifySuite(realPlayer: Player, ctx: any)
 	CombatService.InitPlayer(mB, nil)
 	RNGService.InitPlayer(mB, nil)
 
-	-- Isolate W4 unit assertions from W5 ambient SharedForest mobs (restored before returning)
+	-- Isolate W4 unit assertions from W5 ambient SharedForest mobs & M1 Merge 2 Archer lock (restored before returning)
 	CombatService.RemoveTestMob("CampRaiderForest_1")
 	CombatService.RemoveTestMob("ForestSlime_1")
+	Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS = true
 
 	-- Build Barracks & LumberCamp on mA, train 5 soldiers
 	placeBuildingAnywhere(mA, "Barracks")
@@ -441,6 +443,7 @@ local function runW4VerifySuite(realPlayer: Player, ctx: any)
 	out.T19_T20_concurrentEconomyAndSystemsOk = (goldStep == 5 and rngOk)
 
 	-- Release locks & cleanup mocks
+	Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS = false
 	PlayerStateService.ReleaseSessionLockOnly(mA)
 	ctx.cleanupAllPlayerServices(mA)
 	ctx.cleanupAllPlayerServices(mB)
@@ -827,10 +830,12 @@ local function runW5VerifySuite(realPlayer: Player, ctx: any)
 	local campA = placeCampInRegion(mA, "MiningCamp", "SharedQuarry")
 	assert(campA, "W5: failed to place MiningCamp")
 
-	-- W5-T24: Server-controlled prototype access policy (toggle ALLOW_ARCHER_TOWER=false -> MUST reject)
+	-- W5-T24: Server-controlled policy (production ALLOW_ARCHER_TOWER=false & bypass=false -> MUST reject at Merge 0)
 	Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER = false
+	Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS = false
 	local okProtoOff, protoOffReason = BuildingService.TryPlaceDefenseStructure(mA, "ArcherTower", campA.worldPos + Vector3.new(12, 0, 0))
-	Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER = true
+	-- Enable isolated Studio-only test bypass strictly for W5 tower mechanics assertions (reset before returning)
+	Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS = true
 	out.T24_serverPrototypePolicyOk = (not okProtoOff and protoOffReason ~= nil and string.find(protoOffReason, "Merge", 1, true) ~= nil)
 
 	-- W5-T02 & T03: Reject invalid region, village placement, and protected road
@@ -1023,6 +1028,7 @@ local function runW5VerifySuite(realPlayer: Player, ctx: any)
 	out.T17_safeVillageProtected = safeClean
 	out.T23_goldSkillRngOk = (goldStep == 5 and RNGService.GetModifiers(mA).productionMult == 1.0)
 
+	Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS = false
 	PlayerStateService.ReleaseSessionLockOnly(mA)
 	ctx.cleanupAllPlayerServices(mA)
 	ctx.cleanupAllPlayerServices(mB)
@@ -1772,16 +1778,505 @@ local function runW6VerifySuite(realPlayer: Player, ctx: any)
 	out.F09_fullPlotsSafe = out.T24_noFreePlotPreservesSave
 	out.F10_incompleteInitSafe = p21Res.uninitSaveRejected
 
-	-- Verify MergeCount unlock hook works cleanly when MergeCount >= 2 even with ALLOW_ARCHER_TOWER = false
+	-- Verify MergeCount unlock hook works cleanly when MergeCount >= 2 with production ALLOW_ARCHER_TOWER = false
 	Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER = false
+	Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS = false
 	local okLockedAt0 = BuildingService.CheckUnlockAccess(realPlayer, Config.BUILDINGS.ArcherTower)
 	BuildingService.SetMergeCountProvider(function() return 2 end)
 	local okUnlockedAt2 = BuildingService.CheckUnlockAccess(realPlayer, Config.BUILDINGS.ArcherTower)
 	BuildingService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
-	Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER = true
 	out.W6_mergeCountUnlockHookOk = (not okLockedAt0 and okUnlockedAt2)
 
 	return out
+end
+
+-- M1 Comprehensive Acceptance Suite (M1-T01..T38 — isolated Studio DataStore, zero production mutation)
+local function runM1VerifySuite(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER = false
+	Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS = false
+	local out: { [string]: any } = {}
+	local ds = DataStoreService:GetDataStore(PlayerStateService.GetDataStoreName())
+
+	-- M1-T32: Verify production bypass & resets are strictly disabled in Config
+	out.T32_prodPolicyStrict = (
+		Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER == false
+		and Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS == false
+		and Config.WORLD_SESSION.ALLOW_NEW_WORLD_IN_PROD == false
+		and Config.WORLD_SESSION.ALLOW_MERGE_IN_PROD == false
+	)
+
+	-- Isolate SharedQuarry ambient mobs for deterministic Cavalry guard/combat tests
+	CombatService.RemoveTestMob("CampRaiderQuarry_1")
+	CombatService.RemoveTestMob("QuarrySlime_1")
+
+	local baseUid = -997000 - math.random(1, 20000)
+	local m1 = { UserId = baseUid, Name = "M1MainMock", DisplayName = "M1MainMock" } :: any
+	local mPeer = { UserId = baseUid - 1, Name = "M1PeerMock", DisplayName = "M1PeerMock" } :: any
+	local mPostTo = { UserId = baseUid - 2, Name = "M1TimeoutMock", DisplayName = "M1TimeoutMock" } :: any
+	local mInitFail = { UserId = baseUid - 3, Name = "M1InitFailMock", DisplayName = "M1InitFailMock" } :: any
+	local mLegacy = { UserId = baseUid - 4, Name = "M1LegacyMock", DisplayName = "M1LegacyMock" } :: any
+
+	local function initMergeReadyMock(mp: any, seedGold: number, conquerCamp: boolean)
+		PlayerStateService.LoadPlayer(mp, 0)
+		PlotService.AssignPlot(mp)
+		EconomyService.InitPlayer(mp, { Wood = 1500, Stone = 1000, Food = 800, Gold = seedGold })
+		SkillService.InitPlayer(mp, nil)
+		BuildingService.InitPlayer(mp, nil) -- 1 starting House
+		BuildingService.InitCamps(mp, nil)
+		BuildingService.InitDefenses(mp, nil)
+		PassiveIncomeService.InitPlayer(mp, nil)
+		UnitService.InitPlayer(mp, nil)
+		CombatService.InitPlayer(mp, { campConquered = conquerCamp, soldiers = {} })
+		RNGService.InitPlayer(mp, {
+			collection = { Standard = true, Economy = true, WoodenSword = true, IronSword = true, LeatherArmor = true, IronArmor = true },
+			activeVariant = "Economy",
+			equipped = { Weapon = "IronSword", Armor = "IronArmor" },
+			shards = 95,
+		})
+		KingService.InitPlayer(mp)
+		KingService.RefreshStats(mp)
+		PlayerStateService.MarkInitialized(mp)
+		-- Build 2 more Houses (total 3), Barracks, unlock Taxation, advance Age 2, place MiningCamp
+		placeBuildingAnywhere(mp, "House")
+		placeBuildingAnywhere(mp, "House")
+		placeBuildingAnywhere(mp, "Barracks")
+		SkillService.TryUpgrade(mp, "Taxation")
+		PlayerStateService.TryAdvanceAge(mp)
+		placeCampInRegion(mp, "MiningCamp", "SharedQuarry")
+		-- Ensure Gold >= seedGold after Age/builds
+		local curG = EconomyService.GetResources(mp).Gold
+		if curG < seedGold then EconomyService.AddGold(mp, seedGold - curG) end
+		PlayerStateService.SavePlayer(mp, false)
+	end
+
+	-- Setup m1 (missing Gold=50 initially to test T01/T02) + mPeer (for T11 isolation)
+	initMergeReadyMock(m1, 50, true)
+	PlayerStateService.LoadPlayer(mPeer, 0)
+	PlotService.AssignPlot(mPeer)
+	EconomyService.InitPlayer(mPeer, { Wood = 888, Stone = 444, Food = 222, Gold = 77 })
+	SkillService.InitPlayer(mPeer, nil)
+	BuildingService.InitPlayer(mPeer, nil)
+	BuildingService.InitCamps(mPeer, nil)
+	BuildingService.InitDefenses(mPeer, nil)
+	PassiveIncomeService.InitPlayer(mPeer, nil)
+	UnitService.InitPlayer(mPeer, nil)
+	CombatService.InitPlayer(mPeer, nil)
+	RNGService.InitPlayer(mPeer, nil)
+	PlayerStateService.MarkInitialized(mPeer)
+	local peerCivBefore = (PlayerStateService.GetActiveCivilizationMeta(mPeer) or {}).civilizationRunId
+
+	-- M1-T21, T22, T28, T31: Merge 0 content locks (Stable, Cavalry, MiningSpeed, Archer, ArcherTower, invalid soldier)
+	local okStableM0 = BuildingService.TryPlaceBuilding(m1, "Stable", 1, 1)
+	local okCavM0 = CombatService.TrainSoldier(m1, "Cavalry")
+	local okBadUnit = CombatService.TrainSoldier(m1, "FakeDragonUnit")
+	local okMineM0 = SkillService.TryUpgrade(m1, "MiningSpeed")
+	local okArchM0 = CombatService.TrainSoldier(m1, "Archer")
+	local okTowerM0 = BuildingService.TryPlaceDefenseStructure(m1, "ArcherTower", Vector3.new(126, 0.5, 18))
+	out.T21_merge0StableLocked = (not okStableM0)
+	out.T22_merge0CavalryAndInvalidLocked = (not okCavM0 and not okBadUnit)
+	out.T28_miningSpeedMerge0Locked = (not okMineM0)
+	out.T31_merge2ContentLocked = (not okArchM0 and not okTowerM0)
+
+	-- M1-T01, T02, T03, T04: Requirements evaluation, missing Gold rejected, unconfirmed rejected, stale civ rejected
+	local sumMissing = MergeService.GetSummary(m1)
+	local okMissingReq = MergeService.RequestMerge(m1, "M1_TR_MISS", true)
+	-- Meet Gold=100 requirement
+	EconomyService.AddGold(m1, 60)
+	local sumReady = MergeService.GetSummary(m1)
+	local okUnconfirmed = MergeService.RequestMerge(m1, "M1_TR_UNCONF", false)
+	local okWrongCiv = MergeService.RequestMerge(m1, "M1_TR_WRONGCIV", true, "Civ_Fake_Old")
+	out.T01_requirementsComputed = (not sumMissing.allMet and sumReady.allMet and sumReady.canMerge and #sumReady.requirements >= 6)
+	out.T02_missingReqRejected = (not okMissingReq)
+	out.T03_unconfirmedRejected = (not okUnconfirmed)
+	out.T04_invalidCivIdRejected = (not okWrongCiv)
+
+	-- M1-T15: Failed Merge (pre-commit adapter failure) preserves existing civilization intact
+	local origCivId = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId
+	local origWorldId = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).worldRunId
+	local quarryNodesBefore = select(1, ResourceService.GetRegionAreaStats("SharedQuarry", "Stone", Vector3.new(138, 0.5, 0), 200))
+	WorldSessionService.SetStudioAdapterForTest({
+		name = "M1FailPrepAdapter",
+		prepareTarget = function() return false, "Simüle hazırlık hatası" end,
+	})
+	local okFailPrep = MergeService.RequestMerge(m1, "M1_TR_FAILPREP", true, origCivId)
+	WorldSessionService.SetStudioAdapterForTest(nil)
+	out.T15_failedMergePreservesCiv = (
+		not okFailPrep
+		and PlayerStateService.GetMergeCount(m1) == 0
+		and (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId == origCivId
+		and EconomyService.GetResources(m1).Gold >= 100
+		and not EconomyService.IsLocked(m1)
+	)
+
+	-- M1-T14 & T20: Schedule a delayed worker recruit right before Merge, and probe autosave block during Merge!
+	UnitService.RecruitWorker(m1)
+	local autosaveBlockedMid = false
+	WorldSessionService.SetStudioAdapterForTest({
+		name = "M1ProbeAutosaveAdapter",
+		prepareTarget = function(pl)
+			autosaveBlockedMid = WorldSessionService.IsTransitionInProgress(pl) and EconomyService.IsLocked(pl)
+			return true, nil
+		end,
+	})
+
+	-- Execute real atomic Merge 0 -> 1! (M1-T05, T09, T10, T11, T12, T13)
+	local mergeOk, _, mergeInfo = MergeService.RequestMerge(m1, "M1_TR_REAL_1", true, origCivId)
+	WorldSessionService.SetStudioAdapterForTest(nil)
+	local postCivMeta = PlayerStateService.GetActiveCivilizationMeta(m1)
+	local postRes = EconomyService.GetResources(m1)
+	local postRng = RNGService.GetSummary(m1)
+	local quarryNodesAfter = select(1, ResourceService.GetRegionAreaStats("SharedQuarry", "Stone", Vector3.new(138, 0.5, 0), 200))
+
+	out.T05_mergeCountIncrementedBy1 = (mergeOk and PlayerStateService.GetMergeCount(m1) == 1)
+	out.T09_persistentProfilePreserved = (
+		postRng.shards == 95
+		and postRng.activeVariant == "Economy"
+		and postRng.equipped.Weapon == "IronSword"
+		and postRng.equipped.Armor == "IronArmor"
+		and PlayerStateService.GetPersistentProfile(m1).permanentUnlocks.Stable == true
+		and PlayerStateService.GetPersistentProfile(m1).permanentUnlocks.Cavalry == true
+		and PlayerStateService.GetPersistentProfile(m1).permanentUnlocks.MiningSpeed == true
+	)
+	out.T10_temporaryCivReset = (
+		postCivMeta ~= nil
+		and postCivMeta.civilizationRunId ~= origCivId
+		and postCivMeta.worldRunId == origWorldId -- Same logical world keeps WorldRunId (W6.3 Section 5)
+		and PlayerStateService.GetAge(m1) == 1
+		and postRes.Wood == Config.STARTING_RESOURCES.Wood
+		and postRes.Stone == Config.STARTING_RESOURCES.Stone
+		and postRes.Food == Config.STARTING_RESOURCES.Food
+		and postRes.Gold == 0
+		and BuildingService.GetHouseCount(m1) == 1
+		and #BuildingService.GetPlayerCamps(m1) == 0
+		and #BuildingService.GetPlayerDefenses(m1) == 0
+		and CombatService.GetSummary(m1).soldierCount == 0
+		and SkillService.GetLevel(m1, "Taxation") == 0
+	)
+	out.T11_peerCivUnaffected = (
+		(PlayerStateService.GetActiveCivilizationMeta(mPeer) or {}).civilizationRunId == peerCivBefore
+		and EconomyService.GetResources(mPeer).Wood == 888
+		and EconomyService.GetResources(mPeer).Gold == 77
+	)
+	out.T12_sharedWorldNotReset = (quarryNodesAfter == quarryNodesBefore and quarryNodesAfter > 0)
+	out.T13_oldLoopsAndEntitiesCleaned = (#UnitService.GetWorkersSummary(m1) == Config.WORKER.STARTING_COUNT and CombatService.GetSummary(m1).soldierCount == 0)
+	out.T20_autosaveBlockedDuringTransition = autosaveBlockedMid
+
+	-- M1-T06, T07, T08: Duplicate transitionId, stale origCivId with NEW transitionId, and Merge 1 -> 2 all rejected!
+	local okDupTr = MergeService.RequestMerge(m1, "M1_TR_REAL_1", true, origCivId)
+	local okStaleCivNewTr = MergeService.RequestMerge(m1, "M1_TR_REAL_2", true, origCivId)
+	local okMerge2 = MergeService.RequestMerge(m1, "M1_TR_MERGE2", true, postCivMeta.civilizationRunId)
+	out.T06_duplicateRequestNoSecondReward = (not okDupTr and PlayerStateService.GetMergeCount(m1) == 1)
+	out.T07_differentTrIdOldCivRejected = (not okStaleCivNewTr and PlayerStateService.GetMergeCount(m1) == 1)
+	out.T08_merge1CannotMerge2 = (not okMerge2 and MergeService.GetSummary(m1).maxTierReached == true)
+
+	-- M1-T19: Normal NewWorld after Merge 1 does NOT increment MergeCount (stays 1!)
+	local okNwAfter = WorldSessionService.RequestNewWorld(m1, "M1_NW_AFTER", true, "NewWorld")
+	out.T19_newWorldNoMergeBump = (okNwAfter and PlayerStateService.GetMergeCount(m1) == 1)
+
+	-- M1-T14: Verify stale delayed worker recruit from before Merge NEVER spawned into new civ (civGeneration incremented)
+	out.T14_staleCallbackCannotMutate = (PlayerStateService.GetCivGeneration(m1) >= 2 and #UnitService.GetWorkersSummary(m1) == Config.WORKER.STARTING_COUNT)
+
+	-- M1-T38 & T18: Immediate reload right after Merge/NewWorld matches uninterrupted live civ 1:1!
+	local liveCivId = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId
+	local liveHouses = BuildingService.GetHouseCount(m1)
+	local liveWorkers = #UnitService.GetWorkersSummary(m1)
+	PlayerStateService.ReleaseSessionLockOnly(m1)
+	ctx.cleanupAllPlayerServices(m1)
+	task.wait(0.2)
+	local stRel, dRel = PlayerStateService.LoadPlayer(m1, 0)
+	local relCiv = dRel and dRel.activeCivilization or nil
+	local relProf = dRel and dRel.persistentProfile or nil
+	PlotService.AssignPlot(m1)
+	EconomyService.InitPlayer(m1, relCiv and relCiv.resources or nil)
+	SkillService.InitPlayer(m1, relCiv and relCiv.civilizationSkills or nil)
+	BuildingService.InitPlayer(m1, relCiv and relCiv.buildings or nil)
+	BuildingService.InitCamps(m1, relCiv and relCiv.camps or nil)
+	BuildingService.InitDefenses(m1, relCiv and relCiv.defenses or nil)
+	PassiveIncomeService.InitPlayer(m1, relCiv and relCiv.passiveIncome or nil)
+	UnitService.InitPlayer(m1, relCiv and relCiv.workers or nil)
+	CombatService.InitPlayer(m1, relCiv and relCiv.combat or nil)
+	RNGService.InitPlayer(m1, relProf and relProf.rng or nil)
+	KingService.InitPlayer(m1)
+	PlayerStateService.MarkInitialized(m1)
+	out.T18_postMergeRejoinOk = (stRel == "Loaded" and PlayerStateService.GetMergeCount(m1) == 1 and relCiv ~= nil and relCiv.civilizationRunId == liveCivId and RNGService.GetSummary(m1).shards == 95)
+	out.T38_initialSaveMatchesLiveStart = (
+		BuildingService.GetHouseCount(m1) == liveHouses
+		and #UnitService.GetWorkersSummary(m1) == liveWorkers
+		and EconomyService.GetResources(m1).Wood == Config.STARTING_RESOURCES.Wood
+		and EconomyService.GetResources(m1).Gold == 0
+	)
+
+	-- M1-T23, T24, T25, T26, T27: Merge 1 unlocks Stable, Cavalry (requires Stable), cost/cap/counts, movement/combat & camp guard!
+	EconomyService.AddResources(m1, 1000, 1000, 1000, 0)
+	local okCavNoStable = CombatService.TrainSoldier(m1, "Cavalry")
+	local capBeforeStable = BuildingService.GetArmyCapacity(m1)
+	local okStableM1 = placeBuildingAnywhere(m1, "Stable")
+	local capAfterStable = BuildingService.GetArmyCapacity(m1)
+	local wPreCav = EconomyService.GetResources(m1).Wood
+	local fPreCav = EconomyService.GetResources(m1).Food
+	local okCav1 = CombatService.TrainSoldier(m1, "Cavalry")
+	local wPostCav = EconomyService.GetResources(m1).Wood
+	local fPostCav = EconomyService.GetResources(m1).Food
+	local cSum = CombatService.GetSummary(m1)
+	out.T23_merge1StableBuilt = (okStableM1 and (capAfterStable - capBeforeStable) == Config.BUILDINGS.Stable.armyCapacityBonus)
+	out.T24_cavalryRequiresStable = (not okCavNoStable)
+	out.T25_cavalryCostCapAndCounts = (
+		okCav1
+		and (wPreCav - wPostCav) == Config.SOLDIER_TYPES.Cavalry.cost.Wood
+		and (fPreCav - fPostCav) == Config.SOLDIER_TYPES.Cavalry.cost.Food
+		and cSum.countsByType.Cavalry == 1
+		and cSum.countsByType.Infantry == 0 -- Never counted as Infantry
+	)
+
+	-- Cavalry camp guard & auto-combat (M1-T26, T27)
+	local campM1 = placeCampInRegion(m1, "MiningCamp", "SharedQuarry")
+	local cavId = cSum.soldiers[1] and cSum.soldiers[1].id
+	local okGuardCav = if campM1 and cavId then CombatService.AssignSoldierToCamp(m1, cavId, campM1.id) else false
+	local cavAtPost = if cavId then (waitSoldierState(m1, cavId, { Guarding = true }, 24) ~= nil) else false
+	local cavKilled = false
+	if campM1 and cavAtPost then
+		CombatService.SpawnTestMob("M1CavTarget", "CampRaiderQuarry", campM1.dropoffPos, 40)
+		local t0 = os.clock()
+		while os.clock() - t0 < 10 do
+			local mi = CombatService.GetMobInfo("M1CavTarget")
+			if mi and not mi.alive then cavKilled = true; break end
+			task.wait(0.15)
+		end
+		CombatService.RemoveTestMob("M1CavTarget")
+	end
+	out.T26_cavalryMovesAndFights = (cavAtPost and cavKilled)
+	out.T27_cavalryGuardsCamp = (okGuardCav and cavAtPost and CombatService.GetCampGuardCount(m1, campM1.id) == 1)
+
+	-- M1-T29: MiningSpeed unlocks at Merge 1 (starts Lv.0) and reduces Stone gather time without affecting Wood/Food
+	local stoneT0 = ModifierService.GetWorkerGatherTime(m1, "Stone")
+	local woodT0 = ModifierService.GetWorkerGatherTime(m1, "Wood")
+	local foodT0 = ModifierService.GetWorkerGatherTime(m1, "Food")
+	local mineLvStart = SkillService.GetLevel(m1, "MiningSpeed")
+	local okMineLv1 = SkillService.TryUpgrade(m1, "MiningSpeed")
+	local okMineLv2 = SkillService.TryUpgrade(m1, "MiningSpeed")
+	local stoneT2 = ModifierService.GetWorkerGatherTime(m1, "Stone")
+	local woodT2 = ModifierService.GetWorkerGatherTime(m1, "Wood")
+	local foodT2 = ModifierService.GetWorkerGatherTime(m1, "Food")
+	local expectedStoneT2 = Config.WORKER.STONE_GATHER_TIME / (1 + 0.20)
+	out.T29_miningSpeedReducesStoneOnly = (
+		mineLvStart == 0 and okMineLv1 and okMineLv2
+		and math.abs(stoneT0 - Config.WORKER.STONE_GATHER_TIME) < 0.001
+		and math.abs(stoneT2 - expectedStoneT2) < 0.001
+		and stoneT2 < stoneT0
+		and woodT2 == woodT0
+		and foodT2 == foodT0
+	)
+
+	-- Cleanup m1 & mPeer to free plots for M1-T16, T17, T30
+	PlayerStateService.ReleaseSessionLockOnly(m1)
+	PlayerStateService.ReleaseSessionLockOnly(mPeer)
+	ctx.cleanupAllPlayerServices(m1)
+	ctx.cleanupAllPlayerServices(mPeer)
+
+	-- M1-T16: Post-write DataStore timeout ("Unknown") -> VerifyAuthoritativeRecord recovers committed Merge 1 cleanly!
+	initMergeReadyMock(mPostTo, 120, true)
+	local toOrigCiv = (PlayerStateService.GetActiveCivilizationMeta(mPostTo) or {}).civilizationRunId
+	PlayerStateService.SetStudioFaultInjector(function(phase, uid)
+		if phase == "TransitionPostWriteTimeout" and uid == mPostTo.UserId then
+			return true, "Simüle yazma sonrası zaman aşımı"
+		end
+		return false, nil
+	end)
+	local toOk, _, toInfo = MergeService.RequestMerge(mPostTo, "M1_TR_POST_TO", true, toOrigCiv)
+	PlayerStateService.SetStudioFaultInjector(nil)
+	out.T16_postWriteTimeoutRecovered = (
+		toOk
+		and toInfo ~= nil and toInfo.recoveredFromUnknown == true
+		and PlayerStateService.GetMergeCount(mPostTo) == 1
+		and not PlayerStateService.IsTransitionUnknown(mPostTo)
+		and not EconomyService.IsLocked(mPostTo)
+	)
+	PlayerStateService.ReleaseSessionLockOnly(mPostTo)
+	ctx.cleanupAllPlayerServices(mPostTo)
+
+	-- M1-T17: Post-commit local initialization failure recovers cleanly from committed Merge 1 record (never reverts DataStore!)
+	initMergeReadyMock(mInitFail, 120, true)
+	local ifOrigCiv = (PlayerStateService.GetActiveCivilizationMeta(mInitFail) or {}).civilizationRunId
+	WorldSessionService.SetStudioPostCommitInitFault(mInitFail.UserId, true)
+	local ifOk = MergeService.RequestMerge(mInitFail, "M1_TR_INIT_FAIL", true, ifOrigCiv)
+	WorldSessionService.SetStudioPostCommitInitFault(mInitFail.UserId, false)
+	out.T17_postCommitInitFailureRecovered = (
+		ifOk
+		and PlayerStateService.GetMergeCount(mInitFail) == 1
+		and EconomyService.GetResources(mInitFail).Gold == 0
+		and BuildingService.GetHouseCount(mInitFail) == 1
+	)
+	PlayerStateService.ReleaseSessionLockOnly(mInitFail)
+	ctx.cleanupAllPlayerServices(mInitFail)
+
+	-- M1-T30: Legacy saved Archer & ArcherTower at Merge 0 are NEVER deleted during migration/reload!
+	local legKey = "player_" .. tostring(mLegacy.UserId)
+	pcall(function()
+		ds:SetAsync(legKey, {
+			schemaVersion = 6,
+			saveRevision = 2,
+			lastSavedAt = os.time(),
+			age = 1,
+			resources = { Wood = 100, Stone = 100, Food = 100, Gold = 0 },
+			buildings = { { definitionId = "House", gx = 5, gz = 7, level = 1 }, { definitionId = "Barracks", gx = 7, gz = 7, level = 1 } },
+			camps = {},
+			defenses = { { id = "ArcherTower_Leg_1", definitionId = "ArcherTower", level = 1, regionId = "SharedQuarry", x = 132, z = 18 } },
+			combat = { campConquered = false, soldiers = { { id = "S_LegArch_1", unitType = "Archer", squadId = 2 } } },
+			rng = { collection = { Standard = true }, activeVariant = "Standard", shards = 10 },
+		})
+	end)
+	local stLeg, dLeg = PlayerStateService.LoadPlayer(mLegacy, 0)
+	local legCiv = dLeg and dLeg.activeCivilization or nil
+	PlotService.AssignPlot(mLegacy)
+	EconomyService.InitPlayer(mLegacy, legCiv and legCiv.resources or nil)
+	SkillService.InitPlayer(mLegacy, legCiv and legCiv.civilizationSkills or nil)
+	BuildingService.InitPlayer(mLegacy, legCiv and legCiv.buildings or nil)
+	BuildingService.InitCamps(mLegacy, legCiv and legCiv.camps or nil)
+	BuildingService.InitDefenses(mLegacy, legCiv and legCiv.defenses or nil)
+	CombatService.InitPlayer(mLegacy, legCiv and legCiv.combat or nil)
+	RNGService.InitPlayer(mLegacy, dLeg and dLeg.persistentProfile and dLeg.persistentProfile.rng or nil)
+	out.T30_legacyArcherAndTowerPreserved = (
+		stLeg == "Loaded"
+		and PlayerStateService.GetMergeCount(mLegacy) == 0
+		and #BuildingService.GetPlayerDefenses(mLegacy) == 1
+		and CombatService.GetSummary(mLegacy).countsByType.Archer == 1
+	)
+	PlayerStateService.ReleaseSessionLockOnly(mLegacy)
+	ctx.cleanupAllPlayerServices(mLegacy)
+
+	-- Restore ambient SharedQuarry mobs
+	CombatService.SpawnTestMob("CampRaiderQuarry_1", "CampRaiderQuarry", Config.ENEMIES.CampRaiderQuarry.spawnPos)
+	CombatService.SpawnTestMob("QuarrySlime_1", "QuarrySlime", Config.ENEMIES.QuarrySlime.spawnPos)
+	return out
+end
+
+-- M1 20-step real playable loop in Studio Play (explicitly marked seededTestSession = true; isolated mock save)
+local function runM1PlayableScenario(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	CombatService.RemoveTestMob("CampRaiderQuarry_1")
+	CombatService.RemoveTestMob("QuarrySlime_1")
+	local tStart = os.clock()
+	local timings: { [string]: number } = {}
+
+	local uid = -997900 - math.random(1, 5000)
+	local mp = { UserId = uid, Name = "M1ScenarioPlayer", DisplayName = "M1ScenarioPlayer" } :: any
+
+	-- 1. New player starts Merge 0
+	PlayerStateService.LoadPlayer(mp, 0)
+	PlotService.AssignPlot(mp)
+	EconomyService.InitPlayer(mp, nil)
+	SkillService.InitPlayer(mp, nil)
+	BuildingService.InitPlayer(mp, nil)
+	BuildingService.InitCamps(mp, nil)
+	BuildingService.InitDefenses(mp, nil)
+	PassiveIncomeService.InitPlayer(mp, nil)
+	UnitService.InitPlayer(mp, nil)
+	CombatService.InitPlayer(mp, nil)
+	RNGService.InitPlayer(mp, { collection = { Standard = true, Economy = true, WoodenSword = true, IronSword = true, LeatherArmor = true }, activeVariant = "Economy", equipped = { Weapon = "IronSword", Armor = "LeatherArmor" }, shards = 50 })
+	KingService.InitPlayer(mp)
+	KingService.RefreshStats(mp)
+	PlayerStateService.MarkInitialized(mp)
+
+	-- Seed resources for accelerated end-to-end functional scenario (NOT natural progression timing!)
+	EconomyService.AddResources(mp, 1200, 800, 600, 0)
+
+	-- 2-3. Build Houses (3 total) & Barracks + start workers
+	placeBuildingAnywhere(mp, "House")
+	timings.firstHouseSec = math.floor((os.clock() - tStart) * 100) / 100
+	placeBuildingAnywhere(mp, "House")
+	placeBuildingAnywhere(mp, "Barracks")
+	UnitService.SimpleAutoBalance(mp)
+
+	-- 4. Build Production Camp
+	local camp1 = placeCampInRegion(mp, "MiningCamp", "SharedQuarry")
+	timings.firstCampSec = math.floor((os.clock() - tStart) * 100) / 100
+
+	-- 5-6. Unlock Taxation & accrue passive Gold (>= 100)
+	SkillService.TryUpgrade(mp, "Taxation")
+	local gAccrued = PassiveIncomeService.StepPlayer(mp, 420) -- 3 Houses @ 5/min = 15/min -> 105 Gold in 7 min equivalent
+	timings.passiveGoldSec = math.floor((os.clock() - tStart) * 100) / 100
+
+	-- 7. Advance Age 2
+	local age2Ok = PlayerStateService.TryAdvanceAge(mp)
+	timings.age2Sec = math.floor((os.clock() - tStart) * 100) / 100
+
+	-- 8-9. Train army & conquer EnemyCamp
+	for _ = 1, 5 do CombatService.TrainSoldier(mp, "Infantry") end
+	CombatService.AttackCamp(mp)
+	local tCamp0 = os.clock()
+	local campConquered = false
+	while os.clock() - tCamp0 < 28 do
+		if CombatService.GetSummary(mp).campConquered then campConquered = true; break end
+		task.wait(0.2)
+	end
+	timings.enemyCampConqueredSec = math.floor((os.clock() - tStart) * 100) / 100
+
+	-- 10-14. Verify all Merge 1 requirements & perform Merge 0 -> 1
+	local reqSum = MergeService.GetSummary(mp)
+	local mergeOk = MergeService.RequestMerge(mp, "M1_SCEN_MERGE", true, reqSum.civilizationRunId)
+	timings.firstMergeSec = math.floor((os.clock() - tStart) * 100) / 100
+
+	-- 15-16. Build Stable & train Cavalry in Merge 1 civilization
+	EconomyService.AddResources(mp, 500, 300, 300, 0)
+	local stableOk = placeBuildingAnywhere(mp, "Stable")
+	local cavOk = CombatService.TrainSoldier(mp, "Cavalry")
+	timings.firstCavalrySec = math.floor((os.clock() - tStart) * 100) / 100
+
+	-- 17-18. Build camp, assign Cavalry guard & win auto-combat
+	local camp2 = placeCampInRegion(mp, "MiningCamp", "SharedQuarry")
+	local cav = CombatService.GetSummary(mp).soldiers[1]
+	local guardOk = if camp2 and cav then CombatService.AssignSoldierToCamp(mp, cav.id, camp2.id) else false
+	local atPost = if cav then (waitSoldierState(mp, cav.id, { Guarding = true }, 24) ~= nil) else false
+	local cavWon = false
+	if camp2 and atPost then
+		CombatService.SpawnTestMob("M1ScenRaider", "CampRaiderQuarry", camp2.dropoffPos, 40)
+		local tf0 = os.clock()
+		while os.clock() - tf0 < 10 do
+			local mi = CombatService.GetMobInfo("M1ScenRaider")
+			if mi and not mi.alive then cavWon = true; break end
+			task.wait(0.15)
+		end
+		CombatService.RemoveTestMob("M1ScenRaider")
+	end
+
+	-- 19. Upgrade MiningSpeed
+	local mineUpOk = SkillService.TryUpgrade(mp, "MiningSpeed")
+
+	-- 20. Save & reload Merge 1 civilization cleanly
+	local shardsBeforeSave = RNGService.GetSummary(mp).shards
+	local saveOk = PlayerStateService.SavePlayer(mp, true)
+	ctx.cleanupAllPlayerServices(mp)
+	task.wait(0.2)
+	local stRel, dRel = PlayerStateService.LoadPlayer(mp, 0)
+	local relCiv = dRel and dRel.activeCivilization or nil
+	local relProf = dRel and dRel.persistentProfile or nil
+	local reloadOk = (
+		saveOk and stRel == "Loaded"
+		and relProf ~= nil and relProf.mergeCount == 1 and relProf.rng.shards == shardsBeforeSave and shardsBeforeSave >= 50 and relProf.rng.equipped.Weapon == "IronSword"
+		and relCiv ~= nil and relCiv.civilizationSkills.MiningSpeed == 1 and #relCiv.combat.soldiers == 1
+	)
+	PlayerStateService.ReleaseSessionLockOnly(mp)
+	PlayerStateService.CleanupPlayer(mp)
+
+	CombatService.SpawnTestMob("CampRaiderQuarry_1", "CampRaiderQuarry", Config.ENEMIES.CampRaiderQuarry.spawnPos)
+	CombatService.SpawnTestMob("QuarrySlime_1", "QuarrySlime", Config.ENEMIES.QuarrySlime.spawnPos)
+
+	return {
+		seededTestSession = true,
+		camp1Placed = (camp1 ~= nil),
+		passiveGoldAccrued = gAccrued,
+		age2Reached = age2Ok,
+		enemyCampConquered = campConquered,
+		mergeAllMetBefore = reqSum.allMet,
+		mergeSucceeded = mergeOk,
+		stableBuilt = stableOk,
+		cavalryTrained = cavOk,
+		cavalryGuardedAndWon = (guardOk and atPost and cavWon),
+		miningSpeedUpgraded = mineUpOk,
+		reloadedCleanly = reloadOk,
+		timings = timings,
+	}
 end
 
 function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boolean)
@@ -1808,6 +2303,10 @@ function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boo
 		return runW5PerfStress30s(args[1], ctx), true
 	elseif action == "RunW6VerifySuite" then
 		return runW6VerifySuite(args[1], ctx), true
+	elseif action == "RunM1VerifySuite" then
+		return runM1VerifySuite(args[1], ctx), true
+	elseif action == "RunM1PlayableScenario" then
+		return runM1PlayableScenario(args[1], ctx), true
 	end
 	return nil, false
 end

@@ -85,7 +85,16 @@
 - **Dünya Kimlikleri & Oturum Politikası:** `UserId`, `WorldRunId`, `CivilizationRunId` ve geçici `JobId` ayrıldı (`docs/W6_ARCHITECTURE_AND_POLICY.md`). `JobId` değişimi veya bağlantı kopması medeniyeti sıfırlamaz. Yeni Dünya işlemi açık onay (`ConfirmNewWorldModal`) + benzersiz `transitionId` ile atomik tek `UpdateAsync` üzerinden çalışır, kalıcı profili korur ve **`MergeCount` değerini artırmaz**. Üretimde `Config.WORLD_SESSION.ALLOW_NEW_WORLD_IN_PROD = false` ile varsayılan kapalıdır.
 - **M1 Merge Hazırlığı & Erişim Altyapısı:** `BuildingService.CheckUnlockAccess` kalıcı `MergeCount` değerini okuyarak kilit kontrolü yapar (`ALLOW_ARCHER_TOWER` prototip erişimi sunucu kontrollü korunur). `CommitCivilizationTransition` gelecekteki `"Merge"` nedeni için tek atomik geçiş kontratına hazırdır.
 
-## 13. Onaylanan Geliştirme Sıralaması (W6 Sonrası)
-1. ~~**P1.1, P2, P2.1, W4, W4.1, W5 & W6 (Persistent Profile & World Sessions):**~~ Tamamlandı ve Studio'da doğrulandı.
-2. **M1 — İlk Merge / Prestige Döngüsü & Kalıcı Kilit Entegrasyonu** *(kullanıcı onayıyla başlatılacak)*.
-3. **Çok Sunuculu Yayımlanmış Deneyim Doğrulaması (`TeleportOptions.ReservedServerId`) & W5/W6 Denge Geçişi.**
+## 13. M1 — İlk Merge Oynanış Döngüsü (`Merge 0 → Merge 1`, Uygulandı)
+- **Geçiş Güvenliği (W6.3):** `CommitCivilizationTransition` sonucu `Committed | DefinitiveFailure | Unknown` olarak ayrılır. `Unknown` durumunda ekonomi ve tüm oyuncu döngüleri (`UnitService`, `CombatService`, `PassiveIncomeService`, `EconomyService`) kilitli kalır ve `GetAsync` önbelleğini atlayan salt-okunur `UpdateAsync` (`VerifyAuthoritativeRecord`) ile yetkili kayıt doğrulanır. Aynı dünyada yapılan yerel yenilemede `WorldRunId` sabit kalır, yalnızca `CivilizationRunId` yenilenir; offline Food işareti `LoadPlayer` `UpdateAsync` içinde atomik damgalanır.
+- **İlk Merge Gereksinimleri (`Config.MERGE_TIERS[1]`, *geçici*):** `MergeCount = 0`, `Çağ 2`, en az `3` fiziksel Ev, `Taxation Lv.1`, en az `1` fiziksel yerleştirilmiş üretim kampı (`pendingPlacement` hariç), `EnemyCamp` fethedilmiş, en az `100 Gold` (yeterlilik koşulu; ayrıca kesilmez). Yalnızca `Merge 0 → 1` etkindir (`Merge 2+` gelecek aşamalarda eklenecektir).
+- **Merge 1 Kalıcı İçerik Açılımları (*geçici değerler*):**
+  - **`Stable` (Ahır — 2×2 Ana Köy Binası):** `100 Odun + 60 Taş`, maks `1`, `+3` ordu kapasitesi, `MinMerge = 1`.
+  - **`Cavalry` (Süvari — Yakın Dövüş):** `MaxHP 140`, `Damage 20`, `AttackInterval 1.5 sn`, `MoveSpeed 16`, maliyet `60 Odun + 60 Gıda`, gerekli bina `Stable`, `MinMerge = 1`. Tüm muhafızlık, otomatik savaş ve RTS emirlerini destekler.
+  - **`MiningSpeed` (Madencilik Hızı — `Production` Skill):** Maks Lv.5, seviye başına `+%10` taş toplama hızı (`40 Odun + 20 Taş × lv`, `MinMerge = 1`); yeni medeniyette Lv.0 başlar, yalnızca köy/kamp taş toplamayı hızlandırır.
+- **Birleşik Sunucu Erişim Kontrolü:** Köy inşaatı (`Stable`), açık dünya inşaatı (`ArcherTower`), veri odaklı asker eğitimi (`TrainSoldier`) ve yetenek geliştirme (`SkillService`) tek yetkili `MergeCount` kuralını uygular. Normal oynanışta yeni `Archer` ve `ArcherTower` `Merge 2` kilidine bağlıdır (`ALLOW_ARCHER_TOWER = false`); eski kayıtlardaki mevcut okçu ve kuleler silinmez. Üretimde `ALLOW_NEW_WORLD_IN_PROD = false` ve `ALLOW_MERGE_IN_PROD = false` korunur.
+
+## 14. Onaylanan Geliştirme Sıralaması (M1 Sonrası)
+1. ~~**P1.1..P2.1, W4..W6.3 & M1 (First Merge Gameplay Loop):**~~ Tamamlandı ve Studio'da doğrulandı.
+2. **Ekonomi & Savunma Denge Geçişi (W5/M1 doğal oynanış süre & kamp tehdidi dengesi) / G5** *(kullanıcı onayıyla başlatılacak)*.
+3. **Merge 2 (`ArcheryRange`, `Archer`, `ArcherTower` tam akışı) & Yayımlanmış Çok Sunuculu Teleport Doğrulaması.**

@@ -91,6 +91,19 @@ Config.BUILDINGS = {
 		maxCount = 1, -- P1 starting building limit
 		buildable = true,
 	},
+	-- M1 Merge 1 Military Building (provisional balance values)
+	Stable = {
+		id = "Stable",
+		name = "Ahır",
+		sizeX = 2,
+		sizeZ = 2,
+		populationBonus = 0,
+		armyCapacityBonus = 3,
+		cost = { Wood = 100, Stone = 60, Food = 0, Gold = 0 },
+		maxCount = 1,
+		unlockRequirements = { minMerge = 1 },
+		buildable = true,
+	},
 	-- W3 Production Camps (provisional balance values)
 	LumberCamp = {
 		id = "LumberCamp",
@@ -154,16 +167,42 @@ Config.BUILDINGS = {
 	},
 }
 
--- Server-side prototype access policy (client cannot override — W5 Section 13)
+-- Server-side prototype access policy (production bypass strictly OFF — M1 Section 13 & 23)
 Config.PROTOTYPE_ACCESS = {
-	ALLOW_ARCHER_TOWER = true,
+	ALLOW_ARCHER_TOWER = false,
+	STUDIO_TEST_UNLOCK_BYPASS = false, -- Studio-only isolated regression helper; ignored outside RunService:IsStudio()
 }
 
--- W6 World Session & Safe Restart Policy (production NewWorld disabled until final user approval)
+-- W6 / M1 World Session & Merge Policy (production resets disabled until cross-server validation & user approval)
 Config.WORLD_SESSION = {
 	ALLOW_NEW_WORLD_IN_PROD = false,
+	ALLOW_MERGE_IN_PROD = false,
 	MAP_DEFINITION_ID = "DefaultKingdoms",
 	MAP_VERSION = 1,
+}
+
+-- M1 Data-Driven Merge Tiers (provisional balance values — only Merge 0 -> 1 active in M1)
+Config.MERGE_TIERS = {
+	[1] = {
+		targetMerge = 1,
+		requiredCurrentMerge = 0,
+		displayName = "Birinci Merge (Süvari Çağı)",
+		provisional = true,
+		requirements = {
+			minAge = 2,
+			minHouses = 3,
+			requiredSkills = { { id = "Taxation", minLevel = 1 } },
+			minPlacedCamps = 1, -- Physically placed camp (pendingPlacement excluded)
+			enemyCampConquered = true,
+			minGold = 100, -- Qualification threshold only; not separately deducted
+		},
+		unlocks = {
+			buildings = { "Stable" },
+			soldiers = { "Cavalry" },
+			skills = { "MiningSpeed" },
+		},
+		permanentUnlockIds = { "Stable", "Cavalry", "MiningSpeed" },
+	},
 }
 
 -- W5 Camp Threat & Recovery Rules (provisional values)
@@ -284,8 +323,11 @@ Config.SOLDIER_TYPES = {
 	Infantry = {
 		id = "Infantry",
 		name = "Piyade",
+		order = 1,
 		defaultSquad = 1,
-		cost = { Wood = 10, Stone = 0, Food = 25 },
+		requiredBuilding = "Barracks",
+		unlockRequirements = { minMerge = 0 },
+		cost = { Wood = 10, Stone = 0, Food = 25, Gold = 0 },
 		maxHp = 70,
 		damage = 14,
 		attackInterval = 1.0,
@@ -293,11 +335,30 @@ Config.SOLDIER_TYPES = {
 		moveSpeed = 14,
 		armorColor = Color3.fromRGB(196, 52, 52),
 	},
+	-- M1 Merge 1 Cavalry unit (provisional values: faster & tankier melee bruiser, higher cost, not strictly higher DPS/cost)
+	Cavalry = {
+		id = "Cavalry",
+		name = "Süvari",
+		order = 2,
+		defaultSquad = 1,
+		requiredBuilding = "Stable",
+		unlockRequirements = { minMerge = 1 },
+		cost = { Wood = 60, Stone = 0, Food = 60, Gold = 0 },
+		maxHp = 140,
+		damage = 20,
+		attackInterval = 1.5,
+		range = 8,
+		moveSpeed = 16,
+		armorColor = Color3.fromRGB(204, 152, 52),
+	},
 	Archer = {
 		id = "Archer",
 		name = "Okçu",
+		order = 3,
 		defaultSquad = 2,
-		cost = { Wood = 20, Stone = 0, Food = 20 },
+		requiredBuilding = "Barracks", -- Future Merge 2 ArcheryRange
+		unlockRequirements = { minMerge = 2 },
+		cost = { Wood = 20, Stone = 0, Food = 20, Gold = 0 },
 		maxHp = 40,
 		damage = 12,
 		attackInterval = 0.85,
@@ -517,10 +578,26 @@ Config.SKILLS = {
 		bonusDisplay = { kind = "percent", label = "Odun Hızı" },
 		modifiers = { { scope = "Worker", stat = "WoodGatherSpeed", op = "Add", valuePerLevel = 0.10 } },
 	},
+	-- M1 Merge 1 Production Skill (provisional values)
+	MiningSpeed = {
+		id = "MiningSpeed",
+		category = "Production",
+		order = 2,
+		displayName = "Madencilik Hızı",
+		description = "Köy ve kamp madencilerinin taş toplama hızını her seviyede +%10 artırır.",
+		maxLevel = 5,
+		prerequisites = {},
+		unlockRequirements = { minMerge = 1, minAge = nil, requiredBuilding = nil },
+		costPerLevel = { Wood = 40, Stone = 20, Food = 0, Gold = 0 },
+		bonusPerLevel = 0.10, -- +10% mining speed per level
+		minGatherTime = 1.0,
+		bonusDisplay = { kind = "percent", label = "Taş Hızı" },
+		modifiers = { { scope = "Worker", stat = "MiningSpeed", op = "Add", valuePerLevel = 0.10 } },
+	},
 	WorkerCarryCapacity = {
 		id = "WorkerCarryCapacity",
 		category = "Production",
-		order = 2,
+		order = 3,
 		displayName = "Güçlü Taşıyıcılar",
 		description = "İşçilerin her seferde daha fazla kaynak taşımasını sağlar.",
 		maxLevel = 5,

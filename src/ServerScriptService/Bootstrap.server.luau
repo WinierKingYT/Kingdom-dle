@@ -64,6 +64,8 @@ local requestLeaderboardFunc = ensureRemote("RemoteFunction", "RequestLeaderboar
 local leaderboardUpdatedEvent = ensureRemote("RemoteEvent", "LeaderboardUpdated") :: RemoteEvent
 local requestWorldSessionFunc = ensureRemote("RemoteFunction", "RequestWorldSession") :: RemoteFunction
 local requestNewWorldFunc = ensureRemote("RemoteFunction", "RequestNewWorld") :: RemoteFunction
+local requestMergeSummaryFunc = ensureRemote("RemoteFunction", "RequestMergeSummary") :: RemoteFunction
+local requestMergeFunc = ensureRemote("RemoteFunction", "RequestMerge") :: RemoteFunction
 
 local PlotService = require(script.Parent.Services.PlotService)
 local EconomyService = require(script.Parent.Services.EconomyService)
@@ -79,6 +81,7 @@ local ModifierService = require(script.Parent.Services.ModifierService)
 local PassiveIncomeService = require(script.Parent.Services.PassiveIncomeService)
 local NavigationService = require(script.Parent.Services.NavigationService)
 local WorldSessionService = require(script.Parent.Services.WorldSessionService)
+local MergeService = require(script.Parent.Services.MergeService)
 local RunService = game:GetService("RunService")
 
 PlotService.Init()
@@ -86,6 +89,7 @@ ResourceService.InitAllPlots()
 ResourceService.InitSharedRegions()
 CombatService.Init()
 BuildingService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
+SkillService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
 PlayerStateService.SetServerWorldRunId(WorldSessionService.GetServerWorldRunId())
 UnitService.SetCivGenProvider(PlayerStateService.GetCivGeneration)
 
@@ -192,6 +196,8 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 			HouseCap = BuildingService.GetBuildingLimit(player, "House") or 3,
 			Barracks = BuildingService.GetBuildingCount(player, "Barracks"),
 			BarracksCap = BuildingService.GetBuildingLimit(player, "Barracks") or 1,
+			Stable = BuildingService.GetBuildingCount(player, "Stable"),
+			StableCap = BuildingService.GetBuildingLimit(player, "Stable") or 1,
 			ArcherTower = BuildingService.GetBuildingCount(player, "ArcherTower"),
 			ArcherTowerCap = ModifierService.GetTowerCapacity(player, "ArcherTower"),
 		},
@@ -202,6 +208,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		rng = RNGService.GetSummary(player),
 		persistentProfile = PlayerStateService.GetPersistentProfile(player),
 		worldSession = WorldSessionService.GetSummary(player),
+		merge = MergeService.GetSummary(player),
 		plotId = myPlot and myPlot.plotId or nil,
 		occupiedCells = myPlot and myPlot.occupiedCells or {},
 		offlineGain = offlineGain,
@@ -483,6 +490,40 @@ requestNewWorldFunc.OnServerInvoke = function(player: Player, transitionId: any,
 		return { ok = false, reason = sErr }
 	end
 	local ok, reason, info = WorldSessionService.RequestNewWorld(player, transitionId, confirmed, "NewWorld")
+	local st = buildStatePayload(player, nil)
+	if ok then
+		local updatedPlot = PlotService.GetPlotForPlayer(player)
+		if updatedPlot and typeof(player) == "Instance" and player:IsA("Player") then
+			plotAssignedEvent:FireClient(player, updatedPlot)
+		end
+		if typeof(player) == "Instance" and player:IsA("Player") then
+			stateUpdatedEvent:FireClient(player, st)
+		end
+		broadcastLeaderboard()
+	end
+	return { ok = ok, reason = reason, info = info, state = st }
+end
+
+requestMergeSummaryFunc.OnServerInvoke = function(player: Player, targetUserId: any?)
+	if targetUserId ~= nil and targetUserId ~= player.UserId then
+		return { ok = false, reason = "Başka oyuncunun Merge durumu sorgulanamaz" }
+	end
+	local sOk, sErr = requireSession(player)
+	if not sOk then
+		return { ok = false, reason = sErr }
+	end
+	return { ok = true, merge = MergeService.GetSummary(player) }
+end
+
+requestMergeFunc.OnServerInvoke = function(player: Player, transitionId: any, confirmed: any, expectedSourceCivId: any?, targetUserId: any?)
+	if targetUserId ~= nil and targetUserId ~= player.UserId then
+		return { ok = false, reason = "Başka oyuncunun medeniyetinde Merge yapılamaz" }
+	end
+	local sOk, sErr = requireSession(player)
+	if not sOk then
+		return { ok = false, reason = sErr }
+	end
+	local ok, reason, info = MergeService.RequestMerge(player, transitionId, confirmed, expectedSourceCivId)
 	local st = buildStatePayload(player, nil)
 	if ok then
 		local updatedPlot = PlotService.GetPlotForPlayer(player)

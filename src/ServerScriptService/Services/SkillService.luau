@@ -8,6 +8,22 @@ local EconomyService = require(script.Parent.EconomyService)
 local SkillService = {}
 
 local playerSkills: { [number]: { [string]: number } } = {}
+local mergeCountProvider: ((Player) -> number)? = nil
+
+function SkillService.SetMergeCountProvider(fn: ((Player) -> number)?)
+	mergeCountProvider = fn
+end
+
+local function checkUnlockRequirements(player: Player, def: any): (boolean, string?)
+	local req = def and def.unlockRequirements
+	if type(req) == "table" and type(req.minMerge) == "number" and req.minMerge > 0 then
+		local mergeCount = if mergeCountProvider then mergeCountProvider(player) else 0
+		if mergeCount < req.minMerge then
+			return false, string.format("Merge %d gerekli (Mevcut: %d)", req.minMerge, mergeCount)
+		end
+	end
+	return true, nil
+end
 
 local RESOURCE_LABELS = {
 	Wood = "Odun",
@@ -143,6 +159,11 @@ function SkillService.TryUpgrade(player: Player, skillId: any): (boolean, string
 		return false, "Yetenek zaten maksimum seviyede", curLevel
 	end
 
+	local unlockOk, unlockReason = checkUnlockRequirements(player, def)
+	if not unlockOk then
+		return false, unlockReason, curLevel
+	end
+
 	local prereqOk, missingText = checkPrerequisites(levels, def)
 	if not prereqOk then
 		return false, "Ön koşul gerekli: " .. (missingText or ""), curLevel
@@ -202,6 +223,7 @@ function SkillService.GetSummary(player: Player)
 		local lv = levels[def.id] or 0
 		local nextCost = if lv < def.maxLevel then SkillService.GetCost(def.id, lv + 1) else nil
 		local prereqOk, missingText = checkPrerequisites(levels, def)
+		local unlockOk, unlockReason = checkUnlockRequirements(player, def)
 		table.insert(out, {
 			id = def.id,
 			category = def.category,
@@ -214,8 +236,10 @@ function SkillService.GetSummary(player: Player)
 			currentBonus = formatBonusValue(def, lv),
 			nextBonus = if lv < def.maxLevel then formatBonusValue(def, lv + 1) else "MAKS",
 			nextCost = nextCost,
-			prerequisitesMet = prereqOk,
-			prerequisiteText = missingText,
+			prerequisitesMet = prereqOk and unlockOk,
+			prerequisiteText = if not unlockOk then unlockReason else missingText,
+			unlockMet = unlockOk,
+			unlockReason = unlockReason,
 			unlockRequirements = def.unlockRequirements,
 		})
 	end

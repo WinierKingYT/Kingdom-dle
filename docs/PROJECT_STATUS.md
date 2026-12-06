@@ -425,3 +425,30 @@
 - **Gerçek Yayımlanmış Deneyim Doğrulaması (Yapılmadı — Beklemede):** Gerçek sunucular arası `TeleportService:TeleportAsync` + `TeleportOptions.ReservedServerId` yönlendirmesi ve canlı çok sunuculu bağlantı kurtarması yalnızca yayımlanmış bir test deneyiminde test edilebilir; Studio'daki `StudioLocalAdapter` testleri gerçek sunucular arası test olarak sayılmaz.
 - **Manuel Görsel Testler:** `[Dünya]` butonuna fareyle tıklayıp `WorldPanel` → `Yeni Dünya Başlat` → `ConfirmNewWorldModal` akışının görsel kontrolü; gerçek 2 istemcili Test Server ve mobil emülasyon.
 - **Üretim Politikası:** `Config.WORLD_SESSION.ALLOW_NEW_WORLD_IN_PROD = false` olarak bırakılmıştır; kullanıcı onayı olmadan üretimde yeni dünya sıfırlaması etkinleştirilmez.
+
+---
+
+## 25. W6.3 Transition Safety & M1 First Merge Gameplay Loop Doğrulama Sonuçları (2026-12-07)
+
+### A. Commit'ler, Rojo Derleme & Mükerrer Fonksiyon Taraması
+- **W6.3 (`5833a6a`):** Geçiş güvenliği (`Committed | DefinitiveFailure | Unknown`, `VerifyAuthoritativeRecord`, oyuncu bazlı döngü dondurma, `civGeneration`, atomik offline Food damgası, aynı dünyada `WorldRunId` koruması, başlangıç kayıt eşitliği); `rojo build` OK (`584.296` bayt, `DUP_COUNT=0`).
+- **M1:** `Config.MERGE_TIERS[1]`, `MergeService`, `Stable` (2×2), `Cavalry` + veri odaklı `TrainSoldier`/`countsByType`, `MiningSpeed`, birleşik sunucu erişim kontrolleri, `MergePanel` + `ConfirmMergeModal` + `BuildStableButton` + `TrainCavalryButton`; `rojo build` OK (`639.870` bayt), tüm **24 Luau dosyasında `DUP_COUNT=0`**, Studio Edit senkronu doğrulandı.
+
+### B. M1 Kabul Testleri (`M1-T01..T38`) — Canlı Studio Play (İzole `IdleKingdoms_Studio_V1` DataStore)
+- **Servis, Hata Enjeksiyonu & İçerik Açılımı (`RunM1VerifySuite` — 33/33 PASS, 0 Script Hatası):**
+  - **Merge Güvenliği (`M1-T01..T20`, `T38`):** Sunucu gereksinim hesabı (`T01`), eksik gereksinim/onaysız/eski `civilizationRunId` reddi (`T02–T04`), `MergeCount` tam `+1` (`T05`), mükerrer `transitionId` & farklı `transitionId` + eski medeniyet reddi (`T06–T07`), `Merge 1 → 2` reddi (`T08`), kalıcı RNG/Shard/ekipman/açılım koruması (`T09`), geçici medeniyet sıfırlaması + aynı `WorldRunId` koruması (`T10`), diğer oyuncu & ortak dünya kaynaklarının etkilenmemesi (`T11–T12`), eski işçi/savaş/döngü temizliği & gecikmeli `RecruitWorker` callback reddi (`T13–T14`), başarısız hazırlıkta ilerleme koruması (`T15`), **yazma sonrası timeout (`Unknown`) → salt-okunur `UpdateAsync` ile committed Merge 1 kurtarması (`T16`)**, **commit sonrası yerel başlatma hatasında DataStore geri almadan kurtarma (`T17`)**, Merge sonrası yeniden giriş (`T18`), `NewWorld`'ün `MergeCount` artırmaması (`T19`), geçiş sırasında autosave/kilit engeli (`T20`), başlangıç kaydı ile canlı başlangıç 1:1 eşitliği (`T38`).
+  - **İçerik Açılımları (`M1-T21..T32`):** Merge 0'da `Stable`, `Cavalry`, geçersiz asker türü, `MiningSpeed`, `Archer`, `ArcherTower` reddi (`T21, T22, T28, T31`); Merge 1'de `Stable` (+3 ordu kapasitesi), Ahır olmadan `Cavalry` reddi, `Cavalry` `60W+60F` maliyeti & `countsByType.Cavalry` ayrımı, hareket/savaş/muhafızlık (`T23–T27`); `MiningSpeed` Lv.0→2 ile gerçek taş toplama süresinin `4.0 sn → 3.333 sn` düşmesi ve Odun/Gıda süresinin değişmemesi (`T29`); eski kayıtlı `Archer` & `ArcherTower`'ın migration/reload sırasında silinmemesi (`T30`); üretim bayraklarının (`ALLOW_ARCHER_TOWER = false`, `ALLOW_NEW_WORLD_IN_PROD = false`, `ALLOW_MERGE_IN_PROD = false`, `STUDIO_TEST_UNLOCK_BYPASS = false`) sıkı kapalı doğrulanması (`T32`).
+
+### C. 20 Adımlı Oynanabilir Senaryo (`RunM1PlayableScenario` — Canlı Studio Play)
+- **Tür:** `seededTestSession = true` (**hızlandırılmış/seed edilmiş fonksiyonel doğrulama** — doğal oyuncu ilerleme süresi olarak kabul edilmez).
+- **Sonuç:** 20/20 adım **PASS** (`camp1Placed`, `passiveGoldAccrued = 105`, `age2Reached`, `enemyCampConquered`, `mergeAllMetBefore`, `mergeSucceeded`, `stableBuilt`, `cavalryTrained`, `cavalryGuardedAndWon`, `miningSpeedUpgraded`, `reloadedCleanly` tümü `true`).
+- **Hızlandırılmış Senaryo Kilometre Taşları (Test Oturumu):** İlk ev `0.83 sn`, ilk kamp `0.83 sn`, pasif Gold `0.83 sn` (420 sn eşdeğeri simüle adım → 105 Gold), Çağ 2 `0.83 sn`, Haydut Kampı fethi `8.55 sn`, İlk Merge `9.36 sn`, Merge 1 sonrası ilk Süvari `9.36 sn`. *Not:* Doğal oynanışta 3×Lv.1 Ev (`15 Gold/dk`) ile `100 Gold` eşiği tek başına en az `~6.7 dk` (+ vergi açılışı ve Çağ 2 kaynak birikimiyle toplam tahmini `~12–20 dk`) sürer; gerçek doğal oynanış ölçümü ayrıca yapılmalıdır.
+
+### D. Önceki Regresyon Paketleri (`M1-T33..T37`) & Client UI (Canlı Studio Play)
+- **Regresyonlar:** `RunP2VerifySuite`: **100% PASS** · `RunW4VerifySuite`: **21/21 PASS** · `RunW5VerifySuite`: **22/22 PASS** · `RunW6VerifySuite`: **36/36 PASS**.
+- **Client UI & Konsol:** `PlayerGui.IdleKingdomsHUD` üzerinde `MergeButton`, `MergePanel`, `ConfirmMergeModal`, `BuildStableButton`, `TrainCavalryButton`; canlı `RequestState` (`merge` 7 gereksinim maddesi + `unlockLabels`, `countsByType = { Infantry, Cavalry, Archer }`) ve `RequestMergeSummary` yabancı `targetUserId` reddi doğrulandı. `get_console_output`: **`0` script hatası**.
+
+### E. Bekleyen Doğrulamalar & Açık Riskler
+- **Gerçek Yayımlanmış Sunucu Doğrulaması (Yapılmadı):** `TeleportService:TeleportAsync` (`ReservedServerId`) ile gerçek sunucular arası devir henüz test edilmedi; `ALLOW_NEW_WORLD_IN_PROD = false` ve `ALLOW_MERGE_IN_PROD = false` korunuyor.
+- **Manuel / Çok Oyunculu / Mobil Testler (Yapılmadı):** Fare tıklamasıyla `MergePanel` → `ConfirmMergeModal` → `BuildStableButton` (2×2 yerleştirme) → `TrainCavalryButton` görsel akışı, 2 istemcili Test Server, mobil emülasyon ve seed edilmemiş doğal oyuncu süre ölçümü.
+- **Bilinen Denge Notu:** W5'te gözlemlenen savunmasız madenci kampı kesintisi (`59/60 sn`) ve ilk Merge'in doğal oynanış süresi sonraki denge aşamasında ele alınacaktır.

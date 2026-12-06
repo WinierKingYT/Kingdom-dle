@@ -87,3 +87,11 @@
   3. **Pasif Altın (`Gold`):** Bina başına ayrı döngü yerine merkezi `EconomyService` tick'i kullanılır (`House Lv.1/2/3 = 5/10/15 Gold/dk` — geçici, Skill Tree ile açılır).
   4. **Ortak Modifier Katmanı:** `Global`, `Worker`, `Soldier`, `King`, `Building`, `ResourceType`, `ProductionCamp` kapsamlarında toplamsal ve üst sınırlı (additive/bounded) hesaplanır; `ResourceService` fiziksel kaynak kapasitesini aşamaz.
   5. **Aşamalı Uygulama (P1):** Tam Skill Tree hemen yazılmaz; P1 aşamasında yalnızca ilk 3 yetenek (`WoodGatherSpeed`, `WorkerCarryCapacity`, `HouseCapacity`) uygulanacaktır. Tüm sayısal değerler geçicidir (provisional).
+
+## DEC-015: W1.1 Görev Kalıcılığı, Offline Sınırı & W2 Ortak Dünya Bölgeleri
+- **Tarih:** 2026-12-06
+- **Kararlar:**
+  1. **W1.1 Kalıcı İşçi Niyeti:** `UnitService` işçi görevini geçici düğüm kimliğinden (`targetResourceId`) ayırıp `assignedResourceType` + `assignedRegionId` olarak saklar. Tüm uygun kaynaklar tükendiğinde işçi `"WaitingForResource"` durumuna geçer ve `2 sn` aralıkla kontrollü yeniden kontrol yapar (her Heartbeat'te dünya taraması yok); manuel `Stop`/`HoldPosition` niyeti temizler.
+  2. **W1.1 Offline Üretim Politikası:** `Config.OFFLINE.ALLOW_DEPLETABLE = false` ile tükenebilir `Wood`/`Stone` çevrim dışı kazancı geçici olarak devre dışı bırakıldı (yalnızca tükenmez `Food` hesaplanır); nihai `WorldRunId`/Outpost politikasında güncellenecektir.
+  3. **W2 Ortak Dünya & Birleşik Sınırlar:** `Config.WORLD_BOUNDS` (`[-180, +180]`) Kamera, Kral, `UnitCommands` ve `NavigationService` (`MIN_N = -30, MAX_N = 30`) için tek doğruluk kaynağıdır. `Config.REGIONS` (`SharedForest` 8 Ağaç, `SharedQuarry` 6 Kaya) ve `Config.PROTECTED_ROADS` veri odaklı tanımlandı. Tükenen kaynaklar bellekten (`nodes[id] = nil`) hemen silinir ve sınırlı yeniden doğuş denemesi kullanır.
+  4. **Onaylanan Sıralama:** `W2 → W3 (Üretim Kampları) → P1 (Civilization Progression) → P2 (Passive Gold) → W4–W5`.

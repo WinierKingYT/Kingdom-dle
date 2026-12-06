@@ -286,8 +286,8 @@ function KingService.TryGatherNearest(player: Player): (boolean, string?, { reso
 	end
 
 	local nearestNode = ResourceService.FindNearestActive(k.plotId, nil, k.pos, GATHER_RANGE)
-	if not nearestNode then
-		return false, "Yakında aktif kaynak yok (Ağaç, Kaya veya Tarlaya yaklaş)", nil
+	if not nearestNode or not ResourceService.CanPlayerAccess(player, nearestNode) then
+		return false, "Yakında erişilebilir aktif kaynak yok", nil
 	end
 
 	local baseAmt = GATHER_AMOUNTS[nearestNode.resourceType] or 4

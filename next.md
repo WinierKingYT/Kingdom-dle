@@ -1,78 +1,40 @@
 # Idle Kingdoms — Proje Raporu ve Sonraki Adımlar (`next.md`)
 
 **Son Güncelleme:** 2026-12-06  
-**Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1`  
+**Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1` (`240.022` bayt derleme OK)  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **V0.3 — W0 (`b6a8cfe`), W1 (`e15b181`, Tükenebilir Kaynak Prototipi: `ResourceService`) ve V0.3 Ek Tasarım Dokümantasyonu (Civilization Skill Tree, Bina Sınırları, Pasif Altın & P1 planı) tamamlandı.** G3.1/G4/W1 için canlı Studio Play doğrulaması (`rojo serve` → Studio `Plugins → Rojo → Connect`) ve bir sonraki uygulama aşaması (**W2: Ortak Dünya & Kaynak Bölgeleri** veya **P1: Civilization Progression — ilk 3 yetenek**) için kullanıcı onayı bekleniyor.
-
-### V0.2 Tamamlanan Sistemler
-- **F0 & F1:** Ortak emir altyapısı (`Move`, `Gather`, `Attack`, `Stop`, `Return`, `HoldPosition`, `ResumeAuto`) + manuel emir koruması.
-- **F2:** Çift Kontrol (Basit `Otomatik Dengeli Dağıt` + Gelişmiş RTS kutu seçimi, Shift, sağ tık bağlamsal emirler).
-- **F3:** Sunucu otoriteli RNG & Koleksiyon (`Standart`, `Ekonomi`, `Askeri` Ana Bina varyantları + Parça/Shard + ortak modifier).
-- **F4:** Playable King (özel 2.5D hükümdar, `K` ile serbest/takip kamera, `WASD` hareket, `E` ile kaynak toplama).
-- **F5 & F6:** Piyade + Okçu asker türleri, Squad grupları, fetih → `+25` RNG Shard ödülü ve birleşik F6 oynanabilirlik doğrulaması.
+**Genel Durum:** **W1.1 (`a7ad1e5`) ve W2 (Ortak Dünya Kaynakları: `SharedForest`, `SharedQuarry`, Korunan Yollar, Birleşik Dünya Sınırları `[-180, +180]`, Erişim Politikası & Bellek Temizliği) tamamlandı, canlı Studio Play'de servis/remote doğrulaması yapıldı ve GitHub'a push edildi.** W3'e geçmeden önce kullanıcı incelemesi bekleniyor.
 
 ---
 
-## 1. Tamamlanan Aşamalar
+## 1. Güncel Kaynak Dosya Envanteri (`src/` — 16 Luau Script)
 
-| Aşama | Durum | Yapılanlar |
-|---|---|---|
-| **S0 — Kurulum & Keşif** | Tamamlandı | Studio MCP bağlantısı doğrulandı; `Rojo 7.7.1` + Studio eklentisi + `default.project.json` kuruldu; dar FOV izometrik kamera ve `CharacterAutoLoads = false` kararları alındı. |
-| **S1 — Dünya, Plot, Grid & Kamera** | Tamamlandı | 4 plot'lu 2×2 dünya, `12×12` grid (`6` stud/hücre), sunucu hücre doluluk tablosu (`occupiedCells`), masaüstü + dokunmatik izometrik kamera, `ScreenPointToRay` isabetli hover ve hücre seçimi, `StreamingEnabled = false` + `ReplicationFocus` düzeltmesi. |
-| **S2 — İnşaat & Ekonomi Temeli** | Tamamlandı | `EconomyService`, `BuildingService`, başlangıç stoğu (`60 Odun, 20 Taş, 40 Gıda`), başlangıç evi (`(5,7)`), `[İnşa]` paneli, canlı yeşil/kırmızı hayalet önizleme, sunucu otoriteli çakışma/maliyet doğrulaması. |
-| **S3 — Yaşayan Köy (V0.0.1)** | Tamamlandı | `UnitService`, 2 başlangıç işçisi, `Idle → MovingToResource → Gathering → Returning → Deposit` döngüsü, 3D tıklamayla veya `[İşçiler]` panelinden görev atama, atomik nüfus rezervasyonlu işçi yetiştirme (`5 sn`). |
-| **S4 — Kalıcı Gelişim (V0.1)** | Tamamlandı | Gıda kaynağı ve **Tarla (`Farm_1`)**, işçi yetiştirmenin Gıda (`20 Gıda`) maliyetine geçmesi, **Yerleşim Çağı → Krallık Çağı** geçişi (kale görsel yükseltmesi), `PlayerStateService` ile sürümlü DataStore kaydı ve çevrim dışı üretim (maks. 8 saat, %50 verim). |
-| **S5 — PvE Savaş** | Tamamlandı | **Kışla (`Barracks`)**, `CombatService`, harita merkezinde 3D **Haydut Kampı (`EnemyCamp`)**, `[Ordu]` paneli, asker eğitimi (`10 Odun, 25 Gıda`), kampa yürüyüş/çatışma ve tek seferlik fetih ganimeti (`+80 Odun, +50 Taş, +50 Gıda`). |
-| **V0.0.1 Cilalama** | Tamamlandı | Üst barda canlı üretim hızı (`+X/dk`), işçi/asker yürüyüş yönü (`CFrame.lookAt`) + yürüyüş sekmesi (`bob`), parlak 2.5D gün ışığı (`Lighting`). |
-
----
-
-## 2. Elimizdeki Dosya & Sistem Envanteri
-
-### Kaynak Kodlar (`src/` — Rojo ile `103.267` bayt hatasız derleniyor)
 - **Paylaşılan (`src/ReplicatedStorage/Shared/`):**
-  - `Config.luau` — Dünya, kamera, yapılar (`Keep`, `House`, `Barracks`), işçi, asker, kaynak düğümleri, çağlar, çevrim dışı oranlar.
-  - `GridMath.luau` — `cellKey`, `isInsideGrid`, `isFootprintInside`, `gridToWorld`, `footprintToWorld`, `worldToGrid`.
+  - `Config.luau` — `WORLD_BOUNDS`, `REGIONS` (`SharedForest`, `SharedQuarry`), `PROTECTED_ROADS`, `BUILDINGS`, `WORKER`, `RESOURCE_TYPES`, `OFFLINE` (`ALLOW_DEPLETABLE = false`), `SOLDIER_TYPES`, `ENEMIES.Slime`, `KING_COMBAT`, `RNG` (`KeepVariantBanner`, `EquipmentBanner`, `GetContentDef`).
+  - `GridMath.luau` — 12×12 plot grid koordinat dönüşümleri.
+  - `UnitCommands.luau` — Ortak emir sözleşmesi (`Move`, `Gather`, `Attack`, `Stop`, `Return`, `HoldPosition`, `ResumeAuto`) ve `isValidWorldPos`.
 - **Sunucu (`src/ServerScriptService/`):**
-  - `Bootstrap.server.luau` — Tüm servislerin yaşam döngüsü, oyuncu giriş/çıkış, `BindToClose` ve 7 Remote sözleşmesi (`PlotAssigned`, `StateUpdated`, `RequestPlotInfo`, `RequestState`, `PlaceBuilding`, `AssignWorker`, `RecruitWorker`, `AdvanceAge`, `TrainSoldier`, `AttackCamp`).
-  - `Services/PlotService.luau` — 4 plot, 12×12 grid, `occupiedCells`, başlangıç objeleri, çağ kale görseli, çıkışta temizlik.
-  - `Services/EconomyService.luau` — Sunucu otoriteli Odun/Taş/Gıda cüzdanı ve atomik harcama.
-  - `Services/BuildingService.luau` — Ev/Kışla yerleşimi, kapasite hesabı, kayıt serileştirme.
-  - `Services/UnitService.luau` — İşçi simülasyonu, toplama/taşıma, yetiştirme kuyruğu.
-  - `Services/PlayerStateService.luau` — Sürümlü DataStore (`IdleKingdoms_V1`), çevrim dışı üretim, çağ atlama.
-  - `Services/CombatService.luau` — Haydut Kampı, asker eğitimi, PvE çatışma ve tek seferlik ödül.
+  - `Bootstrap.server.luau` — Sunucu yaşam döngüsü, tüm Remote sözleşmeleri, `120 sn` periyodik kayıt, `BindToClose`, Studio-only `StudioTestHook`.
+  - `Services/PlotService.luau` — 4 plot, 12×12 grid, korunan yollar görseli, `NavigationService` engel senkronizasyonu.
+  - `Services/NavigationService.luau` — Dünya-geneli 8 yönlü A\* (`CELL = 6`, `[-180, +180]`, köşe kesme önlemeli), `FollowPath`.
+  - `Services/ResourceService.luau` — Plot + ortak dünya tükenebilir kaynakları (`Tree 50`, `Rock 60`, `Farm` tükenmez), `CanPlayerAccess`, atomik `Consume`, bellek temizliği (`nodes[id] = nil`) ve sınırlı yeniden doğuş.
+  - `Services/EconomyService.luau` — Sunucu otoriteli `Wood/Stone/Food` cüzdanı.
+  - `Services/BuildingService.luau` — Ev (Lv.1–2) & Kışla yerleşimi, nüfus ve ordu kapasitesi.
+  - `Services/UnitService.luau` — İşçi simülasyonu, kalıcı `assignedResourceType`/`assignedRegionId`, `"WaitingForResource"` bekleme/devam, Skill Tree stat hazırlık kancaları.
+  - `Services/CombatService.luau` — Piyade/Okçu, `EnemyCamp` ve `Slime_1` genel hedefleme, `DamageMob` + `%35` ekipman ganimeti.
+  - `Services/KingService.luau` — Özel 2.5D Playable King, O(1) engel kaydırma, ortak dünya `TryGatherNearest`, ortak savaş `TryAttackNearest`, `RefreshStats`.
+  - `Services/RNGService.luau` — Genel `RollTable`, FIFO `requestId` dedup, `UnlockWithShards`, `EquipItem`.
+  - `Services/PlayerStateService.luau` — `SCHEMA_VERSION = 3`, atomik `UpdateAsync` oturum kilidi + `saveRevision`, kalıcı işçi görevi kayıt/yükleme, `ALLOW_DEPLETABLE = false` offline kuralı.
 - **İstemci (`src/StarterPlayer/StarterPlayerScripts/`):**
-  - `CameraController.client.luau` — Dar FOV (`26°`) izometrik `Scriptable` kamera (fare/klavye/dokunmatik).
-  - `InputController.client.luau` — Grid hover, hücre/işçi seçimi, 3D görev atama, yeşil/kırmızı hayalet inşaat önizlemesi.
-  - `HUDController.client.luau` — Üst kaynak/hız/çağ barı, `[İnşa]`, `[İşçiler]`, `[Ordu]`, `[Çağ Atla]`, `[Köye Dön]` panelleri.
-
-### Doküman & Yapılandırma
-- `default.project.json` — Rojo proje haritası.
-- `README.md` — Kurulum ve Studio test yönergeleri.
-- `Idle_Kingdoms_Proje_Tasarimi_V0.1.md` — Ana tasarım dokümanı.
-- `docs/DECISIONS.md` — Teknik kararlar (ADR).
-- `docs/PROJECT_STATUS.md` — Aşama ve test günlükleri.
-- `next.md` — Bu rapor ve sıradaki işler listesi.
+  - `CameraController.client.luau` — İzometrik `Scriptable` kamera (`WORLD_BOUNDS` uyumlu), Kral takip (`K`) ve köy ziyareti.
+  - `InputController.client.luau` — Basit + RTS kutu seçimi, sağ tık bağlamsal emirler (`SharedRegions` kaynakları, `Mobs`, `EnemyCamp`, `Move`), Kral `WASD/E/F`.
+  - `HUDController.client.luau` — Üst kaynak/hız barı, `[İşçiler]` (`Ortak Orman +1` / `Ortak Maden +1`), `[İnşa]`, `[Ordu]`, `[RNG]`, `[Ekipman]`, `[Rekabet]`, `[Kral]`.
 
 ---
 
-## 3. Bilinen Sınırlamalar & Manuel Kontroller
-- **DataStore (Studio):** Canlı kayıt testi için Studio'da `Home → Game Settings → Security → Enable Studio Access to API Services` açılmalıdır (kapalıyken oyun çökmez, sadece kayıt yazmaz).
-- **Studio Kaydı:** Canlı MCP değişikliklerinin kalıcı olması için Studio'da `Ctrl+S` ile kaydedilmelidir.
-- **Henüz Manuel Test Edilmemişler:** 2 oyunculu eş zamanlı PvE/inşaat testi (`Clients and Servers → 2 Players`), mobil emülasyon (`Test → Device`) ve 2 → 10 işçi uzun denge testi (T09/T15).
+## 2. Onaylanan Sıradaki Aşamalar
 
----
-
-## 4. Sıradaki Adımlar (`Next`)
-
-1. **S6 — Arkadaş Rekabeti:**
-   - Oyuncu karşılaştırma tablosu (Çağ, Nüfus, Asker sayısı, Ekonomi hızı).
-   - Başka oyuncunun köyünü izleme / ziyaret etme kamerası.
-   - Kayıpsız arkadaş düellosu veya ortak bölge sahipliği.
-2. **Görsel & Sanat Yükseltmesi:**
-   - Placeholder küp binaların/ağaçların/işçilerin stilize 3D modellere veya 2D piksel sprite'lara yükseltilmesi.
-   - Ses efektleri (inşa, odun/taş kesme, çağ atlama, savaş).
-3. **Denge & Kabul Testleri:**
-   - 2 oyunculu × 10 işçi performans testi ve ekonomi hızlarının ince ayarı.
-   - Git reposu başlatılıp ilk sürüm commit'inin alınması.
+1. **W3 — Oduncu ve Madenci Kampları:** Ana köy dışı izinli inşaat alanları, dünya koordinatı yerleşimi, bölge bazlı bina izinleri.
+2. **P1 — Civilization Progression:** `WoodGatherSpeed`, `WorkerCarryCapacity`, `HouseCapacity`, ortak modifier çekirdeği, veri odaklı bina sınırları.
+3. **P2 — Passive Gold Economy:** `Gold` para birimi, Ev/bina seviyelerinden merkezi pasif gelir, Skill Tree gelir geliştirmeleri, AFK kazanç kuralları.
+4. **W4–W5 — Ordu, Kamp Koruması & Savunma Kuleleri.**

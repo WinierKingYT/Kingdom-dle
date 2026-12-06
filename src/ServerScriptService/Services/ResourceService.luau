@@ -7,6 +7,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local GridMath = require(Shared:WaitForChild("GridMath"))
 
 local PlotService = require(script.Parent.PlotService)
+local NavigationService = require(script.Parent.NavigationService)
 
 local ResourceService = {}
 
@@ -30,8 +31,28 @@ export type ResourceNode = {
 }
 
 local nodes: { [string]: ResourceNode } = {}
-local plotNodes: { [number]: { ResourceNode } } = {}
+local regionActiveCounts: { [string]: number } = {}
+local pendingRespawns = 0
 local nextSeq = 100
+
+local function isOnProtectedRoad(pos: Vector3): boolean
+	for _, r in ipairs(Config.PROTECTED_ROADS) do
+		if pos.X >= r.MinX and pos.X <= r.MaxX and pos.Z >= r.MinZ and pos.Z <= r.MaxZ then
+			return true
+		end
+	end
+	return false
+end
+
+local function isInsideAnyPlot(pos: Vector3): boolean
+	local half = Config.PLOT_SIZE * 0.5 + 3
+	for _, origin in ipairs(Config.PLOT_ORIGINS) do
+		if math.abs(pos.X - origin.X) <= half and math.abs(pos.Z - origin.Z) <= half then
+			return true
+		end
+	end
+	return false
+end
 
 local function makePart(props: { [string]: any }): Part
 	local part = Instance.new("Part")
@@ -114,13 +135,16 @@ local function spawnNode(plotId: number, plotOrigin: Vector3, plotModel: Model, 
 
 	local worldPos = GridMath.gridToWorld(plotOrigin, gx, gz, 0.5)
 	local model, lbl = buildResourceModel(defId, worldPos, nodeId, def.maxCapacity, plotModel)
+	local regId = "Plot_" .. tostring(plotId)
+	model:SetAttribute("ResourceId", nodeId)
+	model:SetAttribute("RegionId", regId)
 
 	local record: ResourceNode = {
 		id = nodeId,
 		defId = defId,
 		resourceType = def.resourceType,
 		plotId = plotId,
-		regionId = "Plot_" .. tostring(plotId),
+		regionId = regId,
 		accessPolicy = "OwnerOnly",
 		plotOrigin = plotOrigin,
 		gx = gx,
@@ -135,9 +159,71 @@ local function spawnNode(plotId: number, plotOrigin: Vector3, plotModel: Model, 
 	}
 
 	nodes[nodeId] = record
-	local pList = plotNodes[plotId] or {}
-	plotNodes[plotId] = pList
-	table.insert(pList, record)
+	regionActiveCounts[regId] = (regionActiveCounts[regId] or 0) + 1
+	return record
+end
+
+local function findSharedFreePos(regionDef: any): Vector3?
+	local b = regionDef.WorldBounds
+	local cell = Config.CELL_SIZE
+	local minNx = math.ceil(b.MinX / cell)
+	local maxNx = math.floor(b.MaxX / cell)
+	local minNz = math.ceil(b.MinZ / cell)
+	local maxNz = math.floor(b.MaxZ / cell)
+	for _ = 1, 50 do
+		local nx = math.random(minNx, maxNx)
+		local nz = math.random(minNz, maxNz)
+		local wp = NavigationService.NavToWorld(nx, nz, 0.5)
+		if NavigationService.IsWalkableNav(nx, nz) and not isOnProtectedRoad(wp) and not isInsideAnyPlot(wp) then
+			return wp
+		end
+	end
+	return nil
+end
+
+local function spawnSharedNode(regionDef: any, regionFolder: Instance, defId: string): ResourceNode?
+	local def = Config.RESOURCE_TYPES[defId]
+	if not def then
+		return nil
+	end
+	local regId = regionDef.RegionId
+	if (regionActiveCounts[regId] or 0) >= regionDef.MaximumActiveNodes then
+		return nil
+	end
+	local wp = findSharedFreePos(regionDef)
+	if not wp then
+		return nil
+	end
+
+	nextSeq += 1
+	local nodeId = regId .. "_" .. defId .. "_" .. tostring(nextSeq)
+	NavigationService.SetWorldObstacle(wp, nodeId)
+
+	local model, lbl = buildResourceModel(defId, wp, nodeId, def.maxCapacity, regionFolder)
+	model:SetAttribute("ResourceId", nodeId)
+	model:SetAttribute("RegionId", regId)
+
+	local record: ResourceNode = {
+		id = nodeId,
+		defId = defId,
+		resourceType = def.resourceType,
+		plotId = 0,
+		regionId = regId,
+		accessPolicy = regionDef.AccessPolicy or "Shared",
+		plotOrigin = Vector3.zero,
+		gx = 0,
+		gz = 0,
+		worldPos = wp,
+		maxCapacity = def.maxCapacity,
+		remaining = def.maxCapacity,
+		depletable = def.depletable,
+		active = true,
+		model = model,
+		label = lbl,
+	}
+
+	nodes[nodeId] = record
+	regionActiveCounts[regId] = (regionActiveCounts[regId] or 0) + 1
 	return record
 end
 
@@ -154,7 +240,8 @@ end
 
 function ResourceService.InitAllPlots()
 	nodes = {}
-	plotNodes = {}
+	regionActiveCounts = {}
+	pendingRespawns = 0
 	local world = workspace:FindFirstChild("World")
 	local plotsFolder = world and world:FindFirstChild("Plots")
 	if not plotsFolder then
@@ -183,6 +270,84 @@ function ResourceService.InitAllPlots()
 			spawnNode(plotId, origin, plotModel, "Farm", 2, 11, if plotId == 1 then "Farm_1" else nil)
 		end
 	end
+end
+
+function ResourceService.InitSharedRegions()
+	local world = workspace:FindFirstChild("World")
+	if not world then
+		return
+	end
+	local existing = world:FindFirstChild("SharedRegions")
+	if existing then
+		existing:Destroy()
+	end
+	local sharedFolder = Instance.new("Folder")
+	sharedFolder.Name = "SharedRegions"
+	sharedFolder.Parent = world
+
+	for _, regionDef in pairs(Config.REGIONS) do
+		local rFolder = Instance.new("Folder")
+		rFolder.Name = regionDef.RegionId
+		rFolder.Parent = sharedFolder
+
+		local b = regionDef.WorldBounds
+		local cx = (b.MinX + b.MaxX) * 0.5
+		local cz = (b.MinZ + b.MaxZ) * 0.5
+		local pad = makePart({
+			Name = "RegionGround",
+			Size = Vector3.new(b.MaxX - b.MinX, 0.3, b.MaxZ - b.MinZ),
+			Position = Vector3.new(cx, -0.32, cz),
+			Color = regionDef.GroundColor or Color3.fromRGB(78, 128, 72),
+			Material = Enum.Material.SmoothPlastic,
+			CanCollide = false,
+			CanQuery = false,
+			Parent = rFolder,
+		})
+		pad.CastShadow = false
+
+		local signAnchor = makePart({
+			Name = "RegionSign",
+			Size = Vector3.new(1, 1, 1),
+			Position = Vector3.new(cx, 12, cz),
+			Transparency = 1,
+			CanCollide = false,
+			CanQuery = false,
+			Parent = rFolder,
+		})
+		local bb = Instance.new("BillboardGui")
+		bb.Size = UDim2.fromOffset(160, 30)
+		bb.AlwaysOnTop = true
+		bb.MaxDistance = 380
+		bb.Parent = signAnchor
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundColor3 = Color3.fromRGB(22, 30, 42)
+		lbl.BackgroundTransparency = 0.25
+		lbl.TextColor3 = Color3.fromRGB(245, 248, 255)
+		lbl.Font = Enum.Font.GothamBold
+		lbl.TextSize = 14
+		lbl.Text = regionDef.Label
+		lbl.Parent = bb
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 7)
+		c.Parent = lbl
+
+		for _ = 1, regionDef.MaximumActiveNodes do
+			local defId = regionDef.AllowedResourceTypes[math.random(1, #regionDef.AllowedResourceTypes)]
+			spawnSharedNode(regionDef, rFolder, defId)
+		end
+	end
+end
+
+function ResourceService.GetStats(): { activeCount: number, totalTableSize: number, pendingRespawns: number }
+	local active, total = 0, 0
+	for _, n in pairs(nodes) do
+		total += 1
+		if n.active then
+			active += 1
+		end
+	end
+	return { activeCount = active, totalTableSize = total, pendingRespawns = pendingRespawns }
 end
 
 function ResourceService.GetNode(nodeId: any): ResourceNode?
@@ -254,23 +419,53 @@ function ResourceService.Consume(nodeId: string, requestedAmount: number): (numb
 			node.model:Destroy()
 			node.model = nil
 		end
-		-- Clear grid occupancy & NavigationService obstacle immediately
-		PlotService.Vacate(node.plotId, node.gx, node.gz, 1, 1)
+		-- Remove depleted entry from memory immediately (prevents unbounded growth — W2-T16)
+		nodes[nodeId] = nil
+		regionActiveCounts[node.regionId] = math.max(0, (regionActiveCounts[node.regionId] or 1) - 1)
 
-		-- Schedule respawn at a safe unoccupied cell with a brand-new unique ID
+		-- Clear grid occupancy & NavigationService obstacle immediately
+		if node.plotId > 0 then
+			PlotService.Vacate(node.plotId, node.gx, node.gz, 1, 1)
+		else
+			NavigationService.ClearWorldObstacle(node.worldPos)
+		end
+
+		-- Schedule controlled respawn with bounded retry (W2-T16)
 		local def = Config.RESOURCE_TYPES[node.defId]
 		local delaySec = math.random(def.respawnMin, def.respawnMax)
-		local pId, pOrigin, dId = node.plotId, node.plotOrigin, node.defId
-		task.delay(delaySec, function()
+		local pId, pOrigin, dId, rId = node.plotId, node.plotOrigin, node.defId, node.regionId
+		pendingRespawns += 1
+		local function attemptRespawn(retriesLeft: number)
+			local spawned: ResourceNode? = nil
 			local world = workspace:FindFirstChild("World")
-			local plotsFolder = world and world:FindFirstChild("Plots")
-			local plotModel = plotsFolder and plotsFolder:FindFirstChild("Plot_" .. tostring(pId))
-			if plotModel and plotModel:IsA("Model") then
-				local ngx, ngz = findRandomFreeCell(pId)
-				if ngx and ngz then
-					spawnNode(pId, pOrigin, plotModel, dId, ngx, ngz, nil)
+			if pId > 0 then
+				local plotsFolder = world and world:FindFirstChild("Plots")
+				local plotModel = plotsFolder and plotsFolder:FindFirstChild("Plot_" .. tostring(pId))
+				if plotModel and plotModel:IsA("Model") then
+					local ngx, ngz = findRandomFreeCell(pId)
+					if ngx and ngz then
+						spawned = spawnNode(pId, pOrigin, plotModel, dId, ngx, ngz, nil)
+					end
+				end
+			else
+				local regionDef = Config.REGIONS[rId]
+				local sharedFolder = world and world:FindFirstChild("SharedRegions")
+				local rFolder = sharedFolder and sharedFolder:FindFirstChild(rId)
+				if regionDef and rFolder then
+					spawned = spawnSharedNode(regionDef, rFolder, dId)
 				end
 			end
+
+			if spawned or retriesLeft <= 0 then
+				pendingRespawns = math.max(0, pendingRespawns - 1)
+			else
+				task.delay(5, function()
+					attemptRespawn(retriesLeft - 1)
+				end)
+			end
+		end
+		task.delay(delaySec, function()
+			attemptRespawn(3)
 		end)
 		return actual, true
 	end

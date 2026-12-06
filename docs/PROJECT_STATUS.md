@@ -233,3 +233,17 @@
 - **Güncellenen Dokümanlar:** [GAME_DESIGN_V0.3.md](GAME_DESIGN_V0.3.md) (Bölüm 5–10), [DECISIONS.md](DECISIONS.md) (`DEC-014`), [next.md](../next.md).
 - **Kapsam:** Civilization Skill Tree (dünya bazlı) vs Merge Progression (kalıcı) ayrımı, 5 kategori (`Production`, `Construction`, `Economy`, `Military`, `Luck`), veri odaklı bina sınırları, `Gold` + merkezi pasif altın kuralı, ortak additive/bounded modifier mimarisi ve **P1 — Civilization Progression** (ilk 3 yetenek: `WoodGatherSpeed`, `WorkerCarryCapacity`, `HouseCapacity`) planı tanımlandı.
 - **Durum:** Yalnızca tasarım/mimari dokümantasyonu tamamlandı; P1 ve Pasif Altın henüz kodlanmadı (kullanıcı onayı bekleniyor). G3.1 / G4 / W1 canlı Studio Play doğrulaması hâlâ `rojo serve` senkronizasyonu beklemektedir.
+
+---
+
+## 18. W1.1 & W2 Shared World Development Doğrulama Sonuçları (2026-12-06)
+
+- **Rojo Derleme & Studio Senkronizasyonu:** `rojo build default.project.json` OK (`240.022` bayt); canlı Rojo senkronizasyonu doğrulandı (`Config.REGIONS.SharedForest` Studio'da aktif).
+- **Canlı Studio Play Servis & Remote Doğrulaması (0 Script Hatası):**
+  - **W2-T01 & W2-T02:** `SharedForestNodes = 8`, `SharedQuarryNodes = 6`, `Roads = 2`.
+  - **W2-T03:** `SimpleWorkerAdjust("Wood", 1, "SharedForest")` → `ok = true`.
+  - **W2-T11:** Başka plot'un özel kaynağına (`Plot_2` Ağacı) erişim → `ok = false ("Bu kaynağa erişim iznin yok")`.
+  - **W1.1 Offline Politikası:** `TestOfflineMath` (2 saat) → `Wood = 0, Stone = 0, Food = 720` (`ALLOW_DEPLETABLE = false` doğrulandı).
+  - **T11 & T13 (2 Oyuncu Sahiplik/Temizlik):** `T11_Hijack = false`, `Cleanup = true`.
+  - **G3.1 / G4 Canlı Doğrulama:** `RollEquipment` (benzersiz `requestId`) → `ok = true`, `KingHP = 100/100, Dmg = 18`.
+- **UI / Uzun Süreli Manuel Test Gerekenler:** Gerçek 2 istemcili eş zamanlı aynı ortak ağaç tüketimi (`W2-T10`), tam 50/50 tükenme + 60–120 sn yeniden doğuş döngüsü (`W2-T05..T07`, `W2-T16`) ve Kral ile ortak ormanda manuel `WASD + E` yürüyüşü (`W2-T08`) Studio Play'de görsel olarak test edilmelidir.

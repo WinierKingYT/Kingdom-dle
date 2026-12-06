@@ -15,22 +15,24 @@ Config.PLOT_ORIGINS = {
 	Vector3.new(OFFSET, 0, OFFSET),
 }
 
+Config.WORLD_BOUNDS = {
+	MinX = -180,
+	MaxX = 180,
+	MinZ = -180,
+	MaxZ = 180,
+}
+
 Config.CAMERA = {
 	FOV = 26,
 	YAW_DEG = 45,
 	PITCH_DEG = 45,
 	DEFAULT_DISTANCE = 200,
 	MIN_DISTANCE = 100,
-	MAX_DISTANCE = 320,
+	MAX_DISTANCE = 340,
 	ZOOM_STEP = 18,
-	PAN_SPEED = 85,
+	PAN_SPEED = 95,
 	SMOOTHNESS = 12,
-	PAN_BOUNDS = {
-		MinX = -140,
-		MaxX = 140,
-		MinZ = -140,
-		MaxZ = 140,
-	},
+	PAN_BOUNDS = Config.WORLD_BOUNDS,
 }
 
 Config.STARTING_RESOURCES = {
@@ -97,6 +99,40 @@ Config.RESOURCE_TYPES = {
 	Tree = { id = "Tree", resourceType = "Wood", label = "Ağaç", maxCapacity = 50, depletable = true, respawnMin = 60, respawnMax = 120 },
 	Rock = { id = "Rock", resourceType = "Stone", label = "Kaya", maxCapacity = 60, depletable = true, respawnMin = 75, respawnMax = 120 },
 	Farm = { id = "Farm", resourceType = "Food", label = "Tarla", maxCapacity = 0, depletable = false, respawnMin = 0, respawnMax = 0 },
+}
+
+-- Data-driven Shared World Regions (W2)
+Config.REGIONS = {
+	SharedForest = {
+		RegionId = "SharedForest",
+		RegionType = "Forest",
+		Label = "Ortak Orman",
+		WorldBounds = { MinX = -168, MaxX = -108, MinZ = -54, MaxZ = 54 },
+		AllowedResourceTypes = { "Tree" },
+		MaximumActiveNodes = 8,
+		AccessPolicy = "Shared",
+		BuildingPermissions = { LumberCamp = true, Tower = true },
+		DangerLevel = 0,
+		GroundColor = Color3.fromRGB(64, 122, 62),
+	},
+	SharedQuarry = {
+		RegionId = "SharedQuarry",
+		RegionType = "Mine",
+		Label = "Ortak Maden",
+		WorldBounds = { MinX = 108, MaxX = 168, MinZ = -54, MaxZ = 54 },
+		AllowedResourceTypes = { "Rock" },
+		MaximumActiveNodes = 6,
+		AccessPolicy = "Shared",
+		BuildingPermissions = { MiningCamp = true, Tower = true },
+		DangerLevel = 1,
+		GroundColor = Color3.fromRGB(118, 120, 126),
+	},
+}
+
+-- Protected main roads: resources and buildings may never block these corridors (W2)
+Config.PROTECTED_ROADS = {
+	{ MinX = -168, MaxX = 168, MinZ = -9, MaxZ = 9 },
+	{ MinX = -9, MaxX = 9, MinZ = -96, MaxZ = 96 },
 }
 
 Config.AGES = {

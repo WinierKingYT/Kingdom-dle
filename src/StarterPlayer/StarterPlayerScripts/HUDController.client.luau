@@ -574,10 +574,45 @@ simpleCountsLabel.TextColor3 = Color3.fromRGB(210, 224, 240)
 simpleCountsLabel.Text = "Boşta: 0 | Odun: 0 | Taş: 0 | Gıda: 0"
 simpleCountsLabel.Parent = workerPanel
 
+local regionRow = Instance.new("Frame")
+regionRow.Size = UDim2.new(1, -16, 0, 26)
+regionRow.Position = UDim2.new(0, 8, 0, 108)
+regionRow.BackgroundTransparency = 1
+regionRow.Parent = workerPanel
+
+local forestSendBtn = Instance.new("TextButton")
+forestSendBtn.Size = UDim2.new(0.48, 0, 1, 0)
+forestSendBtn.BackgroundColor3 = Color3.fromRGB(48, 118, 62)
+forestSendBtn.TextColor3 = Color3.fromRGB(245, 250, 245)
+forestSendBtn.Font = Enum.Font.GothamBold
+forestSendBtn.TextSize = 11
+forestSendBtn.Text = "Ortak Orman (+1)"
+forestSendBtn.Parent = regionRow
+addCorner(forestSendBtn, 6)
+forestSendBtn.Activated:Connect(function()
+	local ok, res = pcall(function() return simpleWorkerAdjustFunc:InvokeServer("Wood", 1, "SharedForest") end)
+	feedbackEvent:Fire({ ok = ok and res and res.ok, text = if ok and res and res.ok then "İşçi Ortak Orman'a gönderildi" else ((res and res.reason) or "Gönderilemedi") })
+end)
+
+local quarrySendBtn = Instance.new("TextButton")
+quarrySendBtn.Size = UDim2.new(0.48, 0, 1, 0)
+quarrySendBtn.Position = UDim2.new(0.52, 0, 0, 0)
+quarrySendBtn.BackgroundColor3 = Color3.fromRGB(76, 98, 134)
+quarrySendBtn.TextColor3 = Color3.fromRGB(245, 248, 255)
+quarrySendBtn.Font = Enum.Font.GothamBold
+quarrySendBtn.TextSize = 11
+quarrySendBtn.Text = "Ortak Maden (+1)"
+quarrySendBtn.Parent = regionRow
+addCorner(quarrySendBtn, 6)
+quarrySendBtn.Activated:Connect(function()
+	local ok, res = pcall(function() return simpleWorkerAdjustFunc:InvokeServer("Stone", 1, "SharedQuarry") end)
+	feedbackEvent:Fire({ ok = ok and res and res.ok, text = if ok and res and res.ok then "İşçi Ortak Maden'e gönderildi" else ((res and res.reason) or "Gönderilemedi") })
+end)
+
 local workerScroll = Instance.new("ScrollingFrame")
 workerScroll.Name = "WorkerList"
-workerScroll.Size = UDim2.new(1, -16, 1, -114)
-workerScroll.Position = UDim2.new(0, 8, 0, 108)
+workerScroll.Size = UDim2.new(1, -16, 1, -144)
+workerScroll.Position = UDim2.new(0, 8, 0, 138)
 workerScroll.BackgroundTransparency = 1
 workerScroll.BorderSizePixel = 0
 workerScroll.ScrollBarThickness = 5

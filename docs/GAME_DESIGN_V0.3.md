@@ -63,8 +63,8 @@
   - **Kapsamlar (`scope`):** `Global`, `Worker`, `Soldier`, `King`, `Building`, `ResourceType`, `ProductionCamp`.
   - **Kural:** Aşırı üssel patlamayı önlemek için varsayılan birleştirme **toplamsal (additive)** ve üst sınırlı (**bounded**) olarak tasarlanır; servisler (`UnitService`, `BuildingService`, `CombatService`, `EconomyService`, `KingService`) ham sabit yerine birleşik efektif değeri okur.
 
-## 10. Gelecek Aşama Planı: P1 — Civilization Progression *(Henüz Uygulanmadı)*
-Tam Skill Tree ve Pasif Altın tek seferde değil, aşamalı olarak uygulanacaktır. **P1** ilk dikey dilim olarak yalnızca **3 temel yetenek** + ortak modifier/bina sınırı çekirdeğini kapsar:
-1. `WoodGatherSpeed` (`Production`)
-2. `WorkerCarryCapacity` (`Production`)
-3. `HouseCapacity` (`Construction` — başlangıç `House: 3` sınırını artırır)
+## 10. Onaylanan Geliştirme Sıralaması (W2 Sonrası)
+1. **W3 — Oduncu ve Madenci Kampları** (dış dünya izinli inşaat alanları, dünya koordinatı yerleşimi, bölge bazlı bina izinleri).
+2. **P1 — Civilization Progression:** İlk 3 yetenek (`WoodGatherSpeed`, `WorkerCarryCapacity`, `HouseCapacity`), ortak modifier çekirdeği, veri odaklı bina sınırları. *(Başlangıç yetenekleri temel kaynak maliyeti kullanır; altın ön koşulu yoktur.)*
+3. **P2 — Passive Gold Economy:** `Gold` para birimi, Ev/bina seviyelerinden merkezi pasif gelir, Skill Tree gelir geliştirmeleri, AFK kazanç kuralları.
+4. **W4–W5 — Ordu, Kamp Koruması & Savunma Kuleleri.**

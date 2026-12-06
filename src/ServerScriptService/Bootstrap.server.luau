@@ -65,6 +65,7 @@ local ResourceService = require(script.Parent.Services.ResourceService)
 
 PlotService.Init()
 ResourceService.InitAllPlots()
+ResourceService.InitSharedRegions()
 CombatService.Init()
 
 local function buildStatePayload(player: Player, offlineGain: any?)
@@ -297,8 +298,8 @@ requestLeaderboardFunc.OnServerInvoke = function(_player: Player)
 	return buildLeaderboardPayload()
 end
 
-simpleWorkerAdjustFunc.OnServerInvoke = function(player: Player, resourceType: any, delta: any)
-	local ok, reason = UnitService.SimpleAdjustResource(player, resourceType, delta)
+simpleWorkerAdjustFunc.OnServerInvoke = function(player: Player, resourceType: any, delta: any, regionId: any)
+	local ok, reason = UnitService.SimpleAdjustResource(player, resourceType, delta, regionId)
 	local st = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, st)

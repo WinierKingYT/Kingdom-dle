@@ -7,9 +7,9 @@ local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Co
 local NavigationService = {}
 
 local CELL = Config.CELL_SIZE -- 6 studs
-local MIN_N = -24             -- -144 studs
-local MAX_N = 24              -- +144 studs
-local MAX_ITERATIONS = 900
+local MIN_N = math.floor(Config.WORLD_BOUNDS.MinX / CELL) -- -30 (-180 studs)
+local MAX_N = math.floor(Config.WORLD_BOUNDS.MaxX / CELL) -- +30 (+180 studs)
+local MAX_ITERATIONS = 1600
 
 local obstacles: { [string]: string } = {}
 local navVersion = 1

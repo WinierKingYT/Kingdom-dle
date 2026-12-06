@@ -268,7 +268,7 @@ function PlotService.Init()
 	-- Style default Baseplate as surrounding world meadow
 	local baseplate = workspace:FindFirstChild("Baseplate")
 	if baseplate and baseplate:IsA("BasePart") then
-		baseplate.Size = Vector3.new(400, 2, 400)
+		baseplate.Size = Vector3.new(440, 2, 440)
 		baseplate.Position = Vector3.new(0, -1.5, 0)
 		baseplate.Color = Color3.fromRGB(82, 132, 74)
 		baseplate.Material = Enum.Material.SmoothPlastic
@@ -290,6 +290,24 @@ function PlotService.Init()
 		Parent = worldFolder,
 	})
 	centerMarker.CastShadow = false
+
+	-- Visual protected roads connecting villages, center, SharedForest & SharedQuarry (W2)
+	local roadsFolder = Instance.new("Folder")
+	roadsFolder.Name = "Roads"
+	roadsFolder.Parent = worldFolder
+	for idx, r in ipairs(Config.PROTECTED_ROADS) do
+		local roadPart = makePart({
+			Name = "Road_" .. tostring(idx),
+			Size = Vector3.new(r.MaxX - r.MinX, 0.2, r.MaxZ - r.MinZ),
+			Position = Vector3.new((r.MinX + r.MaxX) * 0.5, -0.35, (r.MinZ + r.MaxZ) * 0.5),
+			Color = Color3.fromRGB(154, 138, 110),
+			Material = Enum.Material.SmoothPlastic,
+			CanCollide = false,
+			CanQuery = false,
+			Parent = roadsFolder,
+		})
+		roadPart.CastShadow = false
+	end
 
 	local plotsFolder = Instance.new("Folder")
 	plotsFolder.Name = "Plots"

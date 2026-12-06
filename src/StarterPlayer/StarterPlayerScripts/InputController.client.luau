@@ -306,7 +306,28 @@ local function issueRTSContextCommand(screenPos: Vector2)
 		end
 	end
 
-	-- 2. Right-click on Resource cell -> Gather
+	-- 2a. Right-click on Shared World Resource model -> Gather (W2)
+	local sharedFolder = world:FindFirstChild("SharedRegions")
+	if sharedFolder and result.Instance:IsDescendantOf(sharedFolder) then
+		local cur: Instance? = result.Instance
+		local resId: string? = nil
+		while cur and cur ~= sharedFolder do
+			if cur:IsA("Model") and cur:GetAttribute("ResourceId") then
+				resId = cur:GetAttribute("ResourceId") :: string
+				break
+			end
+			cur = cur.Parent
+		end
+		if resId then
+			local ok, res = pcall(function() return issueUnitCommandFunc:InvokeServer(ids, "Gather", { resourceId = resId }) end)
+			if ok and res then
+				feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "RTS: Ortak kaynak toplama emri" else (res.reason or "Toplama reddedildi") })
+			end
+			return
+		end
+	end
+
+	-- 2b. Right-click on Resource cell -> Gather
 	local hit = raycastPlotCell(screenPos)
 	if hit and hit.isOwnPlot and hit.cellEntry and hit.cellEntry.kind == "Resource" then
 		local ok, res = pcall(function() return issueUnitCommandFunc:InvokeServer(ids, "Gather", { resourceId = hit.cellEntry.id }) end)

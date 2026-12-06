@@ -697,9 +697,9 @@ local DEFAULT_NODE_BY_TYPE = {
 	Food = "Farm_1",
 }
 
-function UnitService.SimpleAdjustResource(player: Player, resourceType: any, delta: any): (boolean, string?)
-	local nodeId = type(resourceType) == "string" and DEFAULT_NODE_BY_TYPE[resourceType]
-	if not nodeId or type(delta) ~= "number" or delta == 0 then
+function UnitService.SimpleAdjustResource(player: Player, resourceType: any, delta: any, regionId: any?): (boolean, string?)
+	local validType = (resourceType == "Wood" or resourceType == "Stone" or resourceType == "Food")
+	if not validType or type(delta) ~= "number" or delta == 0 then
 		return false, "Geçersiz parametre"
 	end
 	local list = playerWorkers[player.UserId]
@@ -707,17 +707,21 @@ function UnitService.SimpleAdjustResource(player: Player, resourceType: any, del
 		return false, "İşçi yok"
 	end
 
+	local validRegion = if type(regionId) == "string" and Config.REGIONS[regionId] then regionId else nil
+
 	if delta > 0 then
-		-- Prefer Idle workers first, then any autoEnabled worker on another resource
 		for _, w in ipairs(list) do
 			if w.state == "Idle" and w.resourceType == nil then
-				return UnitService.IssueCommand(player, w.id, UnitCommands.Type.Gather, { resourceId = nodeId }, UnitCommands.Source.Auto)
+				return UnitService.IssueCommand(player, w.id, UnitCommands.Type.Gather, {
+					resourceType = resourceType,
+					regionId = validRegion,
+				}, UnitCommands.Source.Auto)
 			end
 		end
 		return false, "Boşta işçi yok"
 	else
 		for _, w in ipairs(list) do
-			if w.resourceType == resourceType then
+			if w.resourceType == resourceType and (validRegion == nil or w.assignedRegionId == validRegion) then
 				return UnitService.IssueCommand(player, w.id, UnitCommands.Type.Stop, nil, UnitCommands.Source.Auto)
 			end
 		end

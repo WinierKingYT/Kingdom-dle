@@ -27,8 +27,9 @@ pcall(function()
 end)
 
 local playerAges: { [number]: number } = {}
-local loadStatus: { [number]: string } = {} -- "Loading" | "Loaded" | "NewPlayer" | "LockConflict" | "LoadFailed" | "SessionLost"
+local loadStatus: { [number]: string } = {} -- "Loading" | "Loaded" | "NewPlayer" | "LockConflict" | "LoadFailed" | "SessionLost" | "NoFreePlot"
 local loadErrors: { [number]: string } = {}
+local playerInitialized: { [number]: boolean } = {}
 local sessionIds: { [number]: string } = {}
 local sessionRevisions: { [number]: number } = {}
 local testSeededUsers: { [number]: boolean } = {}
@@ -137,6 +138,14 @@ function PlayerStateService.IsSessionActive(player: Player): boolean
 	return st == "Loaded" or st == "NewPlayer"
 end
 
+function PlayerStateService.MarkInitialized(player: Player)
+	playerInitialized[player.UserId] = true
+end
+
+function PlayerStateService.IsInitialized(player: Player): boolean
+	return playerInitialized[player.UserId] == true
+end
+
 function PlayerStateService.GetLoadStatus(player: Player): (string, string?)
 	return loadStatus[player.UserId] or "Unloaded", loadErrors[player.UserId]
 end
@@ -151,6 +160,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 	playerAges[userId] = 1
 	loadStatus[userId] = "Loading"
 	loadErrors[userId] = nil
+	playerInitialized[userId] = nil
 	testSeededUsers[userId] = nil
 	sessionIds[userId] = HttpService:GenerateGUID(false)
 
@@ -229,6 +239,58 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 	return finalStatus, nil, nil, lastErr
 end
 
+-- P2.1: Safely release ONLY the DataStore session lock without touching any saved progression data
+function PlayerStateService.ReleaseSessionLockOnly(player: Player): (boolean, string?)
+	local userId = player.UserId
+	if not dataStore then
+		return false, "DataStore erişilemiyor"
+	end
+	local mySession = sessionIds[userId]
+	local myRev = sessionRevisions[userId]
+	if not mySession or not myRev then
+		return false, "Bırakılacak aktif oturum kilidi yok"
+	end
+	if saveInProgress[userId] then
+		local waited = 0
+		while saveInProgress[userId] and waited < 5 do
+			task.wait(0.1)
+			waited += 0.1
+		end
+		if saveInProgress[userId] then
+			return false, "Devam eden kayıt zaman aşımına uğradı"
+		end
+	end
+
+	saveInProgress[userId] = true
+	local abortedByConflict = false
+	local ok, result = pcall(function()
+		return dataStore:UpdateAsync(getKey(userId), function(oldData)
+			if type(oldData) ~= "table" then
+				return nil
+			end
+			local oldRev = tonumber(oldData.saveRevision) or 0
+			if oldRev > myRev or oldData.sessionId ~= mySession then
+				abortedByConflict = true
+				return nil
+			end
+			oldData.sessionId = nil
+			oldData.sessionLockExpiresAt = 0
+			return oldData
+		end)
+	end)
+	saveInProgress[userId] = nil
+
+	if abortedByConflict then
+		return false, "Oturum sahipliği uyuşmuyor; kilit bırakılmadı"
+	end
+	if not ok or result == nil then
+		local errMsg = tostring(result or "Kilit bırakma UpdateAsync başarısız")
+		warn("[IdleKingdoms] ReleaseSessionLockOnly failed for", player.Name, errMsg)
+		return false, errMsg
+	end
+	return true, nil
+end
+
 function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (boolean, string?)
 	local userId = player.UserId
 	if not dataStore then
@@ -236,6 +298,10 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (
 	end
 	if not PlayerStateService.IsSessionActive(player) then
 		return false, "Aktif kayıt oturumu yok"
+	end
+	-- P2.1: Never write a progression snapshot for a player whose gameplay services were not fully initialized
+	if not playerInitialized[userId] then
+		return false, "Oyuncu servisleri başlatılmadığı için ilerleme kaydı engellendi"
 	end
 	if testSeededUsers[userId] then
 		return false, "Test oturumu kaydedilmez"
@@ -345,6 +411,7 @@ function PlayerStateService.CleanupPlayer(player: Player)
 	playerAges[player.UserId] = nil
 	loadStatus[player.UserId] = nil
 	loadErrors[player.UserId] = nil
+	playerInitialized[player.UserId] = nil
 	sessionIds[player.UserId] = nil
 	sessionRevisions[player.UserId] = nil
 	testSeededUsers[player.UserId] = nil

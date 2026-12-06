@@ -79,7 +79,7 @@ ResourceService.InitSharedRegions()
 CombatService.Init()
 
 local function requireSession(player: Player): (boolean, string?)
-	if not PlayerStateService.IsSessionActive(player) then
+	if not PlayerStateService.IsSessionActive(player) or not PlayerStateService.IsInitialized(player) then
 		local status, err = PlayerStateService.GetLoadStatus(player)
 		return false, err or ("Oturum hazır değil (" .. tostring(status) .. ")")
 	end
@@ -230,6 +230,19 @@ PlayerStateService.SetOnSessionLost(function(player: Player, reason: string)
 	end
 end)
 
+local function cleanupAllPlayerServices(player: Player)
+	PassiveIncomeService.CleanupPlayer(player)
+	KingService.CleanupPlayer(player)
+	RNGService.CleanupPlayer(player)
+	SkillService.CleanupPlayer(player)
+	CombatService.CleanupPlayer(player)
+	UnitService.CleanupPlayer(player)
+	BuildingService.CleanupPlayer(player)
+	EconomyService.CleanupPlayer(player)
+	PlotService.ReleasePlot(player)
+	PlayerStateService.CleanupPlayer(player)
+end
+
 local function onPlayerAdded(player: Player)
 	local userId = player.UserId
 	if playerInitStarted[userId] then
@@ -240,6 +253,9 @@ local function onPlayerAdded(player: Player)
 	-- P1.1: Load & claim DataStore session lock BEFORE starting gameplay session
 	local loadStatus, savedData, offlineGain, loadErr = PlayerStateService.LoadPlayer(player)
 	if player.Parent ~= Players then
+		if loadStatus == "Loaded" or loadStatus == "NewPlayer" then
+			PlayerStateService.ReleaseSessionLockOnly(player)
+		end
 		PlayerStateService.CleanupPlayer(player)
 		playerInitStarted[userId] = nil
 		return
@@ -259,28 +275,69 @@ local function onPlayerAdded(player: Player)
 
 	local plotData = PlotService.AssignPlot(player)
 	if not plotData then
+		-- P2.1: Never overwrite existing save with empty snapshot when no plot is free; release lock only
 		warn("[IdleKingdoms] No free plot available for player:", player.Name)
-		PlayerStateService.SavePlayer(player, true)
-		PlayerStateService.CleanupPlayer(player)
+		local relOk, relErr = PlayerStateService.ReleaseSessionLockOnly(player)
+		if not relOk then
+			warn("[IdleKingdoms] Lock release after NoFreePlot failed:", player.Name, relErr)
+		end
+		local noPlotMsg = "Sunucuda boş köy alanı (plot) kalmadı. Lütfen biraz sonra tekrar bağlan."
+		if typeof(player) == "Instance" and player:IsA("Player") then
+			stateUpdatedEvent:FireClient(player, {
+				sessionBlocked = true,
+				loadStatus = "NoFreePlot",
+				sessionError = noPlotMsg,
+				resources = { Wood = 0, Stone = 0, Food = 0, Gold = 0 },
+			})
+		end
+		cleanupAllPlayerServices(player)
 		playerInitStarted[userId] = nil
+		if not RunService:IsStudio() and typeof(player) == "Instance" and player:IsA("Player") then
+			task.delay(3, function()
+				if player.Parent == Players then
+					player:Kick(noPlotMsg)
+				end
+			end)
+		end
 		return
 	end
 
-	EconomyService.InitPlayer(player, savedData and savedData.resources or nil)
-	if offlineGain and (offlineGain.Wood > 0 or offlineGain.Stone > 0 or offlineGain.Food > 0) then
-		EconomyService.AddResources(player, offlineGain.Wood, offlineGain.Stone, offlineGain.Food)
+	local initOk, initErr = pcall(function()
+		EconomyService.InitPlayer(player, savedData and savedData.resources or nil)
+		if offlineGain and (offlineGain.Wood > 0 or offlineGain.Stone > 0 or offlineGain.Food > 0) then
+			EconomyService.AddResources(player, offlineGain.Wood, offlineGain.Stone, offlineGain.Food)
+		end
+
+		SkillService.InitPlayer(player, savedData and savedData.civilizationSkills or nil)
+		BuildingService.InitPlayer(player, savedData and savedData.buildings or nil)
+		BuildingService.InitCamps(player, savedData and savedData.camps or nil)
+		PassiveIncomeService.InitPlayer(player, savedData and savedData.passiveIncome or nil)
+		UnitService.InitPlayer(player, savedData and savedData.workers or nil)
+		CombatService.InitPlayer(player, savedData and savedData.combat or nil)
+		RNGService.InitPlayer(player, savedData and savedData.rng or nil)
+		KingService.InitPlayer(player)
+		KingService.RefreshStats(player)
+		PlotService.ApplyKeepAgeVisual(plotData.plotId, PlayerStateService.GetAge(player))
+	end)
+
+	if not initOk then
+		-- P2.1: Clean up all partial service records and release lock without overwriting saved data
+		warn("[IdleKingdoms] Player init failed for", player.Name, initErr)
+		PlayerStateService.ReleaseSessionLockOnly(player)
+		cleanupAllPlayerServices(player)
+		playerInitStarted[userId] = nil
+		if typeof(player) == "Instance" and player:IsA("Player") then
+			stateUpdatedEvent:FireClient(player, {
+				sessionBlocked = true,
+				loadStatus = "InitFailed",
+				sessionError = "Oturum başlatılamadı. Lütfen tekrar bağlan.",
+				resources = { Wood = 0, Stone = 0, Food = 0, Gold = 0 },
+			})
+		end
+		return
 	end
 
-	SkillService.InitPlayer(player, savedData and savedData.civilizationSkills or nil)
-	BuildingService.InitPlayer(player, savedData and savedData.buildings or nil)
-	BuildingService.InitCamps(player, savedData and savedData.camps or nil)
-	PassiveIncomeService.InitPlayer(player, savedData and savedData.passiveIncome or nil)
-	UnitService.InitPlayer(player, savedData and savedData.workers or nil)
-	CombatService.InitPlayer(player, savedData and savedData.combat or nil)
-	RNGService.InitPlayer(player, savedData and savedData.rng or nil)
-	KingService.InitPlayer(player)
-	KingService.RefreshStats(player)
-	PlotService.ApplyKeepAgeVisual(plotData.plotId, PlayerStateService.GetAge(player))
+	PlayerStateService.MarkInitialized(player)
 
 	local updatedPlot = PlotService.GetPlotForPlayer(player)
 	plotAssignedEvent:FireClient(player, updatedPlot)
@@ -293,25 +350,32 @@ local function onPlayerRemoving(player: Player)
 	local userId = player.UserId
 	lastCommandAt[userId] = nil
 	if PlayerStateService.IsSessionActive(player) then
-		PlayerStateService.SavePlayer(player, true)
+		if PlayerStateService.IsInitialized(player) then
+			local ok, err = PlayerStateService.SavePlayer(player, true)
+			if not ok then
+				warn("[IdleKingdoms] Final exit save failed for", player.Name, err)
+			end
+		else
+			PlayerStateService.ReleaseSessionLockOnly(player)
+		end
 	end
-	PassiveIncomeService.CleanupPlayer(player)
-	PlayerStateService.CleanupPlayer(player)
-	KingService.CleanupPlayer(player)
-	RNGService.CleanupPlayer(player)
-	SkillService.CleanupPlayer(player)
-	CombatService.CleanupPlayer(player)
-	UnitService.CleanupPlayer(player)
-	BuildingService.CleanupPlayer(player)
-	EconomyService.CleanupPlayer(player)
-	PlotService.ReleasePlot(player)
+	cleanupAllPlayerServices(player)
 	playerInitStarted[userId] = nil
 	broadcastLeaderboard()
 end
 
 game:BindToClose(function()
 	for _, player in ipairs(Players:GetPlayers()) do
-		PlayerStateService.SavePlayer(player, true)
+		if PlayerStateService.IsSessionActive(player) then
+			if PlayerStateService.IsInitialized(player) then
+				local ok, err = PlayerStateService.SavePlayer(player, true)
+				if not ok then
+					warn("[IdleKingdoms] BindToClose save failed for", player.Name, err)
+				end
+			else
+				PlayerStateService.ReleaseSessionLockOnly(player)
+			end
+		end
 	end
 end)
 
@@ -643,11 +707,20 @@ for _, player in ipairs(Players:GetPlayers()) do
 end
 
 -- Studio-only test hook (never created in published games, server-only in ServerScriptService)
-if game:GetService("RunService"):IsStudio() then
+if RunService:IsStudio() then
+	local StudioTestSuite = require(script.Parent.Services.StudioTestSuite)
 	local hook = Instance.new("BindableFunction")
 	hook.Name = "StudioTestHook"
 	hook.OnInvoke = function(action: string, ...: any)
 		local args = { ... }
+		local extRes, handled = StudioTestSuite.Run(action, args, {
+			requireSession = requireSession,
+			pushState = pushState,
+			cleanupAllPlayerServices = cleanupAllPlayerServices,
+		})
+		if handled then
+			return extRes
+		end
 		if action == "AddResources" then
 			local p, w, s, f = args[1], args[2], args[3], args[4]
 			PlayerStateService.MarkTestSession(p)
@@ -945,6 +1018,7 @@ if game:GetService("RunService"):IsStudio() then
 			UnitService.InitPlayer(mockA, data1 and data1.workers or nil)
 			CombatService.InitPlayer(mockA, data1 and data1.combat or nil)
 			RNGService.InitPlayer(mockA, data1 and data1.rng or nil)
+			PlayerStateService.MarkInitialized(mockA)
 
 			EconomyService.AddResources(mockA, 500, 500, 100)
 			SkillService.TryUpgrade(mockA, "WoodGatherSpeed")
@@ -1001,6 +1075,7 @@ if game:GetService("RunService"):IsStudio() then
 			UnitService.InitPlayer(mockA, data2 and data2.workers or nil)
 			CombatService.InitPlayer(mockA, data2 and data2.combat or nil)
 			RNGService.InitPlayer(mockA, data2 and data2.rng or nil)
+			PlayerStateService.MarkInitialized(mockA)
 			pcall(function()
 				ds:UpdateAsync("player_" .. tostring(uid), function(old)
 					if type(old) == "table" then
@@ -1249,6 +1324,7 @@ if game:GetService("RunService"):IsStudio() then
 			RNGService.InitPlayer(mLeg, dLeg and dLeg.rng or nil)
 			UnitService.InitPlayer(mLeg, dLeg and dLeg.workers or nil)
 			CombatService.InitPlayer(mLeg, dLeg and dLeg.combat or nil)
+			PlayerStateService.MarkInitialized(mLeg)
 			local legRes = EconomyService.GetResources(mLeg)
 			out.T02_legacyLoadOk = (
 				stLeg == "Loaded"
@@ -1274,6 +1350,7 @@ if game:GetService("RunService"):IsStudio() then
 			SkillService.InitPlayer(mLeg, dRel and dRel.civilizationSkills or nil)
 			BuildingService.InitPlayer(mLeg, dRel and dRel.buildings or nil)
 			PassiveIncomeService.InitPlayer(mLeg, dRel and dRel.passiveIncome or nil)
+			PlayerStateService.MarkInitialized(mLeg)
 			local relRes = EconomyService.GetResources(mLeg)
 			-- Immediately check no duplicate passive gold granted on rejoin
 			out.T17_persistGoldAndSkillsOk = (

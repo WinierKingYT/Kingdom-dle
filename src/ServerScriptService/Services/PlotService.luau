@@ -422,7 +422,9 @@ function PlotService.AssignPlot(player: Player)
 			record.model:SetAttribute("OwnerUserId", player.UserId)
 			record.model:SetAttribute("OwnerName", player.DisplayName)
 			record.signLabel.Text = "Plot #" .. record.plotId .. " · " .. player.DisplayName
-			player.ReplicationFocus = record.model.PrimaryPart
+			if typeof(player) == "Instance" and player:IsA("Player") then
+				player.ReplicationFocus = record.model.PrimaryPart
+			end
 			return toPlotDTO(record)
 		end
 	end

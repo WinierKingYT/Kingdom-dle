@@ -95,3 +95,11 @@
   2. **W1.1 Offline Üretim Politikası:** `Config.OFFLINE.ALLOW_DEPLETABLE = false` ile tükenebilir `Wood`/`Stone` çevrim dışı kazancı geçici olarak devre dışı bırakıldı (yalnızca tükenmez `Food` hesaplanır); nihai `WorldRunId`/Outpost politikasında güncellenecektir.
   3. **W2 Ortak Dünya & Birleşik Sınırlar:** `Config.WORLD_BOUNDS` (`[-180, +180]`) Kamera, Kral, `UnitCommands` ve `NavigationService` (`MIN_N = -30, MAX_N = 30`) için tek doğruluk kaynağıdır. `Config.REGIONS` (`SharedForest` 8 Ağaç, `SharedQuarry` 6 Kaya) ve `Config.PROTECTED_ROADS` veri odaklı tanımlandı. Tükenen kaynaklar bellekten (`nodes[id] = nil`) hemen silinir ve sınırlı yeniden doğuş denemesi kullanır.
   4. **Onaylanan Sıralama:** `W2 → W3 (Üretim Kampları) → P1 (Civilization Progression) → P2 (Passive Gold) → W4–W5`.
+
+## DEC-016: W2.1 Erişilebilirlik/Yenileme & W3 Üretim Kampları Mimarisi
+- **Tarih:** 2026-12-06
+- **Kararlar:**
+  1. **W2.1:** `ResourceService.FindReachableActive` en yakın `4` adayı A\* ile test ederek geometrik olarak yakın ama erişilemez düğümlerde takılmayı önler; merkezi `15 sn` bölge yenileme döngüsü kalıcı kaynak azalmasını engeller; `SimpleAutoBalance` artık `Tree_1/Rock_1/Farm_1` yerine kaynak türü (`Wood/Stone/Food`) kullanır.
+  2. **W3 Üretim Kampları (`BuildingService`):** `LumberCamp` (`SharedForest`, `40 Odun + 15 Taş`, `3` işçi, `30` stud yarıçap, sınır `1`) ve `MiningCamp` (`SharedQuarry`, `50 Odun + 20 Taş`, `3` işçi, `30` stud yarıçap, sınır `1`) veri odaklı `Config.BUILDINGS` + `GetBuildingLimit` ile tanımlandı. Kamp kurmak çevredeki kaynakları özel mülkiyete çevirmez; kaynaklar ortak kalır.
+  3. **Kamp Kayıt & Çakışma Politikası (`W3-T22`):** Kamplar mantıksal kimlik (`id`), `definitionId`, `level`, `regionId`, `(x, z)` ve `active` durumuyla kaydedilir. Yeniden girişte eski konum doluysa kamp silinmez ve başkasının binası kaldırılmaz; aynı bölge içinde güvenli boş alternatif nokta seçilir.
+  4. **Manuel Emir & Kapasite Kuralı:** Manuel RTS emri alan kamp işçisinin `autoEnabled = false` olur (otomasyon ezmez); kamp üyeliği ve kapasite sayımı işçi kamptan çıkarılana kadar korunur (`ResumeAuto` ile otomasyona döner).

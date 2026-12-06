@@ -199,6 +199,7 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?)
 		table.insert(savedWorkers, {
 			assignedResourceType = w.assignedResourceType or w.resourceType,
 			assignedRegionId = w.assignedRegionId,
+			assignedCampId = w.assignedCampId,
 			targetResourceId = w.targetResourceId,
 		})
 	end
@@ -216,6 +217,7 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?)
 		age = playerAges[userId] or 1,
 		resources = { Wood = resSnap.Wood, Stone = resSnap.Stone, Food = resSnap.Food },
 		buildings = BuildingService.SerializeBuildings(player),
+		camps = BuildingService.SerializeCamps(player),
 		workers = savedWorkers,
 		rng = RNGService.Serialize(player),
 		combat = CombatService.Serialize(player),

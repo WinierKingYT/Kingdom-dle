@@ -247,3 +247,21 @@
   - **T11 & T13 (2 Oyuncu Sahiplik/Temizlik):** `T11_Hijack = false`, `Cleanup = true`.
   - **G3.1 / G4 Canlı Doğrulama:** `RollEquipment` (benzersiz `requestId`) → `ok = true`, `KingHP = 100/100, Dmg = 18`.
 - **UI / Uzun Süreli Manuel Test Gerekenler:** Gerçek 2 istemcili eş zamanlı aynı ortak ağaç tüketimi (`W2-T10`), tam 50/50 tükenme + 60–120 sn yeniden doğuş döngüsü (`W2-T05..T07`, `W2-T16`) ve Kral ile ortak ormanda manuel `WASD + E` yürüyüşü (`W2-T08`) Studio Play'de görsel olarak test edilmelidir.
+
+---
+
+## 19. W2.1 & W3 Production Camps Doğrulama Sonuçları (2026-12-06)
+
+- **Rojo Derleme & Studio Senkronizasyonu:**
+  - **W2.1 (`1aef304`):** `rojo build` OK.
+  - **W3:** `rojo build default.project.json` OK (`282.811` bayt); canlı Studio Rojo senkronizasyonu doğrulandı.
+- **Canlı Studio Play Servis & Remote Doğrulaması (0 Script Hatası):**
+  - `W3-T01` (`LumberCamp` in `SharedForest`): `ok = true`.
+  - `W3-T02` (`MiningCamp` in `SharedQuarry`): `ok = true`.
+  - `W3-T03` (Yanlış bölge): `ok = false`.
+  - `W3-T05` (Korunan yol): `ok = false`.
+  - `W3-T06` (`maxCount = 1` sınırı): 2. `LumberCamp` → `ok = false`.
+  - `W3-T08` (`CampAdjustWorker +1`): `ok = true`.
+  - `W3-T15 / W3-T16` (`ToggleCampActive`): `active = false → true` doğrulandı.
+  - `W3-T17` (Manuel RTS `HoldPosition` koruması): `ok = true, state = Holding, auto = false`.
+- **Manuel / Uzun Süreli UI Testi Gerekenler:** Gerçek UI tıklamasıyla kamp yerleştirme ve `CampPanel` görsel kontrolü, 4. işçi kapasite reddi (`W3-T09`), tam teslimat cüzdan artışı (`W3-T10/T11`), 2 istemcili eş zamanlı kamp/kaynak testi (`W3-T18..T20`), çıkış-giriş DataStore kamp yükleme (`W3-T21/T22`) ve 20 işçi performans ölçümü.

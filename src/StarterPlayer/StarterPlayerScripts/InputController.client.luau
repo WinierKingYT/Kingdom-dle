@@ -14,6 +14,7 @@ local stateUpdatedEvent = Remotes:WaitForChild("StateUpdated") :: RemoteEvent
 local requestPlotInfoFunc = Remotes:WaitForChild("RequestPlotInfo") :: RemoteFunction
 local requestStateFunc = Remotes:WaitForChild("RequestState") :: RemoteFunction
 local placeBuildingFunc = Remotes:WaitForChild("PlaceBuilding") :: RemoteFunction
+local placeWorldCampFunc = Remotes:WaitForChild("PlaceWorldCamp") :: RemoteFunction
 local assignWorkerFunc = Remotes:WaitForChild("AssignWorker") :: RemoteFunction
 local issueUnitCommandFunc = Remotes:WaitForChild("IssueUnitCommand") :: RemoteFunction
 
@@ -33,6 +34,7 @@ local cellSelectedEvent = ensureBindable("CellSelectedEvent")
 local buildModeEvent = ensureBindable("BuildModeEvent")
 local feedbackEvent = ensureBindable("FeedbackEvent")
 local controlModeEvent = ensureBindable("ControlModeEvent")
+local campSelectedEvent = ensureBindable("CampSelectedEvent")
 
 local plotOccupancy: { [number]: { [string]: any } } = {}
 local currentResources = { Wood = 0, Stone = 0 }
@@ -520,7 +522,65 @@ local function trySelectWorkerAt(screenPos: Vector2): boolean
 	return false
 end
 
+local function trySelectCampAt(screenPos: Vector2): boolean
+	local camera = workspace.CurrentCamera
+	local world = workspace:FindFirstChild("World")
+	local campsFolder = world and world:FindFirstChild("Camps")
+	if not camera or not campsFolder then
+		return false
+	end
+	local ray = camera:ScreenPointToRay(screenPos.X, screenPos.Y)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Include
+	rp.FilterDescendantsInstances = { campsFolder }
+	local res = workspace:Raycast(ray.Origin, ray.Direction * 700, rp)
+	if not res or not res.Instance then
+		return false
+	end
+	local cur: Instance? = res.Instance
+	while cur and cur ~= campsFolder do
+		if cur:IsA("Model") and cur:GetAttribute("CampId") then
+			if cur:GetAttribute("OwnerUserId") == localPlayer.UserId then
+				campSelectedEvent:Fire(cur:GetAttribute("CampId"))
+			else
+				feedbackEvent:Fire({ ok = false, text = "Başka oyuncunun kampını yönetemezsin" })
+			end
+			return true
+		end
+		cur = cur.Parent
+	end
+	return false
+end
+
 local function trySelectAtScreenPos(screenPos: Vector2)
+	-- W3: World camp placement when activeBuildId is LumberCamp or MiningCamp
+	if activeBuildId and Config.BUILDINGS[activeBuildId] and Config.BUILDINGS[activeBuildId].worldPlacement then
+		local camera = workspace.CurrentCamera
+		local baseplate = workspace:FindFirstChild("Baseplate")
+		if camera and baseplate then
+			local ray = camera:ScreenPointToRay(screenPos.X, screenPos.Y)
+			local rp = RaycastParams.new()
+			rp.FilterType = Enum.RaycastFilterType.Include
+			rp.FilterDescendantsInstances = { baseplate, workspace:FindFirstChild("World") }
+			local r = workspace:Raycast(ray.Origin, ray.Direction * 700, rp)
+			if r then
+				local defId = activeBuildId
+				local ok, res = pcall(function() return placeWorldCampFunc:InvokeServer(defId, r.Position) end)
+				feedbackEvent:Fire({
+					ok = ok and res and res.ok,
+					text = if ok and res and res.ok then (Config.BUILDINGS[defId].name .. " kuruldu!") else ((res and res.reason) or "Kamp kurulamadı"),
+				})
+				if ok and res and res.ok then
+					activeBuildId = nil
+				end
+			end
+		end
+		return
+	end
+
+	if trySelectCampAt(screenPos) then
+		return
+	end
 	if trySelectWorkerAt(screenPos) then
 		return
 	end

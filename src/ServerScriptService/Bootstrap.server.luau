@@ -50,6 +50,9 @@ local equipItemFunc = ensureRemote("RemoteFunction", "EquipItem") :: RemoteFunct
 local kingMoveEvent = ensureRemote("RemoteEvent", "KingMoveInput") :: RemoteEvent
 local kingGatherFunc = ensureRemote("RemoteFunction", "KingGather") :: RemoteFunction
 local kingAttackFunc = ensureRemote("RemoteFunction", "KingAttack") :: RemoteFunction
+local placeWorldCampFunc = ensureRemote("RemoteFunction", "PlaceWorldCamp") :: RemoteFunction
+local campAdjustWorkerFunc = ensureRemote("RemoteFunction", "CampAdjustWorker") :: RemoteFunction
+local toggleCampActiveFunc = ensureRemote("RemoteFunction", "ToggleCampActive") :: RemoteFunction
 local requestLeaderboardFunc = ensureRemote("RemoteFunction", "RequestLeaderboard") :: RemoteFunction
 local leaderboardUpdatedEvent = ensureRemote("RemoteEvent", "LeaderboardUpdated") :: RemoteEvent
 
@@ -76,6 +79,25 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 	local combat = CombatService.GetSummary(player)
 	local kingHp, kingMaxHp = KingService.GetHealth(player)
 	local mods = RNGService.GetModifiers(player)
+	local campList = {}
+	for _, c in ipairs(BuildingService.GetPlayerCamps(player)) do
+		local def = Config.BUILDINGS[c.definitionId]
+		local nearCount, nearRem = ResourceService.GetRegionAreaStats(c.regionId, c.resourceType, c.worldPos, c.searchRadius)
+		table.insert(campList, {
+			id = c.id,
+			definitionId = c.definitionId,
+			name = def and def.name or c.definitionId,
+			level = c.level,
+			regionId = c.regionId,
+			resourceType = c.resourceType,
+			active = c.active,
+			workerCount = UnitService.GetCampWorkerCount(player, c.id),
+			workerCapacity = c.workerCapacity,
+			nearbyNodes = nearCount,
+			nearbyRemaining = nearRem,
+			worldPos = c.worldPos,
+		})
+	end
 	return {
 		resources = EconomyService.GetResources(player),
 		popUsed = UnitService.GetPopulationUsed(player),
@@ -83,6 +105,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		age = age,
 		ageName = ageDef.name,
 		workers = workers,
+		camps = campList,
 		pendingRecruits = pending,
 		hasBarracks = BuildingService.HasBuilding(player, "Barracks"),
 		combat = combat,
@@ -168,6 +191,7 @@ local function onPlayerAdded(player: Player)
 	end
 
 	BuildingService.InitPlayer(player, savedData and savedData.buildings or nil)
+	BuildingService.InitCamps(player, savedData and savedData.camps or nil)
 	UnitService.InitPlayer(player, savedData and savedData.workers or nil)
 	CombatService.InitPlayer(player, savedData and savedData.combat or nil)
 	RNGService.InitPlayer(player, savedData and savedData.rng or nil)
@@ -378,6 +402,33 @@ end
 kingAttackFunc.OnServerInvoke = function(player: Player)
 	local ok, reason, info = KingService.TryAttackNearest(player)
 	return { ok = ok, reason = reason, info = info, state = buildStatePayload(player, nil) }
+end
+
+placeWorldCampFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any)
+	local ok, reason, camp = BuildingService.TryPlaceWorldCamp(player, definitionId, worldPos)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, campId = camp and camp.id or nil, state = st }
+end
+
+campAdjustWorkerFunc.OnServerInvoke = function(player: Player, campId: any, delta: any)
+	local ok, reason = UnitService.CampAdjustWorker(player, campId, delta)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, state = st }
+end
+
+toggleCampActiveFunc.OnServerInvoke = function(player: Player, campId: any)
+	local ok, reason, active = BuildingService.ToggleCampActive(player, campId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, active = active, state = st }
 end
 
 issueUnitCommandFunc.OnServerInvoke = function(player: Player, unitIds: any, commandType: any, payload: any)

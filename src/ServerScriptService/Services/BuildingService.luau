@@ -8,8 +8,27 @@ local GridMath = require(Shared:WaitForChild("GridMath"))
 
 local PlotService = require(script.Parent.PlotService)
 local EconomyService = require(script.Parent.EconomyService)
+local NavigationService = require(script.Parent.NavigationService)
+local ResourceService = require(script.Parent.ResourceService)
+local UnitCommands = require(Shared:WaitForChild("UnitCommands"))
 
 local BuildingService = {}
+
+export type CampRecord = {
+	id: string,
+	definitionId: string,
+	level: number,
+	ownerUserId: number,
+	regionId: string,
+	resourceType: string,
+	worldPos: Vector3,
+	dropoffPos: Vector3,
+	workerCapacity: number,
+	searchRadius: number,
+	active: boolean,
+	navCells: { Vector3 },
+	model: Model?,
+}
 
 type BuildingRecord = {
 	id: string,
@@ -23,7 +42,10 @@ type BuildingRecord = {
 }
 
 local playerBuildings: { [number]: { BuildingRecord } } = {}
+local playerCamps: { [number]: { CampRecord } } = {}
+local campsById: { [string]: CampRecord } = {}
 local nextBuildingSeq = 0
+local nextCampSeq = 0
 
 local function makePart(props: { [string]: any }): Part
 	local part = Instance.new("Part")
@@ -227,6 +249,291 @@ end
 
 function BuildingService.CleanupPlayer(player: Player)
 	playerBuildings[player.UserId] = nil
+	local camps = playerCamps[player.UserId]
+	if camps then
+		for _, c in ipairs(camps) do
+			if c.model then
+				c.model:Destroy()
+				c.model = nil
+			end
+			for _, cellPos in ipairs(c.navCells) do
+				NavigationService.ClearWorldObstacle(cellPos)
+			end
+			campsById[c.id] = nil
+		end
+	end
+	playerCamps[player.UserId] = nil
+end
+
+-- Data-driven building limit check (ready for P1 Skill Tree HouseCapacity / CampCapacity)
+function BuildingService.GetBuildingLimit(_player: Player, definitionId: string): number?
+	local def = Config.BUILDINGS[definitionId]
+	if not def then
+		return nil
+	end
+	return def.maxCount
+end
+
+local function spawnCampModel(camp: CampRecord, def: any): Model
+	local world = workspace:FindFirstChild("World")
+	local folder = world and world:FindFirstChild("Camps")
+	if world and not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "Camps"
+		folder.Parent = world
+	end
+
+	local model = Instance.new("Model")
+	model.Name = camp.id
+	model:SetAttribute("CampId", camp.id)
+	model:SetAttribute("OwnerUserId", camp.ownerUserId)
+	model:SetAttribute("RegionId", camp.regionId)
+	model:SetAttribute("DefId", camp.definitionId)
+
+	local isLumber = camp.definitionId == "LumberCamp"
+	local base = makePart({
+		Name = "CampBase",
+		Size = Vector3.new(10, 3.2, 10),
+		Position = camp.worldPos + Vector3.new(0, 1.6, 0),
+		Color = if isLumber then Color3.fromRGB(142, 96, 56) else Color3.fromRGB(110, 118, 128),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+	makePart({
+		Name = "CampRoof",
+		Size = Vector3.new(10.8, 1.4, 10.8),
+		Position = base.Position + Vector3.new(0, 2.3, 0),
+		Color = if isLumber then Color3.fromRGB(56, 134, 68) else Color3.fromRGB(74, 104, 152),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(140, 26)
+	bb.StudsOffset = Vector3.new(0, 4.5, 0)
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = 260
+	bb.Parent = base
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundColor3 = Color3.fromRGB(22, 30, 42)
+	lbl.BackgroundTransparency = 0.2
+	lbl.TextColor3 = Color3.fromRGB(245, 248, 255)
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 11
+	lbl.Text = def.name .. " Lv." .. tostring(camp.level)
+	lbl.Parent = bb
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 6)
+	c.Parent = lbl
+
+	model.PrimaryPart = base
+	model.Parent = folder or workspace
+	return model
+end
+
+local function findRegionForPos(pos: Vector3): string?
+	for regId, rDef in pairs(Config.REGIONS) do
+		local b = rDef.WorldBounds
+		if pos.X >= b.MinX and pos.X <= b.MaxX and pos.Z >= b.MinZ and pos.Z <= b.MaxZ then
+			return regId
+		end
+	end
+	return nil
+end
+
+local function validateCampFootprint(worldPos: Vector3, regionId: string): (boolean, { Vector3 }?, Vector3?, string?)
+	local rDef = Config.REGIONS[regionId]
+	if not rDef then
+		return false, nil, nil, "Geçersiz bölge"
+	end
+	local b = rDef.WorldBounds
+	local nx, nz = NavigationService.WorldToNav(worldPos)
+	local cells: { Vector3 } = {}
+	for dx = 0, 1 do
+		for dz = 0, 1 do
+			local cx, cz = nx + dx, nz + dz
+			local wp = NavigationService.NavToWorld(cx, cz, 0.5)
+			if wp.X < b.MinX or wp.X > b.MaxX or wp.Z < b.MinZ or wp.Z > b.MaxZ then
+				return false, nil, nil, "Kamp bölge sınırları dışında"
+			end
+			if not NavigationService.IsWalkableNav(cx, cz) then
+				return false, nil, nil, "Alan dolu (bina veya kaynak çakışması)"
+			end
+			if ResourceService.IsOnProtectedRoad(wp) then
+				return false, nil, nil, "Korunan yol üzerine kamp kurulamaz"
+			end
+			if ResourceService.IsInsideAnyPlot(wp) then
+				return false, nil, nil, "Ana köy içine dış kamp kurulamaz"
+			end
+			table.insert(cells, wp)
+		end
+	end
+
+	-- Find a valid reachable adjacent dropoff point outside the 2x2 footprint
+	local dropoff: Vector3? = nil
+	local adjOffsets = { { -1, 0 }, { 2, 0 }, { 0, -1 }, { 0, 2 }, { 1, -1 }, { 1, 2 } }
+	for _, off in ipairs(adjOffsets) do
+		local ax, az = nx + off[1], nz + off[2]
+		if NavigationService.IsWalkableNav(ax, az) then
+			dropoff = NavigationService.NavToWorld(ax, az, 0.5)
+			break
+		end
+	end
+	if not dropoff then
+		return false, nil, nil, "Erişilebilir teslimat noktası bulunamadı"
+	end
+	return true, cells, dropoff, nil
+end
+
+local function createCampInternal(player: Player, def: any, regionId: string, cells: { Vector3 }, dropoff: Vector3, forcedId: string?, level: number?, active: boolean?): CampRecord
+	local sumX, sumZ = 0, 0
+	for _, c in ipairs(cells) do
+		sumX += c.X
+		sumZ += c.Z
+	end
+	local centerPos = Vector3.new(sumX / #cells, 0.5, sumZ / #cells)
+	local campId = forcedId
+	if not campId then
+		nextCampSeq += 1
+		campId = def.id .. "_" .. tostring(player.UserId) .. "_" .. tostring(nextCampSeq)
+	end
+	for _, c in ipairs(cells) do
+		NavigationService.SetWorldObstacle(c, campId)
+	end
+
+	local camp: CampRecord = {
+		id = campId,
+		definitionId = def.id,
+		level = level or 1,
+		ownerUserId = player.UserId,
+		regionId = regionId,
+		resourceType = def.resourceType,
+		worldPos = centerPos,
+		dropoffPos = dropoff,
+		workerCapacity = def.workerCapacity or 3,
+		searchRadius = def.searchRadius or 30,
+		active = if active == nil then true else active,
+		navCells = cells,
+		model = nil,
+	}
+	camp.model = spawnCampModel(camp, def)
+
+	local list = playerCamps[player.UserId] or {}
+	playerCamps[player.UserId] = list
+	table.insert(list, camp)
+	campsById[campId] = camp
+	return camp
+end
+
+function BuildingService.TryPlaceWorldCamp(player: Player, definitionId: any, worldPos: any): (boolean, string?, CampRecord?)
+	if type(definitionId) ~= "string" or not UnitCommands.isValidWorldPos(worldPos) then
+		return false, "Geçersiz kamp parametresi", nil
+	end
+	local def = Config.BUILDINGS[definitionId]
+	if not def or not def.worldPlacement then
+		return false, "Bu yapı açık dünyaya kurulamaz", nil
+	end
+
+	local regionId = findRegionForPos(worldPos)
+	if not regionId or not (def.allowedRegions and def.allowedRegions[regionId]) then
+		return false, "Bu kamp yalnızca izinli üretim bölgesine kurulabilir", nil
+	end
+
+	-- Enforce data-driven building limit (W3-T06)
+	local limit = BuildingService.GetBuildingLimit(player, definitionId)
+	local list = playerCamps[player.UserId] or {}
+	local curCount = 0
+	for _, c in ipairs(list) do
+		if c.definitionId == definitionId then
+			curCount += 1
+		end
+	end
+	if limit and curCount >= limit then
+		return false, string.format("%s sınırına ulaşıldı (%d/%d)", def.name, curCount, limit), nil
+	end
+
+	local okFoot, cells, dropoff, reason = validateCampFootprint(worldPos, regionId)
+	if not okFoot or not cells or not dropoff then
+		return false, reason or "Konum uygun değil", nil
+	end
+
+	if not EconomyService.TrySpend(player, def.cost) then
+		return false, "Yetersiz kaynak", nil
+	end
+
+	local camp = createCampInternal(player, def, regionId, cells, dropoff, nil, 1, true)
+	return true, nil, camp
+end
+
+function BuildingService.GetCamp(campId: any): CampRecord?
+	if type(campId) ~= "string" then
+		return nil
+	end
+	return campsById[campId]
+end
+
+function BuildingService.GetPlayerCamps(player: Player): { CampRecord }
+	return playerCamps[player.UserId] or {}
+end
+
+function BuildingService.ToggleCampActive(player: Player, campId: any): (boolean, string?, boolean?)
+	local camp = BuildingService.GetCamp(campId)
+	if not camp then
+		return false, "Kamp bulunamadı", nil
+	end
+	if camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil", nil
+	end
+	camp.active = not camp.active
+	return true, nil, camp.active
+end
+
+function BuildingService.SerializeCamps(player: Player)
+	local out = {}
+	for _, c in ipairs(playerCamps[player.UserId] or {}) do
+		table.insert(out, {
+			id = c.id,
+			definitionId = c.definitionId,
+			level = c.level,
+			regionId = c.regionId,
+			x = c.worldPos.X,
+			z = c.worldPos.Z,
+			active = c.active,
+		})
+	end
+	return out
+end
+
+-- Restore saved camps; if saved spot is occupied, find a safe fallback spot in the same region (W3-T22)
+function BuildingService.InitCamps(player: Player, savedCamps: { any }?)
+	playerCamps[player.UserId] = {}
+	if type(savedCamps) ~= "table" then
+		return
+	end
+	for _, sc in ipairs(savedCamps) do
+		local def = type(sc.definitionId) == "string" and Config.BUILDINGS[sc.definitionId]
+		local regId = type(sc.regionId) == "string" and sc.regionId
+		if def and def.worldPlacement and regId and Config.REGIONS[regId] then
+			local targetPos = Vector3.new(tonumber(sc.x) or 0, 0.5, tonumber(sc.z) or 0)
+			local okFoot, cells, dropoff = validateCampFootprint(targetPos, regId)
+			if not okFoot then
+				-- Fallback: search for a safe free spot inside the same region
+				local b = Config.REGIONS[regId].WorldBounds
+				for _ = 1, 40 do
+					local rx = math.random(b.MinX + 6, b.MaxX - 6)
+					local rz = math.random(b.MinZ + 6, b.MaxZ - 6)
+					okFoot, cells, dropoff = validateCampFootprint(Vector3.new(rx, 0.5, rz), regId)
+					if okFoot then
+						break
+					end
+				end
+			end
+			if okFoot and cells and dropoff then
+				createCampInternal(player, def, regId, cells, dropoff, sc.id, tonumber(sc.level) or 1, sc.active ~= false)
+			end
+		end
+	end
 end
 
 function BuildingService.GetPopulationCapacity(player: Player): number

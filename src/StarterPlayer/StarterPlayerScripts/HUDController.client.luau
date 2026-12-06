@@ -30,6 +30,8 @@ local rollEquipmentFunc = Remotes:WaitForChild("RollEquipment") :: RemoteFunctio
 local equipItemFunc = Remotes:WaitForChild("EquipItem") :: RemoteFunction
 local kingGatherFunc = Remotes:WaitForChild("KingGather") :: RemoteFunction
 local kingAttackFunc = Remotes:WaitForChild("KingAttack") :: RemoteFunction
+local campAdjustWorkerFunc = Remotes:WaitForChild("CampAdjustWorker") :: RemoteFunction
+local toggleCampActiveFunc = Remotes:WaitForChild("ToggleCampActive") :: RemoteFunction
 local requestLeaderboardFunc = Remotes:WaitForChild("RequestLeaderboard") :: RemoteFunction
 local leaderboardUpdatedEvent = Remotes:WaitForChild("LeaderboardUpdated") :: RemoteEvent
 
@@ -512,17 +514,177 @@ barracksBtn.Text = string.format("Kışla (%d Odun, %d Taş)", barracksDef.cost.
 barracksBtn.Parent = buildPanel
 addCorner(barracksBtn, 8)
 
+local lumberDef = Config.BUILDINGS.LumberCamp
+local lumberBtn = Instance.new("TextButton")
+lumberBtn.Name = "BuildLumberCampButton"
+lumberBtn.Size = UDim2.new(1, -16, 0, 36)
+lumberBtn.Position = UDim2.new(0, 8, 0, 104)
+lumberBtn.BackgroundColor3 = Color3.fromRGB(54, 128, 66)
+lumberBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+lumberBtn.Font = Enum.Font.GothamBold
+lumberBtn.TextSize = 12
+lumberBtn.Text = string.format("Oduncu Kampı (%dO, %dT · Orman)", lumberDef.cost.Wood, lumberDef.cost.Stone)
+lumberBtn.Parent = buildPanel
+addCorner(lumberBtn, 8)
+lumberBtn.Activated:Connect(function()
+	buildModeEvent:Fire("LumberCamp")
+	feedbackEvent:Fire({ ok = true, text = "Ortak Orman'da boş bir noktaya tıkla (Oduncu Kampı)" })
+end)
+
+local miningDef = Config.BUILDINGS.MiningCamp
+local miningBtn = Instance.new("TextButton")
+miningBtn.Name = "BuildMiningCampButton"
+miningBtn.Size = UDim2.new(1, -16, 0, 36)
+miningBtn.Position = UDim2.new(0, 8, 0, 144)
+miningBtn.BackgroundColor3 = Color3.fromRGB(72, 100, 142)
+miningBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+miningBtn.Font = Enum.Font.GothamBold
+miningBtn.TextSize = 12
+miningBtn.Text = string.format("Madenci Kampı (%dO, %dT · Maden)", miningDef.cost.Wood, miningDef.cost.Stone)
+miningBtn.Parent = buildPanel
+addCorner(miningBtn, 8)
+miningBtn.Activated:Connect(function()
+	buildModeEvent:Fire("MiningCamp")
+	feedbackEvent:Fire({ ok = true, text = "Ortak Maden'de boş bir noktaya tıkla (Madenci Kampı)" })
+end)
+
 local cancelBtn = Instance.new("TextButton")
 cancelBtn.Name = "CancelBuildButton"
-cancelBtn.Size = UDim2.new(1, -16, 0, 38)
-cancelBtn.Position = UDim2.new(0, 8, 0, 108)
+cancelBtn.Size = UDim2.new(1, -16, 0, 34)
+cancelBtn.Position = UDim2.new(0, 8, 0, 184)
 cancelBtn.BackgroundColor3 = Color3.fromRGB(92, 98, 112)
 cancelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 cancelBtn.Font = Enum.Font.GothamSemibold
-cancelBtn.TextSize = 14
+cancelBtn.TextSize = 13
 cancelBtn.Text = "İptal (ESC)"
 cancelBtn.Parent = buildPanel
 addCorner(cancelBtn, 8)
+buildPanel.Size = UDim2.new(0, 270, 0, 226)
+buildPanel.Position = UDim2.new(1, -282, 1, -292)
+
+-- W3 Camp Management Panel (opened by clicking an owned camp)
+local selectedCampId: string? = nil
+local campPanel = Instance.new("Frame")
+campPanel.Name = "CampPanel"
+campPanel.Size = UDim2.new(0, 260, 0, 180)
+campPanel.Position = UDim2.new(0, 12, 1, -246)
+campPanel.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
+campPanel.BackgroundTransparency = 0.1
+campPanel.Visible = false
+campPanel.Parent = screenGui
+addCorner(campPanel, 10)
+
+local campTitleLabel = Instance.new("TextLabel")
+campTitleLabel.Size = UDim2.new(1, -16, 0, 24)
+campTitleLabel.Position = UDim2.new(0, 8, 0, 8)
+campTitleLabel.BackgroundTransparency = 1
+campTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+campTitleLabel.Font = Enum.Font.GothamBold
+campTitleLabel.TextSize = 14
+campTitleLabel.TextColor3 = Color3.fromRGB(245, 248, 255)
+campTitleLabel.Text = "Üretim Kampı"
+campTitleLabel.Parent = campPanel
+
+local campStatsLabel = Instance.new("TextLabel")
+campStatsLabel.Size = UDim2.new(1, -16, 0, 54)
+campStatsLabel.Position = UDim2.new(0, 8, 0, 34)
+campStatsLabel.BackgroundTransparency = 1
+campStatsLabel.TextXAlignment = Enum.TextXAlignment.Left
+campStatsLabel.TextWrapped = true
+campStatsLabel.Font = Enum.Font.GothamSemibold
+campStatsLabel.TextSize = 12
+campStatsLabel.TextColor3 = Color3.fromRGB(210, 224, 240)
+campStatsLabel.Text = ""
+campStatsLabel.Parent = campPanel
+
+local campAddBtn = Instance.new("TextButton")
+campAddBtn.Size = UDim2.new(0.46, 0, 0, 32)
+campAddBtn.Position = UDim2.new(0, 8, 0, 96)
+campAddBtn.BackgroundColor3 = Color3.fromRGB(52, 144, 82)
+campAddBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+campAddBtn.Font = Enum.Font.GothamBold
+campAddBtn.TextSize = 12
+campAddBtn.Text = "+1 İşçi"
+campAddBtn.Parent = campPanel
+addCorner(campAddBtn, 7)
+
+local campRemBtn = Instance.new("TextButton")
+campRemBtn.Size = UDim2.new(0.46, 0, 0, 32)
+campRemBtn.Position = UDim2.new(0.51, 0, 0, 96)
+campRemBtn.BackgroundColor3 = Color3.fromRGB(168, 72, 64)
+campRemBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+campRemBtn.Font = Enum.Font.GothamBold
+campRemBtn.TextSize = 12
+campRemBtn.Text = "-1 İşçi"
+campRemBtn.Parent = campPanel
+addCorner(campRemBtn, 7)
+
+local campToggleBtn = Instance.new("TextButton")
+campToggleBtn.Size = UDim2.new(1, -16, 0, 32)
+campToggleBtn.Position = UDim2.new(0, 8, 0, 136)
+campToggleBtn.BackgroundColor3 = Color3.fromRGB(64, 96, 148)
+campToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+campToggleBtn.Font = Enum.Font.GothamBold
+campToggleBtn.TextSize = 12
+campToggleBtn.Text = "Üretimi Durdur"
+campToggleBtn.Parent = campPanel
+addCorner(campToggleBtn, 7)
+
+local function refreshCampPanel()
+	if not selectedCampId then
+		campPanel.Visible = false
+		return
+	end
+	local found: any = nil
+	for _, c in ipairs(currentState.camps or {}) do
+		if c.id == selectedCampId then
+			found = c
+			break
+		end
+	end
+	if not found then
+		campPanel.Visible = false
+		return
+	end
+	campPanel.Visible = true
+	campTitleLabel.Text = string.format("%s · Lv.%d", found.name, found.level)
+	local statusTxt = if found.active then "Aktif" else "Durduruldu"
+	campStatsLabel.Text = string.format(
+		"Kaynak: %s | İşçi: %d/%d\nYakın Kaynak: %d (%d kalan) | Durum: %s",
+		found.resourceType, found.workerCount, found.workerCapacity, found.nearbyNodes, found.nearbyRemaining, statusTxt
+	)
+	campToggleBtn.Text = if found.active then "Üretimi Durdur" else "Üretime Devam Et"
+end
+
+campAddBtn.Activated:Connect(function()
+	if not selectedCampId then return end
+	local ok, res = pcall(function() return campAdjustWorkerFunc:InvokeServer(selectedCampId, 1) end)
+	feedbackEvent:Fire({ ok = ok and res and res.ok, text = if ok and res and res.ok then "Kampa +1 işçi atandı" else ((res and res.reason) or "Atanamadı") })
+end)
+
+campRemBtn.Activated:Connect(function()
+	if not selectedCampId then return end
+	local ok, res = pcall(function() return campAdjustWorkerFunc:InvokeServer(selectedCampId, -1) end)
+	feedbackEvent:Fire({ ok = ok and res and res.ok, text = if ok and res and res.ok then "Kamptan 1 işçi çıkarıldı" else ((res and res.reason) or "Çıkarılamadı") })
+end)
+
+campToggleBtn.Activated:Connect(function()
+	if not selectedCampId then return end
+	local ok, res = pcall(function() return toggleCampActiveFunc:InvokeServer(selectedCampId) end)
+	feedbackEvent:Fire({ ok = ok and res and res.ok, text = if ok and res and res.ok then (if res.active then "Kamp üretimi devam ediyor" else "Kamp üretimi durduruldu") else ((res and res.reason) or "İşlem başarısız") })
+end)
+
+local campSelectedEvent = script.Parent:FindFirstChild("CampSelectedEvent")
+if not campSelectedEvent then
+	campSelectedEvent = Instance.new("BindableEvent")
+	campSelectedEvent.Name = "CampSelectedEvent"
+	campSelectedEvent.Parent = script.Parent
+end
+local campSelEv = campSelectedEvent :: BindableEvent
+campSelEv.Event:Connect(function(campId: string?)
+	selectedCampId = campId
+	refreshCampPanel()
+end)
 
 -- Worker panel (hidden until [İşçiler] clicked)
 local workerPanel = Instance.new("Frame")
@@ -769,6 +931,7 @@ local function refreshTopBar()
 		currentState.popCap or 4
 	)
 	ageBtn.Visible = (currentState.age or 1) < #Config.AGES
+	refreshCampPanel()
 end
 
 homeBtn.Activated:Connect(function()

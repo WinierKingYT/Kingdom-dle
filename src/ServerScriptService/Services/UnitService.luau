@@ -36,9 +36,11 @@ type WorkerRecord = {
 	targetResourceId: string?,
 	assignedResourceType: string?, -- Persistent intent: "Wood" | "Stone" | "Food" (W1.1)
 	assignedRegionId: string?, -- Optional target region (W2)
+	assignedCampId: string?, -- Assigned Production Camp ID (W3)
 	resourceType: string?, -- "Wood" | "Stone" | "Food"
 	waitingRetryTimer: number,
 	targetWorldPos: Vector3?,
+	homePosition: Vector3,
 	dropoffWorldPos: Vector3,
 	carryAmount: number,
 	gatherTimer: number,
@@ -205,9 +207,11 @@ local function spawnOneWorker(player: Player)
 		targetResourceId = nil,
 		assignedResourceType = nil,
 		assignedRegionId = nil,
+		assignedCampId = nil,
 		resourceType = nil,
 		waitingRetryTimer = 0,
 		targetWorldPos = nil,
+		homePosition = dropoff,
 		dropoffWorldPos = dropoff,
 		carryAmount = 0,
 		gatherTimer = 0,
@@ -290,7 +294,40 @@ local function getWorkerCarryCapacity(_player: Player, resType: string?): number
 end
 
 local function retargetOrWait(w: WorkerRecord)
+	-- W3 Camp-based search anchored to camp.worldPos & camp.searchRadius
+	local searchOrigin: Vector3? = nil
+	local maxRange: number? = nil
+	local regionId = w.assignedRegionId
 	local intentType = w.assignedResourceType or w.resourceType
+
+	if w.assignedCampId and w.autoEnabled then
+		local camp = BuildingService.GetCamp(w.assignedCampId)
+		if not camp then
+			-- Camp removed: safely unassign without losing worker ownership
+			w.assignedCampId = nil
+			w.dropoffWorldPos = w.homePosition
+			w.state = "Idle"
+			w.targetResourceId = nil
+			w.targetWorldPos = nil
+			w.path = nil
+			return
+		end
+		w.dropoffWorldPos = camp.dropoffPos
+		if not camp.active then
+			-- Camp paused: do not start new gather tasks (W3-T15)
+			w.state = "WaitingForResource"
+			w.targetResourceId = nil
+			w.targetWorldPos = nil
+			w.path = nil
+			w.waitingRetryTimer = WAITING_RETRY_INTERVAL
+			return
+		end
+		searchOrigin = camp.worldPos
+		maxRange = camp.searchRadius
+		regionId = camp.regionId
+		intentType = camp.resourceType
+	end
+
 	if not intentType then
 		w.state = "Idle"
 		w.targetResourceId = nil
@@ -298,7 +335,7 @@ local function retargetOrWait(w: WorkerRecord)
 		w.path = nil
 		return
 	end
-	local nextNode, path = ResourceService.FindReachableActive(w.plotId, intentType, w.pos, nil, nil, w.assignedRegionId, 4)
+	local nextNode, path = ResourceService.FindReachableActive(w.plotId, intentType, w.pos, searchOrigin, maxRange, regionId, 4)
 	if nextNode and path then
 		w.targetResourceId = nextNode.id
 		w.targetWorldPos = nextNode.worldPos
@@ -309,7 +346,7 @@ local function retargetOrWait(w: WorkerRecord)
 		w.pathIndex = 1
 		w.pathNavVersion = NavigationService.GetVersion()
 	else
-		-- All matching nodes depleted or unreachable: wait cleanly without losing intent (W2.1)
+		-- All matching nodes depleted or unreachable: wait cleanly without losing intent (W2.1/W3)
 		w.state = "WaitingForResource"
 		w.targetResourceId = nil
 		w.targetWorldPos = nil
@@ -406,22 +443,9 @@ local function stepSimulation(dt: number)
 				w.waitingRetryTimer -= dt
 				if w.waitingRetryTimer <= 0 then
 					w.waitingRetryTimer = WAITING_RETRY_INTERVAL
-					local intentType = w.assignedResourceType or w.resourceType
-					if intentType then
-						local nextNode, path = ResourceService.FindReachableActive(w.plotId, intentType, w.pos, nil, nil, w.assignedRegionId, 4)
-						if nextNode and path then
-							w.targetResourceId = nextNode.id
-							w.targetWorldPos = nextNode.worldPos
-							w.resourceType = nextNode.resourceType
-							w.state = "MovingToResource"
-							w.path = path
-							w.pathIndex = 1
-							w.pathNavVersion = NavigationService.GetVersion()
-							updateWorkerVisual(w)
-							stateDirty = true
-						end
-					else
-						w.state = "Idle"
+					local prevState = w.state
+					retargetOrWait(w)
+					if w.state ~= prevState then
 						updateWorkerVisual(w)
 						stateDirty = true
 					end
@@ -467,6 +491,11 @@ function UnitService.InitPlayer(player: Player, savedWorkers: { any }?)
 		for _, sw in ipairs(savedWorkers) do
 			local rec = spawnOneWorker(player)
 			if rec then
+				-- Restore camp assignment first if saved camp exists (W3-T21)
+				if type(sw.assignedCampId) == "string" and BuildingService.GetCamp(sw.assignedCampId) then
+					UnitService.AssignWorkerToCamp(player, rec.id, sw.assignedCampId)
+					continue
+				end
 				-- Restore by persistent resourceType intent (fallback to legacy RESOURCE_NODES ID) (W1.1)
 				local resType = sw.assignedResourceType
 				if not resType and sw.targetResourceId and Config.RESOURCE_NODES[sw.targetResourceId] then
@@ -532,6 +561,7 @@ function UnitService.GetWorkersSummary(player: Player)
 			resourceType = w.resourceType,
 			assignedResourceType = w.assignedResourceType,
 			assignedRegionId = w.assignedRegionId,
+			assignedCampId = w.assignedCampId,
 			targetResourceId = w.targetResourceId,
 		})
 	end
@@ -573,6 +603,9 @@ function UnitService.IssueCommand(
 	if commandType == UnitCommands.Type.ResumeAuto then
 		worker.autoEnabled = true
 		worker.orderSource = UnitCommands.Source.Auto
+		if worker.assignedCampId then
+			retargetOrWait(worker)
+		end
 		updateWorkerVisual(worker)
 		return true, nil
 	elseif commandType == UnitCommands.Type.Stop or commandType == UnitCommands.Type.HoldPosition then
@@ -699,9 +732,231 @@ end
 
 function UnitService.AssignWorker(player: Player, workerId: any, resourceId: any): (boolean, string?)
 	if resourceId == nil or resourceId == "Idle" then
-		return UnitService.IssueCommand(player, workerId, UnitCommands.Type.Stop, nil, UnitCommands.Source.Manual)
+		function UnitService.GetCampWorkerCount(player: Player, campId: string): number
+	local count = 0
+	for _, w in ipairs(playerWorkers[player.UserId] or {}) do
+		if w.assignedCampId == campId then
+			count += 1
+		end
 	end
-	return UnitService.IssueCommand(player, workerId, UnitCommands.Type.Gather, { resourceId = resourceId }, UnitCommands.Source.Manual)
+	return count
+end
+
+function UnitService.AssignWorkerToCamp(player: Player, workerId: any, campId: any): (boolean, string?)
+	if type(workerId) ~= "string" or type(campId) ~= "string" then
+		return false, "Geçersiz parametre"
+	end
+	local camp = BuildingService.GetCamp(campId)
+	if not camp or camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil"
+	end
+	local list = playerWorkers[player.UserId]
+	if not list then
+		return false, "İşçi bulunamadı"
+	end
+	local worker: WorkerRecord? = nil
+	for _, w in ipairs(list) do
+		if w.id == workerId then
+			worker = w
+			break
+		end
+	end
+	if not worker then
+		return false, "Bu işçi sana ait değil"
+	end
+	if worker.assignedCampId == campId then
+		return true, nil
+	end
+	if UnitService.GetCampWorkerCount(player, campId) >= camp.workerCapacity then
+		return false, string.format("Kamp işçi kapasitesi dolu (%d/%d)", camp.workerCapacity, camp.workerCapacity)
+	end
+
+	worker.carryAmount = 0
+	worker.gatherTimer = 0
+	worker.assignedCampId = campId
+	worker.assignedResourceType = camp.resourceType
+	worker.assignedRegionId = camp.regionId
+	worker.resourceType = camp.resourceType
+	worker.dropoffWorldPos = camp.dropoffPos
+	worker.autoEnabled = true
+	worker.orderSource = UnitCommands.Source.Auto
+	worker.activeOrder = UnitCommands.Type.Gather
+	retargetOrWait(worker)
+	updateWorkerVisual(worker)
+	return true, nil
+end
+
+function UnitService.UnassignWorkerFromCamp(player: Player, workerId: any): (boolean, string?)
+	local list = playerWorkers[player.UserId]
+	if not list then
+		return false, "İşçi bulunamadı"
+	end
+	for _, w in ipairs(list) do
+		if w.id == workerId then
+			w.carryAmount = 0
+			w.gatherTimer = 0
+			w.assignedCampId = nil
+			w.assignedResourceType = nil
+			w.assignedRegionId = nil
+			w.resourceType = nil
+			w.targetResourceId = nil
+			w.targetWorldPos = nil
+			w.dropoffWorldPos = w.homePosition
+			w.path = nil
+			w.state = "Idle"
+			updateWorkerVisual(w)
+			return true, nil
+		end
+	end
+	return false, "İşçi bulunamadı"
+end
+
+function UnitService.CampAdjustWorker(player: Player, campId: any, delta: any): (boolean, string?)
+	if type(campId) ~= "string" or type(delta) ~= "number" or delta == 0 then
+		return false, "Geçersiz parametre"
+	end
+	local camp = BuildingService.GetCamp(campId)
+	if not camp or camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil"
+	end
+	local list = playerWorkers[player.UserId] or {}
+	if delta > 0 then
+		-- Prefer Idle unassigned worker, then any unassigned worker with autoEnabled
+		for _, w in ipairs(list) do
+			if w.assignedCampId == nil and w.state == "Idle" then
+				return UnitService.AssignWorkerToCamp(player, w.id, campId)
+			end
+		end
+		for _, w in ipairs(list) do
+			if w.assignedCampId == nil and w.autoEnabled then
+				return UnitService.AssignWorkerToCamp(player, w.id, campId)
+			end
+		end
+		return false, "Kampa atanabilecek boşta işçi yok"
+	else
+		for _, w in ipairs(list) do
+			if w.assignedCampId == campId then
+				return UnitService.UnassignWorkerFromCamp(player, w.id)
+			end
+		end
+		return false, "Kampta atanmış işçi yok"
+	end
+end
+
+return UnitService.IssueCommand(player, workerId, UnitCommands.Type.Stop, nil, UnitCommands.Source.Manual)
+	end
+	function UnitService.GetCampWorkerCount(player: Player, campId: string): number
+	local count = 0
+	for _, w in ipairs(playerWorkers[player.UserId] or {}) do
+		if w.assignedCampId == campId then
+			count += 1
+		end
+	end
+	return count
+end
+
+function UnitService.AssignWorkerToCamp(player: Player, workerId: any, campId: any): (boolean, string?)
+	if type(workerId) ~= "string" or type(campId) ~= "string" then
+		return false, "Geçersiz parametre"
+	end
+	local camp = BuildingService.GetCamp(campId)
+	if not camp or camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil"
+	end
+	local list = playerWorkers[player.UserId]
+	if not list then
+		return false, "İşçi bulunamadı"
+	end
+	local worker: WorkerRecord? = nil
+	for _, w in ipairs(list) do
+		if w.id == workerId then
+			worker = w
+			break
+		end
+	end
+	if not worker then
+		return false, "Bu işçi sana ait değil"
+	end
+	if worker.assignedCampId == campId then
+		return true, nil
+	end
+	if UnitService.GetCampWorkerCount(player, campId) >= camp.workerCapacity then
+		return false, string.format("Kamp işçi kapasitesi dolu (%d/%d)", camp.workerCapacity, camp.workerCapacity)
+	end
+
+	worker.carryAmount = 0
+	worker.gatherTimer = 0
+	worker.assignedCampId = campId
+	worker.assignedResourceType = camp.resourceType
+	worker.assignedRegionId = camp.regionId
+	worker.resourceType = camp.resourceType
+	worker.dropoffWorldPos = camp.dropoffPos
+	worker.autoEnabled = true
+	worker.orderSource = UnitCommands.Source.Auto
+	worker.activeOrder = UnitCommands.Type.Gather
+	retargetOrWait(worker)
+	updateWorkerVisual(worker)
+	return true, nil
+end
+
+function UnitService.UnassignWorkerFromCamp(player: Player, workerId: any): (boolean, string?)
+	local list = playerWorkers[player.UserId]
+	if not list then
+		return false, "İşçi bulunamadı"
+	end
+	for _, w in ipairs(list) do
+		if w.id == workerId then
+			w.carryAmount = 0
+			w.gatherTimer = 0
+			w.assignedCampId = nil
+			w.assignedResourceType = nil
+			w.assignedRegionId = nil
+			w.resourceType = nil
+			w.targetResourceId = nil
+			w.targetWorldPos = nil
+			w.dropoffWorldPos = w.homePosition
+			w.path = nil
+			w.state = "Idle"
+			updateWorkerVisual(w)
+			return true, nil
+		end
+	end
+	return false, "İşçi bulunamadı"
+end
+
+function UnitService.CampAdjustWorker(player: Player, campId: any, delta: any): (boolean, string?)
+	if type(campId) ~= "string" or type(delta) ~= "number" or delta == 0 then
+		return false, "Geçersiz parametre"
+	end
+	local camp = BuildingService.GetCamp(campId)
+	if not camp or camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil"
+	end
+	local list = playerWorkers[player.UserId] or {}
+	if delta > 0 then
+		-- Prefer Idle unassigned worker, then any unassigned worker with autoEnabled
+		for _, w in ipairs(list) do
+			if w.assignedCampId == nil and w.state == "Idle" then
+				return UnitService.AssignWorkerToCamp(player, w.id, campId)
+			end
+		end
+		for _, w in ipairs(list) do
+			if w.assignedCampId == nil and w.autoEnabled then
+				return UnitService.AssignWorkerToCamp(player, w.id, campId)
+			end
+		end
+		return false, "Kampa atanabilecek boşta işçi yok"
+	else
+		for _, w in ipairs(list) do
+			if w.assignedCampId == campId then
+				return UnitService.UnassignWorkerFromCamp(player, w.id)
+			end
+		end
+		return false, "Kampta atanmış işçi yok"
+	end
+end
+
+return UnitService.IssueCommand(player, workerId, UnitCommands.Type.Gather, { resourceId = resourceId }, UnitCommands.Source.Manual)
 end
 
 local DEFAULT_NODE_BY_TYPE = {
@@ -725,7 +980,118 @@ function UnitService.SimpleAdjustResource(player: Player, resourceType: any, del
 	if delta > 0 then
 		for _, w in ipairs(list) do
 			if w.state == "Idle" and w.resourceType == nil then
-				return UnitService.IssueCommand(player, w.id, UnitCommands.Type.Gather, {
+				function UnitService.GetCampWorkerCount(player: Player, campId: string): number
+	local count = 0
+	for _, w in ipairs(playerWorkers[player.UserId] or {}) do
+		if w.assignedCampId == campId then
+			count += 1
+		end
+	end
+	return count
+end
+
+function UnitService.AssignWorkerToCamp(player: Player, workerId: any, campId: any): (boolean, string?)
+	if type(workerId) ~= "string" or type(campId) ~= "string" then
+		return false, "Geçersiz parametre"
+	end
+	local camp = BuildingService.GetCamp(campId)
+	if not camp or camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil"
+	end
+	local list = playerWorkers[player.UserId]
+	if not list then
+		return false, "İşçi bulunamadı"
+	end
+	local worker: WorkerRecord? = nil
+	for _, w in ipairs(list) do
+		if w.id == workerId then
+			worker = w
+			break
+		end
+	end
+	if not worker then
+		return false, "Bu işçi sana ait değil"
+	end
+	if worker.assignedCampId == campId then
+		return true, nil
+	end
+	if UnitService.GetCampWorkerCount(player, campId) >= camp.workerCapacity then
+		return false, string.format("Kamp işçi kapasitesi dolu (%d/%d)", camp.workerCapacity, camp.workerCapacity)
+	end
+
+	worker.carryAmount = 0
+	worker.gatherTimer = 0
+	worker.assignedCampId = campId
+	worker.assignedResourceType = camp.resourceType
+	worker.assignedRegionId = camp.regionId
+	worker.resourceType = camp.resourceType
+	worker.dropoffWorldPos = camp.dropoffPos
+	worker.autoEnabled = true
+	worker.orderSource = UnitCommands.Source.Auto
+	worker.activeOrder = UnitCommands.Type.Gather
+	retargetOrWait(worker)
+	updateWorkerVisual(worker)
+	return true, nil
+end
+
+function UnitService.UnassignWorkerFromCamp(player: Player, workerId: any): (boolean, string?)
+	local list = playerWorkers[player.UserId]
+	if not list then
+		return false, "İşçi bulunamadı"
+	end
+	for _, w in ipairs(list) do
+		if w.id == workerId then
+			w.carryAmount = 0
+			w.gatherTimer = 0
+			w.assignedCampId = nil
+			w.assignedResourceType = nil
+			w.assignedRegionId = nil
+			w.resourceType = nil
+			w.targetResourceId = nil
+			w.targetWorldPos = nil
+			w.dropoffWorldPos = w.homePosition
+			w.path = nil
+			w.state = "Idle"
+			updateWorkerVisual(w)
+			return true, nil
+		end
+	end
+	return false, "İşçi bulunamadı"
+end
+
+function UnitService.CampAdjustWorker(player: Player, campId: any, delta: any): (boolean, string?)
+	if type(campId) ~= "string" or type(delta) ~= "number" or delta == 0 then
+		return false, "Geçersiz parametre"
+	end
+	local camp = BuildingService.GetCamp(campId)
+	if not camp or camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil"
+	end
+	local list = playerWorkers[player.UserId] or {}
+	if delta > 0 then
+		-- Prefer Idle unassigned worker, then any unassigned worker with autoEnabled
+		for _, w in ipairs(list) do
+			if w.assignedCampId == nil and w.state == "Idle" then
+				return UnitService.AssignWorkerToCamp(player, w.id, campId)
+			end
+		end
+		for _, w in ipairs(list) do
+			if w.assignedCampId == nil and w.autoEnabled then
+				return UnitService.AssignWorkerToCamp(player, w.id, campId)
+			end
+		end
+		return false, "Kampa atanabilecek boşta işçi yok"
+	else
+		for _, w in ipairs(list) do
+			if w.assignedCampId == campId then
+				return UnitService.UnassignWorkerFromCamp(player, w.id)
+			end
+		end
+		return false, "Kampta atanmış işçi yok"
+	end
+end
+
+return UnitService.IssueCommand(player, w.id, UnitCommands.Type.Gather, {
 					resourceType = resourceType,
 					regionId = validRegion,
 				}, UnitCommands.Source.Auto)
@@ -735,7 +1101,118 @@ function UnitService.SimpleAdjustResource(player: Player, resourceType: any, del
 	else
 		for _, w in ipairs(list) do
 			if w.resourceType == resourceType and (validRegion == nil or w.assignedRegionId == validRegion) then
-				return UnitService.IssueCommand(player, w.id, UnitCommands.Type.Stop, nil, UnitCommands.Source.Auto)
+				function UnitService.GetCampWorkerCount(player: Player, campId: string): number
+	local count = 0
+	for _, w in ipairs(playerWorkers[player.UserId] or {}) do
+		if w.assignedCampId == campId then
+			count += 1
+		end
+	end
+	return count
+end
+
+function UnitService.AssignWorkerToCamp(player: Player, workerId: any, campId: any): (boolean, string?)
+	if type(workerId) ~= "string" or type(campId) ~= "string" then
+		return false, "Geçersiz parametre"
+	end
+	local camp = BuildingService.GetCamp(campId)
+	if not camp or camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil"
+	end
+	local list = playerWorkers[player.UserId]
+	if not list then
+		return false, "İşçi bulunamadı"
+	end
+	local worker: WorkerRecord? = nil
+	for _, w in ipairs(list) do
+		if w.id == workerId then
+			worker = w
+			break
+		end
+	end
+	if not worker then
+		return false, "Bu işçi sana ait değil"
+	end
+	if worker.assignedCampId == campId then
+		return true, nil
+	end
+	if UnitService.GetCampWorkerCount(player, campId) >= camp.workerCapacity then
+		return false, string.format("Kamp işçi kapasitesi dolu (%d/%d)", camp.workerCapacity, camp.workerCapacity)
+	end
+
+	worker.carryAmount = 0
+	worker.gatherTimer = 0
+	worker.assignedCampId = campId
+	worker.assignedResourceType = camp.resourceType
+	worker.assignedRegionId = camp.regionId
+	worker.resourceType = camp.resourceType
+	worker.dropoffWorldPos = camp.dropoffPos
+	worker.autoEnabled = true
+	worker.orderSource = UnitCommands.Source.Auto
+	worker.activeOrder = UnitCommands.Type.Gather
+	retargetOrWait(worker)
+	updateWorkerVisual(worker)
+	return true, nil
+end
+
+function UnitService.UnassignWorkerFromCamp(player: Player, workerId: any): (boolean, string?)
+	local list = playerWorkers[player.UserId]
+	if not list then
+		return false, "İşçi bulunamadı"
+	end
+	for _, w in ipairs(list) do
+		if w.id == workerId then
+			w.carryAmount = 0
+			w.gatherTimer = 0
+			w.assignedCampId = nil
+			w.assignedResourceType = nil
+			w.assignedRegionId = nil
+			w.resourceType = nil
+			w.targetResourceId = nil
+			w.targetWorldPos = nil
+			w.dropoffWorldPos = w.homePosition
+			w.path = nil
+			w.state = "Idle"
+			updateWorkerVisual(w)
+			return true, nil
+		end
+	end
+	return false, "İşçi bulunamadı"
+end
+
+function UnitService.CampAdjustWorker(player: Player, campId: any, delta: any): (boolean, string?)
+	if type(campId) ~= "string" or type(delta) ~= "number" or delta == 0 then
+		return false, "Geçersiz parametre"
+	end
+	local camp = BuildingService.GetCamp(campId)
+	if not camp or camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil"
+	end
+	local list = playerWorkers[player.UserId] or {}
+	if delta > 0 then
+		-- Prefer Idle unassigned worker, then any unassigned worker with autoEnabled
+		for _, w in ipairs(list) do
+			if w.assignedCampId == nil and w.state == "Idle" then
+				return UnitService.AssignWorkerToCamp(player, w.id, campId)
+			end
+		end
+		for _, w in ipairs(list) do
+			if w.assignedCampId == nil and w.autoEnabled then
+				return UnitService.AssignWorkerToCamp(player, w.id, campId)
+			end
+		end
+		return false, "Kampa atanabilecek boşta işçi yok"
+	else
+		for _, w in ipairs(list) do
+			if w.assignedCampId == campId then
+				return UnitService.UnassignWorkerFromCamp(player, w.id)
+			end
+		end
+		return false, "Kampta atanmış işçi yok"
+	end
+end
+
+return UnitService.IssueCommand(player, w.id, UnitCommands.Type.Stop, nil, UnitCommands.Source.Auto)
 			end
 		end
 		return false, "Bu kaynakta çalışan işçi yok"
@@ -795,6 +1272,117 @@ function UnitService.RecruitWorker(player: Player): (boolean, string?)
 	end)
 
 	return true, nil
+end
+
+function UnitService.GetCampWorkerCount(player: Player, campId: string): number
+	local count = 0
+	for _, w in ipairs(playerWorkers[player.UserId] or {}) do
+		if w.assignedCampId == campId then
+			count += 1
+		end
+	end
+	return count
+end
+
+function UnitService.AssignWorkerToCamp(player: Player, workerId: any, campId: any): (boolean, string?)
+	if type(workerId) ~= "string" or type(campId) ~= "string" then
+		return false, "Geçersiz parametre"
+	end
+	local camp = BuildingService.GetCamp(campId)
+	if not camp or camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil"
+	end
+	local list = playerWorkers[player.UserId]
+	if not list then
+		return false, "İşçi bulunamadı"
+	end
+	local worker: WorkerRecord? = nil
+	for _, w in ipairs(list) do
+		if w.id == workerId then
+			worker = w
+			break
+		end
+	end
+	if not worker then
+		return false, "Bu işçi sana ait değil"
+	end
+	if worker.assignedCampId == campId then
+		return true, nil
+	end
+	if UnitService.GetCampWorkerCount(player, campId) >= camp.workerCapacity then
+		return false, string.format("Kamp işçi kapasitesi dolu (%d/%d)", camp.workerCapacity, camp.workerCapacity)
+	end
+
+	worker.carryAmount = 0
+	worker.gatherTimer = 0
+	worker.assignedCampId = campId
+	worker.assignedResourceType = camp.resourceType
+	worker.assignedRegionId = camp.regionId
+	worker.resourceType = camp.resourceType
+	worker.dropoffWorldPos = camp.dropoffPos
+	worker.autoEnabled = true
+	worker.orderSource = UnitCommands.Source.Auto
+	worker.activeOrder = UnitCommands.Type.Gather
+	retargetOrWait(worker)
+	updateWorkerVisual(worker)
+	return true, nil
+end
+
+function UnitService.UnassignWorkerFromCamp(player: Player, workerId: any): (boolean, string?)
+	local list = playerWorkers[player.UserId]
+	if not list then
+		return false, "İşçi bulunamadı"
+	end
+	for _, w in ipairs(list) do
+		if w.id == workerId then
+			w.carryAmount = 0
+			w.gatherTimer = 0
+			w.assignedCampId = nil
+			w.assignedResourceType = nil
+			w.assignedRegionId = nil
+			w.resourceType = nil
+			w.targetResourceId = nil
+			w.targetWorldPos = nil
+			w.dropoffWorldPos = w.homePosition
+			w.path = nil
+			w.state = "Idle"
+			updateWorkerVisual(w)
+			return true, nil
+		end
+	end
+	return false, "İşçi bulunamadı"
+end
+
+function UnitService.CampAdjustWorker(player: Player, campId: any, delta: any): (boolean, string?)
+	if type(campId) ~= "string" or type(delta) ~= "number" or delta == 0 then
+		return false, "Geçersiz parametre"
+	end
+	local camp = BuildingService.GetCamp(campId)
+	if not camp or camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil"
+	end
+	local list = playerWorkers[player.UserId] or {}
+	if delta > 0 then
+		-- Prefer Idle unassigned worker, then any unassigned worker with autoEnabled
+		for _, w in ipairs(list) do
+			if w.assignedCampId == nil and w.state == "Idle" then
+				return UnitService.AssignWorkerToCamp(player, w.id, campId)
+			end
+		end
+		for _, w in ipairs(list) do
+			if w.assignedCampId == nil and w.autoEnabled then
+				return UnitService.AssignWorkerToCamp(player, w.id, campId)
+			end
+		end
+		return false, "Kampa atanabilecek boşta işçi yok"
+	else
+		for _, w in ipairs(list) do
+			if w.assignedCampId == campId then
+				return UnitService.UnassignWorkerFromCamp(player, w.id)
+			end
+		end
+		return false, "Kampta atanmış işçi yok"
+	end
 end
 
 return UnitService

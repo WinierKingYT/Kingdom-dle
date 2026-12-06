@@ -33,9 +33,11 @@ export type ResourceNode = {
 local nodes: { [string]: ResourceNode } = {}
 local regionActiveCounts: { [string]: number } = {}
 local pendingRespawns = 0
+local pendingByRegion: { [string]: number } = {}
+local replLoopStarted = false
 local nextSeq = 100
 
-local function isOnProtectedRoad(pos: Vector3): boolean
+function ResourceService.IsOnProtectedRoad(pos: Vector3): boolean
 	for _, r in ipairs(Config.PROTECTED_ROADS) do
 		if pos.X >= r.MinX and pos.X <= r.MaxX and pos.Z >= r.MinZ and pos.Z <= r.MaxZ then
 			return true
@@ -44,7 +46,7 @@ local function isOnProtectedRoad(pos: Vector3): boolean
 	return false
 end
 
-local function isInsideAnyPlot(pos: Vector3): boolean
+function ResourceService.IsInsideAnyPlot(pos: Vector3): boolean
 	local half = Config.PLOT_SIZE * 0.5 + 3
 	for _, origin in ipairs(Config.PLOT_ORIGINS) do
 		if math.abs(pos.X - origin.X) <= half and math.abs(pos.Z - origin.Z) <= half then
@@ -53,6 +55,9 @@ local function isInsideAnyPlot(pos: Vector3): boolean
 	end
 	return false
 end
+
+local isOnProtectedRoad = ResourceService.IsOnProtectedRoad
+local isInsideAnyPlot = ResourceService.IsInsideAnyPlot
 
 local function makePart(props: { [string]: any }): Part
 	local part = Instance.new("Part")
@@ -242,6 +247,7 @@ function ResourceService.InitAllPlots()
 	nodes = {}
 	regionActiveCounts = {}
 	pendingRespawns = 0
+	pendingByRegion = {}
 	local world = workspace:FindFirstChild("World")
 	local plotsFolder = world and world:FindFirstChild("Plots")
 	if not plotsFolder then
@@ -337,6 +343,86 @@ function ResourceService.InitSharedRegions()
 			spawnSharedNode(regionDef, rFolder, defId)
 		end
 	end
+
+	-- Centralized low-frequency replenishment loop (prevents permanent region shrinkage — W2.1)
+	if not replLoopStarted then
+		replLoopStarted = true
+		task.spawn(function()
+			while true do
+				task.wait(15)
+				local w = workspace:FindFirstChild("World")
+				local sf = w and w:FindFirstChild("SharedRegions")
+				if not sf then
+					continue
+				end
+				for regId, regionDef in pairs(Config.REGIONS) do
+					local active = regionActiveCounts[regId] or 0
+					local pending = pendingByRegion[regId] or 0
+					local deficit = regionDef.MaximumActiveNodes - (active + pending)
+					if deficit > 0 then
+						local rf = sf:FindFirstChild(regId)
+						if rf then
+							local defId = regionDef.AllowedResourceTypes[math.random(1, #regionDef.AllowedResourceTypes)]
+							spawnSharedNode(regionDef, rf, defId)
+						end
+					end
+				end
+			end
+		end)
+	end
+end
+
+-- Find nearest REACHABLE active node (checks up to maxCandidates to avoid unreachable stalls — W2.1)
+function ResourceService.FindReachableActive(
+	plotId: number,
+	resourceType: string?,
+	fromPos: Vector3,
+	searchOrigin: Vector3?,
+	maxRange: number?,
+	regionId: string?,
+	maxCandidates: number?
+): (ResourceNode?, { Vector3 }?)
+	local origin = searchOrigin or fromPos
+	local range = maxRange or math.huge
+	local candidates: { { node: ResourceNode, dist: number } } = {}
+	for _, n in pairs(nodes) do
+		if n.active and (resourceType == nil or n.resourceType == resourceType) then
+			local allowed = (n.accessPolicy == "Shared") or (n.plotId == plotId)
+			local regionMatch = (regionId == nil) or (n.regionId == regionId)
+			if allowed and regionMatch then
+				local d = (n.worldPos - origin).Magnitude
+				if d <= range then
+					table.insert(candidates, { node = n, dist = d })
+				end
+			end
+		end
+	end
+	if #candidates == 0 then
+		return nil, nil
+	end
+	table.sort(candidates, function(a, b) return a.dist < b.dist end)
+	local limit = math.min(#candidates, maxCandidates or 4)
+	for i = 1, limit do
+		local c = candidates[i].node
+		local path, ok = NavigationService.ComputePath(fromPos, c.worldPos)
+		if ok and path then
+			return c, path
+		end
+	end
+	return nil, nil
+end
+
+function ResourceService.GetRegionAreaStats(regionId: string, resourceType: string, centerPos: Vector3, radius: number): (number, number)
+	local count, totalRem = 0, 0
+	for _, n in pairs(nodes) do
+		if n.active and n.regionId == regionId and n.resourceType == resourceType then
+			if (n.worldPos - centerPos).Magnitude <= radius then
+				count += 1
+				totalRem += n.remaining
+			end
+		end
+	end
+	return count, totalRem
 end
 
 function ResourceService.GetStats(): { activeCount: number, totalTableSize: number, pendingRespawns: number }
@@ -435,6 +521,7 @@ function ResourceService.Consume(nodeId: string, requestedAmount: number): (numb
 		local delaySec = math.random(def.respawnMin, def.respawnMax)
 		local pId, pOrigin, dId, rId = node.plotId, node.plotOrigin, node.defId, node.regionId
 		pendingRespawns += 1
+		pendingByRegion[rId] = (pendingByRegion[rId] or 0) + 1
 		local function attemptRespawn(retriesLeft: number)
 			local spawned: ResourceNode? = nil
 			local world = workspace:FindFirstChild("World")
@@ -458,6 +545,7 @@ function ResourceService.Consume(nodeId: string, requestedAmount: number): (numb
 
 			if spawned or retriesLeft <= 0 then
 				pendingRespawns = math.max(0, pendingRespawns - 1)
+				pendingByRegion[rId] = math.max(0, (pendingByRegion[rId] or 1) - 1)
 			else
 				task.delay(5, function()
 					attemptRespawn(retriesLeft - 1)

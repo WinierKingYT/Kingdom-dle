@@ -298,16 +298,18 @@ local function retargetOrWait(w: WorkerRecord)
 		w.path = nil
 		return
 	end
-	local nextNode = ResourceService.FindNearestActive(w.plotId, intentType, w.pos, nil, w.assignedRegionId)
-	if nextNode then
+	local nextNode, path = ResourceService.FindReachableActive(w.plotId, intentType, w.pos, nil, nil, w.assignedRegionId, 4)
+	if nextNode and path then
 		w.targetResourceId = nextNode.id
 		w.targetWorldPos = nextNode.worldPos
 		w.resourceType = nextNode.resourceType
 		w.waitingRetryTimer = 0
 		w.state = "MovingToResource"
-		assignWorkerPath(w, nextNode.worldPos)
+		w.path = path
+		w.pathIndex = 1
+		w.pathNavVersion = NavigationService.GetVersion()
 	else
-		-- All matching nodes depleted: wait cleanly without losing intent (W1.1)
+		-- All matching nodes depleted or unreachable: wait cleanly without losing intent (W2.1)
 		w.state = "WaitingForResource"
 		w.targetResourceId = nil
 		w.targetWorldPos = nil
@@ -351,8 +353,10 @@ local function stepSimulation(dt: number)
 				w.gatherTimer -= dt
 				if w.gatherTimer <= 0 then
 					local baseAmt = getWorkerCarryCapacity(player, w.resourceType)
-					local actual = if w.targetResourceId
-						then ResourceService.Consume(w.targetResourceId, baseAmt)
+					local node = w.targetResourceId and ResourceService.GetNode(w.targetResourceId)
+					local inRange = node ~= nil and (node.worldPos - w.pos).Magnitude <= 12
+					local actual = if node and inRange and ResourceService.CanPlayerAccess(player, node)
+						then ResourceService.Consume(node.id, baseAmt)
 						else 0
 					if actual > 0 then
 						w.carryAmount = actual
@@ -404,13 +408,15 @@ local function stepSimulation(dt: number)
 					w.waitingRetryTimer = WAITING_RETRY_INTERVAL
 					local intentType = w.assignedResourceType or w.resourceType
 					if intentType then
-						local nextNode = ResourceService.FindNearestActive(w.plotId, intentType, w.pos, nil, w.assignedRegionId)
-						if nextNode then
+						local nextNode, path = ResourceService.FindReachableActive(w.plotId, intentType, w.pos, nil, nil, w.assignedRegionId, 4)
+						if nextNode and path then
 							w.targetResourceId = nextNode.id
 							w.targetWorldPos = nextNode.worldPos
 							w.resourceType = nextNode.resourceType
 							w.state = "MovingToResource"
-							assignWorkerPath(w, nextNode.worldPos)
+							w.path = path
+							w.pathIndex = 1
+							w.pathNavVersion = NavigationService.GetVersion()
 							updateWorkerVisual(w)
 							stateDirty = true
 						end
@@ -643,21 +649,28 @@ function UnitService.IssueCommand(
 		local reqType = payload and payload.resourceType
 		local reqRegion = payload and payload.regionId
 		local node = if resourceId then ResourceService.GetNode(resourceId) else nil
+		if node and reqRegion and node.regionId ~= reqRegion then
+			return false, "Kaynak ve bölge bilgisi tutarsız"
+		end
 		if not node and type(resourceId) == "string" and Config.RESOURCE_NODES[resourceId] then
 			reqType = Config.RESOURCE_NODES[resourceId].resourceType
 		end
+		local path: { Vector3 }? = nil
 		if not node and type(reqType) == "string" then
-			node = ResourceService.FindNearestActive(worker.plotId, reqType, worker.pos, nil, reqRegion)
+			node, path = ResourceService.FindReachableActive(worker.plotId, reqType, worker.pos, nil, nil, reqRegion, 4)
 		end
 		if not node then
-			return false, "Kaynak tükenmiş veya geçersiz"
+			return false, "Kaynak tükenmiş veya erişilemez"
 		end
 		if not ResourceService.CanPlayerAccess(player, node) then
 			return false, "Bu kaynağa erişim iznin yok"
 		end
-		local path, ok = NavigationService.ComputePath(worker.pos, node.worldPos)
-		if not ok or not path then
-			return false, "Kaynağa giden yol kapalı"
+		if not path then
+			local ok
+			path, ok = NavigationService.ComputePath(worker.pos, node.worldPos)
+			if not ok or not path then
+				return false, "Kaynağa giden yol kapalı"
+			end
 		end
 		worker.carryAmount = 0
 		worker.gatherTimer = 0
@@ -734,15 +747,16 @@ function UnitService.SimpleAutoBalance(player: Player): (boolean, string?)
 	if not list or #list == 0 then
 		return false, "İşçi yok"
 	end
-	local cycle = { "Tree_1", "Rock_1", "Farm_1" }
+	-- Use resource types instead of hardcoded Plot 1 Tree_1/Rock_1/Farm_1 IDs (W2.1)
+	local cycle = { "Wood", "Stone", "Food" }
 	local idx = 0
 	local assigned = 0
 	for _, w in ipairs(list) do
 		-- Never overwrite workers with active manual orders
 		if w.autoEnabled or w.state == "Idle" then
 			idx += 1
-			local nodeId = cycle[((idx - 1) % #cycle) + 1]
-			local ok = UnitService.IssueCommand(player, w.id, UnitCommands.Type.Gather, { resourceId = nodeId }, UnitCommands.Source.Auto)
+			local resType = cycle[((idx - 1) % #cycle) + 1]
+			local ok = UnitService.IssueCommand(player, w.id, UnitCommands.Type.Gather, { resourceType = resType }, UnitCommands.Source.Auto)
 			if ok then
 				assigned += 1
 			end

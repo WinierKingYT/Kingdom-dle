@@ -53,16 +53,21 @@
 - Sınırlar `Config` üzerinden veri odaklı tanımlanır, Skill Tree (`HouseCapacity` vb.) ile artırılır ve **grid doluluğu / arazi sahipliğinden bağımsız** olarak sunucuda (`BuildingService`) doğrulanır.
 - **Bina Kavram Ayrımı:** Her yapı şu eksenlerde ayrıştırılır: `BuildingType`, `BuildingVariant` (RNG kozmetik/bonus), `BuildingLevel`, `Age`, `Rarity`, `Owner`, `WorldRunId`.
 
-## 8. Altın (`Gold`) & Merkezi Pasif Altın Ekonomisi
-- **Yeni Para Birimi:** `Gold` (`EconomyService` cüzdanına eklenecek; `Wood`, `Stone`, `Food` ile birlikte).
-- **Pasif Altın Üretimi *(geçici)*:** Evler Skill Tree'de ilgili yetenek açıldığında pasif altın üretir (`House Lv.1: 5/dk`, `Lv.2: 10/dk`, `Lv.3: 15/dk`).
-- **Performans & AFK Kuralı:** Bina başına ayrı sonsuz döngü açılmaz; tüm pasif altın tek bir merkezi `EconomyService` döngüsünde hesaplanır. Çevrim dışı kazanç mevcut `PlayerStateService` 8 saat / %50 verim sınırı kurallarına tabidir.
+## 8. Altın (`Gold`) & Merkezi Pasif Altın Ekonomisi (P2 — Uygulandı)
+- **Yeni Para Birimi:** `Gold` (`EconomyService` cüzdanında `Wood`, `Stone`, `Food` ile birlikte; yeni oyuncular ve `Gold` alanı olmayan eski kayıtlar `0` ile başlar).
+- **Pasif Altın Üretimi *(geçici)*:** Ana güvenli köydeki inşa edilmiş Evler `Taxation` (Vergi Sistemi) açıldığında pasif altın üretir (`House Lv.1: 5/dk`, `Lv.2: 10/dk`, `Lv.3: 15/dk`). Tanım `Config.BUILDINGS[id].passiveIncome` üzerinden veri odaklıdır; gelecekte `Market`, `Treasury`, `Bank` eklenebilir.
+- **Economy Skill Tree (P2):**
+  - `Taxation` (Vergi Sistemi, Maks Lv.1): `60 Odun + 40 Taş` (Altın gerektirmez) — pasif altın üretimini açar.
+  - `TaxEfficiency` (Vergi Verimliliği, Maks Lv.5, Ön koşul: `Taxation Lv.1`): Seviye başına `+%10` pasif altın (maks `+%50`), maliyet `100 × hedef seviye Altın`.
+- **Bonus Ayrımı:** Mevcut RNG `productionMult` bonusu doğal kaynak toplamaya aittir ve pasif `Gold` üretimine kendiliğinden uygulanmaz.
+- **Performans & AFK / Çevrim Dışı Kuralı:** Bina başına döngü yoktur; tüm pasif altın tek merkezi `PassiveIncomeService` döngüsünde kesirli birikimle (tick aralığından bağımsız) hesaplanır. Oyuncu sunucuda aktif veya AFK olduğu sürece üretim sürer; sunucudan ayrıldığında durur. **Offline `Gold` üretimi P2'de kapalıdır** (W6 `WorldRunId` aşamasında yeniden değerlendirilecektir); mevcut `ALLOW_DEPLETABLE = false` ve `Food` offline kuralları korunur.
 
 ## 9. Ortak Modifier Mimarisi
 - Skill Tree, RNG varyantları, Kral ekipmanı ve Merge bonusları tek bir ortak modifier katmanı üzerinden toplanır:
-  - **Kapsamlar (`scope`):** `Global`, `Worker`, `Soldier`, `King`, `Building`, `ResourceType`, `ProductionCamp`.
-  - **Kural:** Aşırı üssel patlamayı önlemek için varsayılan birleştirme **toplamsal (additive)** ve üst sınırlı (**bounded**) olarak tasarlanır; servisler (`UnitService`, `BuildingService`, `CombatService`, `EconomyService`, `KingService`) ham sabit yerine birleşik efektif değeri okur.
+  - **Kapsamlar (`scope`):** `Global`, `Worker`, `Soldier`, `King`, `Building`, `ResourceType`, `ProductionCamp`, `Economy`.
+  - **Kural:** Aşırı üssel patlamayı önlemek için varsayılan birleştirme **toplamsal (additive)** ve üst sınırlı (**bounded**) olarak tasarlanır; servisler (`UnitService`, `BuildingService`, `CombatService`, `EconomyService`, `PassiveIncomeService`, `KingService`) ham sabit yerine birleşik efektif değeri okur.
 
-## 10. Onaylanan Geliştirme Sıralaması (P1 Sonrası)
-1. **P2 — Passive Gold Economy:** `Gold` para birimi, Ev/bina seviyelerinden merkezi pasif gelir, Vergi Sistemi Skill Tree yeteneği, AFK kazanç kuralları. *(Altın üretimi açılmadan önce altın ön koşulu yoktur.)*
-2. **W4–W5 — Ordu, Kamp Koruması & Savunma Kuleleri.**
+## 10. Onaylanan Geliştirme Sıralaması (P2 Sonrası)
+1. ~~**P1.1 — Regression Fix & P2 — Passive Gold Economy:**~~ Tamamlandı ve doğrulandı.
+2. **W4–W5 — Ordu, Kamp Koruması & Savunma Kuleleri** *(kullanıcı onayıyla başlatılacak)*.
+3. **W6 — `WorldRunId` & Kalıcı Profil Ayrımı / Merge Altyapısı.**

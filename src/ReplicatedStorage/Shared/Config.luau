@@ -35,10 +35,17 @@ Config.CAMERA = {
 	PAN_BOUNDS = Config.WORLD_BOUNDS,
 }
 
+Config.CURRENCIES = { "Wood", "Stone", "Food", "Gold" }
+
 Config.STARTING_RESOURCES = {
 	Wood = 60,
 	Stone = 20,
 	Food = 40,
+	Gold = 0,
+}
+
+Config.PASSIVE_INCOME = {
+	TICK_INTERVAL = 1.0, -- Centralized server economy tick interval (seconds)
 }
 
 Config.BUILDINGS = {
@@ -59,8 +66,18 @@ Config.BUILDINGS = {
 		populationBonus = 2,
 		cost = { Wood = 40, Stone = 10, Food = 0 },
 		upgradeCost = { Wood = 60, Stone = 25, Food = 0 },
-		maxLevel = 2,
+		upgradeCosts = {
+			[2] = { Wood = 60, Stone = 25, Food = 0 },
+			[3] = { Wood = 100, Stone = 50, Food = 0 },
+		},
+		maxLevel = 3,
 		maxCount = 3, -- P1 starting building limit (expanded by HouseCapacity skill)
+		passiveIncome = {
+			currency = "Gold",
+			requiresSkill = "Taxation",
+			villageOnly = true,
+			ratesPerMinByLevel = { [1] = 5, [2] = 10, [3] = 15 }, -- P2 provisional rates
+		},
 		buildable = true,
 	},
 	Barracks = {
@@ -398,6 +415,34 @@ Config.SKILLS = {
 		capacityTable = { [0] = 3, [1] = 5, [2] = 8, [3] = 12 },
 		bonusDisplay = { kind = "table", prefix = "Maks ", suffix = " Ev" },
 		modifiers = { { scope = "Building", stat = "HouseCapacity", op = "Table" } },
+	},
+	-- P2 Economy Skill Tree (provisional balance values)
+	Taxation = {
+		id = "Taxation",
+		category = "Economy",
+		order = 1,
+		displayName = "Vergi Sistemi",
+		description = "Ana köydeki evlerinden pasif altın kazan.",
+		maxLevel = 1,
+		prerequisites = {},
+		unlockRequirements = { minMerge = nil, minAge = nil, requiredBuilding = nil },
+		costPerLevel = { Wood = 60, Stone = 40, Food = 0, Gold = 0 },
+		bonusDisplay = { kind = "unlock", lockedText = "Kapalı", unlockedText = "Açık" },
+		modifiers = { { scope = "Economy", stat = "PassiveGoldUnlock", op = "Unlock", valuePerLevel = 1 } },
+	},
+	TaxEfficiency = {
+		id = "TaxEfficiency",
+		category = "Economy",
+		order = 2,
+		displayName = "Vergi Verimliliği",
+		description = "Pasif altın üretimini her seviyede +%10 artırır.",
+		maxLevel = 5,
+		prerequisites = { { id = "Taxation", minLevel = 1 } },
+		unlockRequirements = { minMerge = nil, minAge = nil, requiredBuilding = nil },
+		costPerLevel = { Wood = 0, Stone = 0, Food = 0, Gold = 100 }, -- Lv.N = 100 * N Gold
+		bonusPerLevel = 0.10, -- +10% per level, max +50%
+		bonusDisplay = { kind = "percent", label = "Pasif Altın" },
+		modifiers = { { scope = "Economy", stat = "GoldIncomeBonus", op = "Add", valuePerLevel = 0.10 } },
 	},
 }
 

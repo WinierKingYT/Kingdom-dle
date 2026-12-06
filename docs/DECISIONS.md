@@ -112,3 +112,20 @@
   3. **Ortak Modifier Çekirdeği (`ModifierService`):** `WoodGatherSpeed` (`base / (1 + bonus)`, min `0.8 sn`), `WorkerCarryCapacity` (`base + lv`), `HouseCapacity` (tablo) ve mevcut RNG çarpanları tek merkezde birleştirildi; döngüsel bağımlılık yoktur.
   4. **Bina Sınırları:** `House: 3`, `Barracks: 1`, `LumberCamp: 1`, `MiningCamp: 1` (geçici). Eski kayıtlardaki sınır üstü binalar silinmez; yükseltme yeni bina sayılmaz.
   5. **İstemci Modülerliği:** Skill Tree kart arayüzü bağımsız `SkillTreeUI.luau` modülünde tutuldu.
+
+## DEC-018: P1.1 Regresyon Düzeltmeleri (Veri Odaklı SkillService, Yük Koruması, Bekleyen Kamp & Oturum Kilidi)
+- **Tarih:** 2026-12-06
+- **Kararlar:**
+  1. **Dinamik `SkillService` & `SkillTreeUI`:** Sabit 3 yetenek listesi kaldırıldı; yetenek sırası, kategori etiketleri, `bonusDisplay`, ön koşul doğrulaması (`prerequisites`) ve çoklu kaynak maliyetleri `Config.SKILLS` üzerinden dinamik okunur.
+  2. **Yük Koruması (`WaitingForDropoff`):** `UnitService` teslimat yolu kapandığında işçiyi `WaitingForResource` yerine `WaitingForDropoff` durumuna geçirir; `carryAmount` ve `carryResourceType` korunur, teslimat mesafesi (`<= 10` stud) doğrulanır ve kredi öncesi yük sıfırlanarak mükerrer teslimat engellenir.
+  3. **Bekleyen Kamp & İnşaat İzni Ayrımı:** `BuildingService.TryPlaceBuilding` `worldPlacement = true` yapılarını ana köyde reddeder; `pendingPlacement` kampları etkinleştirilemez ve üretim/teslimat yapamaz; `TryRelocatePendingCamp` mevcut kaydı yerinde yerleştirerek ücretsiz mükerrer kamp oluşumunu engeller.
+  4. **Katı Kalıcı Veri Güvenliği:** `PlayerStateService` yükleme durumlarını (`NewPlayer`, `Loaded`, `LockConflict`, `LoadFailed`, `SessionLost`) ayırır; `Bootstrap` yükleme başarısızsa oturum başlatmaz ve tüm oyun Remote'larını `requireSession` ile korur. `UpdateAsync` çakışmasında `SessionLost` tetiklenir ve `EconomyService.LockPlayer` devreye girer. Studio test verileri `IdleKingdoms_Studio_V1` DataStore'u ile üretimden izole edilir.
+
+## DEC-019: P2 Passive Gold Economy Mimarisi (`Gold`, `PassiveIncomeService`, `Taxation` & Schema v5)
+- **Tarih:** 2026-12-06
+- **Kararlar:**
+  1. **Atomik Çoklu Para Birimi (`EconomyService`):** `Gold` temel cüzdana eklendi (`Wood`, `Stone`, `Food`, `Gold`); tüm maliyet/ekleme çağrıları sonlu/negatif olmayan değer ve geçerli para birimi kontrolünden geçer, `TrySpend` tam atomiktir.
+  2. **Veri Odaklı Bina Pasif Geliri:** `Config.BUILDINGS.House` `maxLevel = 3` ve `passiveIncome.ratesPerMinByLevel = { 5, 10, 15 }` ile tanımlandı; gelecekte `Market`/`Treasury`/`Bank` özel servis kodu olmadan eklenebilir. Yalnızca inşa edilmiş, oyuncuya ait ana köy yapıları sayılır.
+  3. **Merkezi `PassiveIncomeService`:** Bina başına döngü açılmaz; tek sunucu tick döngüsü (`TICK_INTERVAL = 1.0 sn`) gerçek `dt` ve kesirli birikim (`fractionalGold`, `EPSILON = 1e-9`) ile çalışır (tick aralığından bağımsız kesin toplam). Bina/yetenek değişimi öncesi `FlushNow` çağrılarak yeni oran yalnızca sonraki süreye uygulanır.
+  4. **Economy Skill Tree & Modifier Ayrımı:** `Taxation` (`60 Odun + 40 Taş`, Altın ön koşulu yok) ve `TaxEfficiency` (`Lv.1..5`, `+%10/lv`, `100 × hedef seviye Altın`) eklendi. `ModifierService` doğal kaynak RNG `productionMult` bonusunu pasif `Gold` üretiminden kesin olarak ayrı tutar.
+  5. **AFK, Offline & Schema v5:** Online/AFK iken pasif altın üretimi sürer, çıkışta durur; offline `Gold` üretimi P2'de uygulanmaz (W6'da değerlendirilecek). `PlayerStateService` `SCHEMA_VERSION = 5` migration ile `Gold` alanı olmayan eski kayıtları sıfırlamadan `Gold = 0` olarak yükler.

@@ -1,6 +1,6 @@
 -- ServerScriptService/Services/ModifierService.luau
--- Unified additive/bounded stat modifier layer (P1: Skill Tree + RNG compatibility)
--- Scopes: Global, Worker, Soldier, King, Building, ResourceType, ProductionCamp
+-- Unified additive/bounded stat modifier layer (P1 + P2 Passive Gold Economy)
+-- Scopes: Global, Worker, Soldier, King, Building, ResourceType, ProductionCamp, Economy
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
@@ -60,12 +60,56 @@ function ModifierService.GetBuildingLimit(player: Player, definitionId: string):
 	return def.maxCount
 end
 
+-- Natural resource production multiplier (RNG KeepVariant) — kept strictly separate from Passive Gold (P2)
 function ModifierService.GetProductionMult(player: Player): number
 	return RNGService.GetModifiers(player).productionMult
 end
 
 function ModifierService.GetSoldierCostMult(player: Player): number
 	return RNGService.GetModifiers(player).soldierCostMult
+end
+
+-- P2 Passive Gold Economy modifiers (data-driven, additive, bounded; never applies RNG productionMult automatically)
+function ModifierService.IsTaxationUnlocked(player: Player): boolean
+	return SkillService.GetLevel(player, "Taxation") >= 1
+end
+
+function ModifierService.GetBuildingPassiveGoldRate(definitionId: string, level: number): number
+	local def = Config.BUILDINGS[definitionId]
+	if not def or def.worldPlacement then
+		return 0
+	end
+	local pi = def.passiveIncome
+	if type(pi) ~= "table" or pi.currency ~= "Gold" or type(pi.ratesPerMinByLevel) ~= "table" then
+		return 0
+	end
+	local lv = math.floor(tonumber(level) or 1)
+	local rate = pi.ratesPerMinByLevel[lv]
+	if type(rate) == "number" and rate > 0 then
+		return rate
+	end
+	return 0
+end
+
+function ModifierService.GetGoldIncomeBonus(player: Player): number
+	local def = Config.SKILLS.TaxEfficiency
+	local lv = SkillService.GetLevel(player, "TaxEfficiency")
+	local perLv = (def and def.bonusPerLevel) or 0.10
+	return math.clamp(lv * perLv, 0, 5.0)
+end
+
+function ModifierService.GetGoldIncomeMultiplier(player: Player): number
+	return 1 + ModifierService.GetGoldIncomeBonus(player)
+end
+
+function ModifierService.GetEffectiveGoldPerMinute(player: Player, baseGoldPerMinute: number): number
+	if not ModifierService.IsTaxationUnlocked(player) then
+		return 0
+	end
+	if type(baseGoldPerMinute) ~= "number" or baseGoldPerMinute <= 0 or baseGoldPerMinute ~= baseGoldPerMinute then
+		return 0
+	end
+	return baseGoldPerMinute * ModifierService.GetGoldIncomeMultiplier(player)
 end
 
 return ModifierService

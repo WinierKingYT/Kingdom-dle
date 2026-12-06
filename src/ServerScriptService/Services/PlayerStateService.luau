@@ -14,10 +14,11 @@ local PlotService = require(script.Parent.PlotService)
 local RNGService = require(script.Parent.RNGService)
 local CombatService = require(script.Parent.CombatService)
 local SkillService = require(script.Parent.SkillService)
+local PassiveIncomeService = require(script.Parent.PassiveIncomeService)
 
 local PlayerStateService = {}
 
-local SCHEMA_VERSION = 4
+local SCHEMA_VERSION = 5
 -- P1.1: Isolate Studio test data from production player DataStore
 local DATASTORE_NAME = if RunService:IsStudio() then "IdleKingdoms_Studio_V1" else "IdleKingdoms_V1"
 local dataStore = nil
@@ -61,6 +62,14 @@ local function migrateSave(data: any): any
 	if ver < 4 then
 		data.civilizationSkills = data.civilizationSkills or {}
 		data.schemaVersion = 4
+	end
+	if ver < 5 then
+		-- P2: Safe migration adding Gold currency (default 0) & passiveIncome fractional state without resetting existing data
+		if type(data.resources) == "table" and type(data.resources.Gold) ~= "number" then
+			data.resources.Gold = 0
+		end
+		data.passiveIncome = data.passiveIncome or { fractionalGold = 0 }
+		data.schemaVersion = 5
 	end
 	return data
 end
@@ -268,6 +277,8 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (
 	local mySession = sessionIds[userId]
 	local myRev = sessionRevisions[userId] or 1
 	local now = os.time()
+	-- P2: Flush accrued passive gold up to save moment before snapshotting wallet & fractional remainder
+	PassiveIncomeService.FlushNow(player)
 	local resSnap = EconomyService.GetResources(player)
 	local payload = {
 		schemaVersion = SCHEMA_VERSION,
@@ -276,7 +287,8 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (
 		saveRevision = myRev,
 		lastSavedAt = now,
 		age = playerAges[userId] or 1,
-		resources = { Wood = resSnap.Wood, Stone = resSnap.Stone, Food = resSnap.Food },
+		resources = { Wood = resSnap.Wood, Stone = resSnap.Stone, Food = resSnap.Food, Gold = resSnap.Gold },
+		passiveIncome = PassiveIncomeService.Serialize(player),
 		buildings = BuildingService.SerializeBuildings(player),
 		camps = BuildingService.SerializeCamps(player),
 		civilizationSkills = SkillService.Serialize(player),

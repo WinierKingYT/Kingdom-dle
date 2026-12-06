@@ -129,11 +129,23 @@ local function applyHouseLevelVisual(model: Model?, level: number)
 	end
 	local roof = model:FindFirstChild("Roof")
 	if roof and roof:IsA("BasePart") then
-		roof.Color = if level >= 2 then Color3.fromRGB(58, 92, 168) else Color3.fromRGB(186, 78, 62)
+		if level >= 3 then
+			roof.Color = Color3.fromRGB(212, 166, 48) -- Royal Gold Lv.3
+		elseif level >= 2 then
+			roof.Color = Color3.fromRGB(58, 92, 168) -- Stone Blue Lv.2
+		else
+			roof.Color = Color3.fromRGB(186, 78, 62) -- Terracotta Lv.1
+		end
 	end
 	local walls = model:FindFirstChild("Walls")
 	if walls and walls:IsA("BasePart") then
-		walls.Color = if level >= 2 then Color3.fromRGB(214, 218, 226) else Color3.fromRGB(230, 212, 184)
+		if level >= 3 then
+			walls.Color = Color3.fromRGB(238, 232, 214)
+		elseif level >= 2 then
+			walls.Color = Color3.fromRGB(214, 218, 226)
+		else
+			walls.Color = Color3.fromRGB(230, 212, 184)
+		end
 	end
 end
 
@@ -212,6 +224,51 @@ function BuildingService.SerializeBuildings(player: Player)
 			gz = rec.gz,
 			level = rec.level or 1,
 		})
+	end
+	return out
+end
+
+-- P2: Read-only list of genuinely built, owned village buildings (never camps or empty slots)
+function BuildingService.GetVillageBuildings(player: Player): { { id: string, definitionId: string, level: number, gx: number, gz: number } }
+	local out = {}
+	for _, rec in ipairs(playerBuildings[player.UserId] or {}) do
+		table.insert(out, {
+			id = rec.id,
+			definitionId = rec.definitionId,
+			level = rec.level or 1,
+			gx = rec.gx,
+			gz = rec.gz,
+		})
+	end
+	return out
+end
+
+function BuildingService.GetBuildingDetails(player: Player): { [string]: any }
+	local out: { [string]: any } = {}
+	local mult = ModifierService.GetGoldIncomeMultiplier(player)
+	local taxUnlocked = ModifierService.IsTaxationUnlocked(player)
+	for _, rec in ipairs(playerBuildings[player.UserId] or {}) do
+		local def = Config.BUILDINGS[rec.definitionId]
+		if def then
+			local lv = rec.level or 1
+			local maxLv = def.maxLevel or 1
+			local nextLv = lv + 1
+			local nextCost = if lv < maxLv then ((def.upgradeCosts and def.upgradeCosts[nextLv]) or def.upgradeCost) else nil
+			local curBaseGold = ModifierService.GetBuildingPassiveGoldRate(rec.definitionId, lv)
+			local nextBaseGold = if lv < maxLv then ModifierService.GetBuildingPassiveGoldRate(rec.definitionId, nextLv) else curBaseGold
+			out[rec.id] = {
+				id = rec.id,
+				definitionId = rec.definitionId,
+				name = def.name,
+				level = lv,
+				maxLevel = maxLv,
+				nextUpgradeCost = nextCost,
+				currentBaseGoldPerMin = curBaseGold,
+				nextBaseGoldPerMin = nextBaseGold,
+				currentGoldPerMin = if taxUnlocked then curBaseGold * mult else 0,
+				nextGoldPerMin = if taxUnlocked then nextBaseGold * mult else 0,
+			}
+		end
 	end
 	return out
 end
@@ -689,7 +746,7 @@ function BuildingService.TryPlaceBuilding(player: Player, definitionId: any, gx:
 	local ok = placeInternal(player, plot.plotId, plot.origin, def, gx, gz)
 	if not ok then
 		-- Refund safety net
-		EconomyService.AddResources(player, def.cost.Wood or 0, def.cost.Stone or 0, def.cost.Food or 0)
+		EconomyService.AddResources(player, def.cost.Wood or 0, def.cost.Stone or 0, def.cost.Food or 0, def.cost.Gold or 0)
 		return false, "Yerleştirme başarısız"
 	end
 
@@ -717,17 +774,28 @@ function BuildingService.TryUpgradeBuilding(player: Player, buildingId: any): (b
 	end
 
 	local def = Config.BUILDINGS[target.definitionId]
-	if not def or not def.upgradeCost or not def.maxLevel then
+	if not def or not def.maxLevel or (not def.upgradeCost and not def.upgradeCosts) then
 		return false, "Bu bina yükseltilemez"
 	end
-	if (target.level or 1) >= def.maxLevel then
+	local curLv = target.level or 1
+	if curLv >= def.maxLevel then
 		return false, "Bina zaten maksimum seviyede"
 	end
-	if not EconomyService.TrySpend(player, def.upgradeCost) then
-		return false, "Yetersiz kaynak (60 Odun, 25 Taş)"
+	local nextLv = curLv + 1
+	local cost = (def.upgradeCosts and def.upgradeCosts[nextLv]) or def.upgradeCost
+	if not cost then
+		return false, "Yükseltme maliyeti tanımlı değil"
+	end
+	if not EconomyService.TrySpend(player, cost) then
+		local parts = {}
+		if (cost.Wood or 0) > 0 then table.insert(parts, tostring(cost.Wood) .. " Odun") end
+		if (cost.Stone or 0) > 0 then table.insert(parts, tostring(cost.Stone) .. " Taş") end
+		if (cost.Food or 0) > 0 then table.insert(parts, tostring(cost.Food) .. " Gıda") end
+		if (cost.Gold or 0) > 0 then table.insert(parts, tostring(cost.Gold) .. " Altın") end
+		return false, "Yetersiz kaynak (" .. table.concat(parts, ", ") .. ")"
 	end
 
-	target.level = (target.level or 1) + 1
+	target.level = nextLv
 	applyHouseLevelVisual(target.model, target.level)
 
 	local plot = PlotService.GetPlotForPlayer(player)

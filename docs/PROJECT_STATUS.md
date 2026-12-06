@@ -282,3 +282,36 @@
   - `P1-T12` (`HouseCap` genişlemesi): `3 → 12`.
   - `WorkerCarryCapacity` Lv.0→1: `ok = true`.
 - **Manuel / Uzun Süreli Test Bekleyenler:** `[Yetenekler]` UI tıklama + `Ev X/Y` görsel kontrolü, gerçek işçi döngüsünde `WoodGatherSpeed`/`WorkerCarryCapacity` süre ve miktar ölçümü (`P1-T08..T10`), 4. ev reddi/inşası (`P1-T11`), DataStore çıkış-giriş yetenek kalıcılığı (`P1-T16`) ve 20 işçi performans testi.
+
+---
+
+## 21. P1.1 Regression Fix & P2 Passive Gold Economy Doğrulama Sonuçları (2026-12-06)
+
+### A. Rojo Derleme & Studio Senkronizasyonu
+- **P1.1 (`174e614`):** `rojo build default.project.json` OK (`326.482` bayt); canlı Rojo senkronizasyonu doğrulandı.
+- **P2:** `rojo build default.project.json` OK (`360.193` bayt); `PassiveIncomeService`, `Taxation`, `TaxEfficiency` Studio'da canlı doğrulandı.
+
+### B. P1.1 Canlı Studio Play Doğrulaması (0 Script Hatası)
+- **Oduncu Gerçek Süre & Taşıma Döngüsü:** `WoodGatherSpeed Lv.0 = 2.99 sn` (`carry = 4`, teslimat `+4`) → `Lv.5 = 2.01 sn` (`WorkerCarryCapacity Lv.3`: `carry = 7`, teslimat `+7`).
+- **Fiziksel Kapasite Sınırı:** `treeStartRem = 50`, `treeTotalConsumed = 50` (asla aşılmadı).
+- **Bina Sınırları & İzin Ayrımı:** 4. Ev başlangıçta reddedildi (`Ev sınırına ulaşıldı (3/3)`), `HouseCapacity Lv.1` sonrası 4. Ev inşa edildi; `TryPlaceBuilding("LumberCamp", 4, 4)` köy içinde reddedildi.
+- **Yük Koruması (`WaitingForDropoff`):** Teslimat yolu kapandığında işçi `carry = 7` ile `WaitingForDropoff` durumuna geçti, `2.3 sn` yeniden deneme sonrası yükünü korudu ve yol açıldığında tek seferde `+7` teslim etti (mükerrer yok).
+- **Bekleyen Kamp (`pendingPlacement`):** `ToggleCampActive` reddedildi, kayıtlı işçi üyeliği korundu (`WaitingForResource`), `TryRelocatePendingCamp` yerinde yerleştirdi (`count = 1`, ücretsiz kopya yok), ikinci çağrı reddedildi.
+- **İzole DataStore & Oturum Kilidi (`IdleKingdoms_Studio_V1`):** Yüklenmemiş oyuncu işlemleri reddedildi; `WoodGatherSpeed Lv.2` & `HouseCapacity Lv.1` çıkış-girişte korundu; yabancı kilit `LockConflict` ile engellendi; eski `saveRevision` kaydı `SessionLost` tetikleyip `EconomyService`'i kilitledi.
+
+### C. P2 Kabul Testleri (`P2-T01..T22`) & Gerçek Studio Play Ölçümleri (0 Script Hatası)
+- **Servis & İzole DataStore Testleri (`RunP2VerifySuite`):**
+  - `P2-T01` (0 Gold başlangıç): OK · `P2-T02` (v4 eski kayıt `Gold` olmadan yükleme + Wood/Stone/Food/Skill/RNG/Age koruma): OK.
+  - `P2-T03` (Vergisiz 0 Gold): OK · `P2-T04` (`Taxation` = `60W + 40S`, 0 Gold): OK.
+  - `P2-T05..T08` (60 sn üretim): `1×Lv.1 = 5`, `3×Lv.1 = 15` (`cap=5, built=3` iken inşa edilmemiş slotlar sayılmadı), `1×Lv.2 = 10`, `1×Lv.3 = 15` (`Lv.4` reddedildi).
+  - `P2-T09` (`TaxEfficiency Lv.5`: `20 → 30 Gold/dk`, maliyet `100/200/300/400/500`, `Lv.6` red): OK.
+  - `P2-T10..T12` (Ön koşul reddi, yetersiz Gold reddi, atomik çoklu kaynak + negatif/`NaN`/`Inf`/geçersiz tür + mükerrer ödül reddi): OK.
+  - `P2-T13` (Tick aralığı değişmezliği): `0.5s, 1s, 2.5s, 5s, 15s, 60s` tümü tam `15 Gold`.
+  - `P2-T14` (Yükseltme zamanlaması): `30 sn @ Lv.1 (2 + 0.5)` + `30 sn @ Lv.2 (5 + 0.5)` — geçmiş süre geriye dönük yeniden hesaplanmadı.
+  - `P2-T16` (Ayrılınca üretim durur): OK · `P2-T17 / T18` (İzole DataStore `Gold = 150`, `Taxation = 1`, `TaxEfficiency = 1` korundu; yeniden girişte mükerrer/offline Gold yok): OK.
+  - `P2-T20` (RNG `Economy 1.25x` Gold'a sızmadı; Kral `HP=130, Dmg=26, Def=2` korundu): OK.
+  - `P2-T21` (Oyuncu izolasyonu): OK · `P2-T22` (Yüklenmemiş oyuncu ekonomi/remote reddi): OK.
+- **Gerçek 60 Saniyelik AFK Studio Play Ölçümü (`P2-T15`):** `elapsedSec = 60.69 sn`, `expectedRatePerMin = 5`, `startGold = 0 → endGold = 5` (`goldDelta = 5`, `exactMatch = true`).
+- **20 Aktif İşçi Performans Testi (`P2-T19` + W2/P1 backlog):** `20` aktif işçi (`SharedForest` + `SharedQuarry` + `Food`), `300` kare (`5.0 sn`): **`avgFrameMs = 16.82 ms`**, **`p95FrameMs = 18.16 ms`**, `maxFrameMs = 56.97 ms` (ilk toplu rota atama karesi).
+- **Client UI Doğrulaması:** Üst bar canlı `Altın:0 (+0/dk · Vergi: Kapalı)` → `Altın:6 (+5/dk · Vergi: Açık)`; `SkillTreePanel` 5 kartı dinamik listeledi (`[Ekonomi] Vergi Sistemi`, `[Ekonomi] Vergi Verimliliği` kilitli → `Taxation` sonrası `Geliştir / 100 Altın`).
+- **Manuel Görsel Test Kalanlar:** Gerçek fare tıklamasıyla Ev seçip `Lv.1 → Lv.2 → Lv.3` çatı renk değişimini ve yükseltme butonundaki `5→10 / 10→15 Altın/dk` önizlemesini görsel doğrulamak, gerçek 2 istemcili Test Server (`T10/T15`) ve mobil emülasyon (`T14`).

@@ -956,7 +956,44 @@ homeBtn.Parent = screenGui
 addCorner(homeBtn, 10)
 
 local currentPlotId: number? = nil
-local currentState = { resources = { Wood = 0, Stone = 0, Food = 0 }, popUsed = 0, popCap = 4, age = 1, ageName = "Yerleşim Çağı" }
+local currentState = {
+	resources = { Wood = 0, Stone = 0, Food = 0, Gold = 0 },
+	passiveGold = { ratePerMin = 0, baseRatePerMin = 0, bonusPct = 0, taxationUnlocked = false },
+	buildingDetails = {},
+	popUsed = 0,
+	popCap = 4,
+	age = 1,
+	ageName = "Yerleşim Çağı",
+}
+
+local function formatUpgradeCost(cost: { [string]: number }?): string
+	if type(cost) ~= "table" then return "" end
+	local parts = {}
+	if (cost.Wood or 0) > 0 then table.insert(parts, tostring(cost.Wood) .. "O") end
+	if (cost.Stone or 0) > 0 then table.insert(parts, tostring(cost.Stone) .. "T") end
+	if (cost.Food or 0) > 0 then table.insert(parts, tostring(cost.Food) .. "G") end
+	if (cost.Gold or 0) > 0 then table.insert(parts, tostring(cost.Gold) .. " Altın") end
+	return table.concat(parts, ", ")
+end
+
+local function refreshUpgradeButton()
+	if not selectedHouseId then
+		upgradeBtn.Visible = false
+		return
+	end
+	local det = currentState.buildingDetails and currentState.buildingDetails[selectedHouseId]
+	if not det or det.level >= det.maxLevel or not det.nextUpgradeCost then
+		upgradeBtn.Visible = false
+		return
+	end
+	upgradeBtn.Visible = true
+	local costStr = formatUpgradeCost(det.nextUpgradeCost)
+	local goldHint = if (det.nextBaseGoldPerMin or 0) > 0
+		then string.format(" · %d→%d Altın/dk", det.currentBaseGoldPerMin or 0, det.nextBaseGoldPerMin or 0)
+		else ""
+	upgradeBtn.Size = UDim2.new(0, 310, 0, 42)
+	upgradeBtn.Text = string.format("Yükselt Lv.%d (%s%s)", det.level + 1, costStr, goldHint)
+end
 
 local function refreshTopBar()
 	local ageTag = currentState.ageName or "Yerleşim Çağı"
@@ -970,12 +1007,18 @@ local function refreshTopBar()
 			fRate += Config.OFFLINE.RATES_PER_MIN.Food
 		end
 	end
+	local pg = currentState.passiveGold or {}
+	local goldRate = pg.ratePerMin or 0
+	local taxTag = if pg.taxationUnlocked then "Vergi: Açık" else "Vergi: Kapalı"
+	local goldRateStr = if goldRate == math.floor(goldRate) then tostring(math.floor(goldRate)) else string.format("%.1f", goldRate)
+	topLabel.TextSize = 13
 	topLabel.Text = string.format(
-		"%s  |  Odun: %d (+%d/dk)  |  Taş: %d (+%d/dk)  |  Gıda: %d (+%d/dk)  |  Nüfus: %d/%d",
+		"%s | Odun:%d (+%d/dk) | Taş:%d (+%d/dk) | Gıda:%d (+%d/dk) | Altın:%d (+%s/dk · %s) | Nüfus:%d/%d",
 		ageTag,
 		currentState.resources.Wood or 0, wRate,
 		currentState.resources.Stone or 0, sRate,
 		currentState.resources.Food or 0, fRate,
+		currentState.resources.Gold or 0, goldRateStr, taxTag,
 		currentState.popUsed or 0,
 		currentState.popCap or 4
 	)
@@ -987,6 +1030,7 @@ local function refreshTopBar()
 	end
 	skillTreeWidget.Refresh(currentState.skills)
 	refreshCampPanel()
+	refreshUpgradeButton()
 	firstPendingCampId = nil
 	for _, c in ipairs(currentState.camps or {}) do
 		if c.pendingPlacement then
@@ -1125,13 +1169,15 @@ upgradeBtn.Activated:Connect(function()
 	if not selectedHouseId then
 		return
 	end
+	local hid = selectedHouseId
 	local ok, res = pcall(function()
-		return upgradeBuildingFunc:InvokeServer(selectedHouseId)
+		return upgradeBuildingFunc:InvokeServer(hid)
 	end)
 	if ok and res and res.ok then
-		upgradeBtn.Visible = false
-		selectedHouseId = nil
-		feedbackEvent:Fire({ ok = true, text = "Ev Lv.2'ye yükseltildi! (+2 Nüfus)" })
+		local det = res.state and res.state.buildingDetails and res.state.buildingDetails[hid]
+		local lvTxt = if det then ("Lv." .. tostring(det.level)) else "üst seviye"
+		feedbackEvent:Fire({ ok = true, text = "Ev " .. lvTxt .. " seviyesine yükseltildi! (+2 Nüfus)" })
+		refreshUpgradeButton()
 	else
 		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Yükseltme başarısız" })
 	end
@@ -1187,16 +1233,26 @@ cellSelectedEvent.Event:Connect(function(sel)
 		infoLabel.Text = "Hücre seçmek için plot'a tıkla"
 		return
 	end
-	if sel.isOwnPlot and sel.cellKind == "Building" and sel.cellId and string.sub(sel.cellId, 1, 6) == "House_" and sel.cellStatus == "Ev" then
+	if sel.isOwnPlot and sel.cellKind == "Building" and sel.cellId and string.sub(sel.cellId, 1, 6) == "House_" then
 		selectedHouseId = sel.cellId
-		upgradeBtn.Visible = true
+		refreshUpgradeButton()
 	end
 	local ownerTag = if sel.isOwnPlot
 		then "Kendi Köyün"
 		elseif sel.ownerName ~= "" then (sel.ownerName .. " Köyü")
 		else "Boş Arazi"
 	local statusTag = sel.cellStatus or "Boş"
-	infoLabel.Text = string.format("Plot #%d · (%d, %d) · %s · %s", sel.plotId, sel.gx, sel.gz, statusTag, ownerTag)
+	local det = sel.cellId and currentState.buildingDetails and currentState.buildingDetails[sel.cellId]
+	local incomeTag = ""
+	if det and (det.currentBaseGoldPerMin or 0) > 0 then
+		local pg = currentState.passiveGold or {}
+		if pg.taxationUnlocked then
+			incomeTag = string.format(" · +%.1f Altın/dk", det.currentGoldPerMin or 0)
+		else
+			incomeTag = string.format(" · %d Altın/dk (Vergi Kapalı)", det.currentBaseGoldPerMin or 0)
+		end
+	end
+	infoLabel.Text = string.format("Plot #%d · (%d, %d) · %s%s · %s", sel.plotId, sel.gx, sel.gz, statusTag, incomeTag, ownerTag)
 end)
 
 local function applyPlotData(plotData: any)

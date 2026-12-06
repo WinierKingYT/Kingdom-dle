@@ -112,4 +112,42 @@ function ModifierService.GetEffectiveGoldPerMinute(player: Player, baseGoldPerMi
 	return baseGoldPerMinute * ModifierService.GetGoldIncomeMultiplier(player)
 end
 
+-- W4 Military & Tower modifier hooks (forward-compatible for Military Skill Tree / Merge / W5)
+function ModifierService.GetSoldierDamage(_player: Player, unitType: string): number
+	local def = Config.SOLDIER_TYPES[unitType] or Config.SOLDIER_TYPES.Infantry
+	return def.damage
+end
+
+function ModifierService.GetSoldierMaxHealth(_player: Player, unitType: string): number
+	local def = Config.SOLDIER_TYPES[unitType] or Config.SOLDIER_TYPES.Infantry
+	return def.maxHp
+end
+
+function ModifierService.GetSoldierMoveSpeed(_player: Player, unitType: string): number
+	local def = Config.SOLDIER_TYPES[unitType] or Config.SOLDIER_TYPES.Infantry
+	return def.moveSpeed
+end
+
+function ModifierService.GetCampGuardCapacity(_player: Player, definitionId: string): number
+	local def = Config.BUILDINGS[definitionId]
+	if def and type(def.guardCapacity) == "number" then
+		return def.guardCapacity
+	end
+	return (Config.CAMP_GUARD and Config.CAMP_GUARD.MAX_GUARDS) or 5
+end
+
+function ModifierService.GetCampGuardRadius(_player: Player, _definitionId: string): number
+	return (Config.CAMP_GUARD and Config.CAMP_GUARD.GUARD_RADIUS) or 24
+end
+
+function ModifierService.GetTowerDamage(_player: Player, definitionId: string): number
+	local def = Config.BUILDINGS[definitionId]
+	return if def and type(def.towerDamage) == "number" then def.towerDamage else 0
+end
+
+function ModifierService.GetTowerRange(_player: Player, definitionId: string): number
+	local def = Config.BUILDINGS[definitionId]
+	return if def and type(def.towerRange) == "number" then def.towerRange else 0
+end
+
 return ModifierService

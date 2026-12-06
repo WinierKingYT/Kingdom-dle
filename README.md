@@ -1,10 +1,10 @@
 # Idle Kingdoms (Roblox / Luau)
 
-RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2.5D çok oyunculu köy kurma, açık dünya kaynak/kamp yönetimi ve medeniyet geliştirme oyunu prototipi.
+RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2.5D çok oyunculu köy kurma, açık dünya kaynak/kamp yönetimi, askeri otomasyon ve medeniyet geliştirme oyunu prototipi.
 
-- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-019`)
-- **Güncel Aşama:** **P1.1 (Regression Fix) & P2 (Passive Gold Economy)** tamamlandı ve canlı Studio Play'de doğrulandı.
-- **Sıradaki Aşama:** **W4–W5** (Ordu, Kamp Koruması & Savunma Kuleleri — kullanıcı onayıyla başlatılacak).
+- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-021`)
+- **Güncel Aşama:** **P2.1 (Plot/Kayıt Güvenliği) & W4 (Military Automation & Camp Guards)** tamamlandı ve canlı Studio Play'de doğrulandı.
+- **Sıradaki Aşama:** **W5** (Savunma Kuleleri & Dış Dünya Saldırı Mekanikleri — kullanıcı onayıyla başlatılacak).
 
 ## Temel Sistemler
 
@@ -12,9 +12,10 @@ RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2
 - **Tükenebilir Kaynaklar & Açık Dünya Bölgeleri:** Tükenebilir Ağaç (`50` Odun) ve Kaya (`60` Taş), tükenmez Tarla (`Farm`), `SharedForest` & `SharedQuarry` ortak bölgeleri ve izinli dış dünya üretim kampları (`LumberCamp`, `MiningCamp`, `CampPanel`, `pendingPlacement` güvenli yeniden yerleşim).
 - **Ekonomi & Pasif Altın (P2):** Sunucu otoriteli atomik `Wood`, `Stone`, `Food`, `Gold` cüzdanı (`EconomyService`), ana köydeki Evlerden (`Lv.1/2/3`: `5/10/15 Gold/dk`) tek merkezi sunucu döngüsüyle kesirli pasif altın üretimi (`PassiveIncomeService`).
 - **Civilization Skill Tree & Ortak Modifier (P1–P2):** Veri odaklı `SkillService` + `ModifierService` + `SkillTreeUI` (`WoodGatherSpeed`, `WorkerCarryCapacity`, `HouseCapacity`, `Taxation`, `TaxEfficiency`) ve veri odaklı bina sınırları.
+- **Askeri Otomasyon & Kamp Muhafızları (W4):** Üretim kamplarına muhafız atama (`maks 5/kamp`, `24 stud` savunma yarıçapı, `36 stud` takip sınırı), otomatik tehdit algılama ve göreve dönüş, çok hedefli PvE moblar (`Slime`, `ForestSlime`, `QuarrySlime`) + köy güvenli alan koruması, RTS sağ tık kamp muhafızlığı ve `CampPanel` savunma yönetimi.
 - **RNG & Koleksiyon:** Ana Kale varyantları (`KeepVariantBanner`) + Kral silah/zırh ekipmanları (`EquipmentBanner`), Shard ile doğrudan açma ve Slime ganimeti.
-- **Çift Kontrol & Playable King:** Basit + RTS kutu seçimi/sağ tık emir hattı (`UnitCommands`), 2.5D Playable King (`WASD`, `E`, `F`, `K`), Piyade & Okçu, Haydut Kampı & `Slime_1` PvE savaşı.
-- **Kalıcı Kayıt:** Schema v5 DataStore, atomik `UpdateAsync` oturum kilidi + `saveRevision`, yükleme/oturum doğrulaması ve Studio izolasyonu (`IdleKingdoms_Studio_V1`).
+- **Çift Kontrol & Playable King:** Basit + RTS kutu seçimi/sağ tık emir hattı (`UnitCommands`), 2.5D Playable King (`WASD`, `E`, `F`, `K`), Piyade & Okçu, Haydut Kampı PvE.
+- **Kalıcı Kayıt:** Schema v5 DataStore, `playerInitialized` koruması, `ReleaseSessionLockOnly`, atomik `UpdateAsync` oturum kilidi + `saveRevision` ve Studio izolasyonu (`IdleKingdoms_Studio_V1`).
 
 ## Geliştirme Ortamı ve Çalıştırma
 
@@ -27,33 +28,34 @@ RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2
 2. **Tek oyuncu testi (`Play / F5`):**
    - **Kamera:** Sağ/orta tık sürükleme veya `WASD` pan, fare tekerleği zoom, `H` / `[Köye Dön]`.
    - **Kral Kontrolü:** `K` ile aç/kapat, `WASD` yürü, `E` kaynak topla, `F` saldır.
-   - **Mod & Paneller:** `Mod: Basit / RTS`, `[İnşa]`, `[İşçiler]`, `[Ordu]`, `[Yetenekler]`, `[RNG]`, `[Ekipman]`, `[Rekabet]`.
+   - **Mod & Paneller:** `Mod: Basit / RTS`, `[İnşa]`, `[İşçiler]`, `[Ordu]`, `[Yetenekler]`, `[RNG]`, `[Ekipman]`, `[Rekabet]`, kamp tıklayınca `CampPanel` (`+1/-1 İşçi`, `+1/-1 Muhafız`).
 3. **İki oyunculu & Mobil Test:** `Test → Clients and Servers → 2 Players` ve `Test → Device`.
 
-## Proje Yapısı (`src/` — 21 Script)
+## Proje Yapısı (`src/` — 22 Script)
 
 ```text
 src/
   ReplicatedStorage/Shared/
-    Config.luau                # Dünya, bina, kaynak, ekonomi, RNG ve Skill Tree tanımları
+    Config.luau                # Dünya, bina, kaynak, ekonomi, RNG, Skill Tree & W4 Camp Guard tanımları
     GridMath.luau              # 12x12 yerel grid <-> dünya koordinat dönüşümleri
     UnitCommands.luau          # Ortak birim emir sözleşmesi ve doğrulama
   ServerScriptService/
-    Bootstrap.server.luau      # Sunucu yaşam döngüsü, oturum korumalı Remote'lar, 120 sn kayıt
+    Bootstrap.server.luau      # Sunucu yaşam döngüsü, oturum/init korumalı Remote'lar, 120 sn kayıt
     Services/
       PlotService.luau         # 4 plot tahsisi, 12x12 grid, korunan yollar, engel senkronu
-      NavigationService.luau   # Dünya-geneli 8 yönlü A* ve FollowPath
+      NavigationService.luau   # Dünya-geneli 8 yönlü A*, FollowPath ve rota sayaçları
       ResourceService.luau     # Tükenebilir/tükenmez kaynaklar ve ortak bölgeler
       EconomyService.luau      # Atomik Wood/Stone/Food/Gold cüzdanı ve doğrulama
       SkillService.luau        # Veri odaklı Civilization Skill Tree
-      ModifierService.luau     # Ortak additive/bounded stat modifier katmanı
+      ModifierService.luau     # Ortak additive/bounded stat modifier katmanı (+ W4 askeri kancalar)
       BuildingService.luau     # Ana köy binaları (Ev Lv.1-3, Kışla) ve açık dünya kampları
       PassiveIncomeService.luau# Merkezi pasif altın üretimi (kesirli birikim + FlushNow)
       UnitService.luau         # İşçi simülasyonu, kamp otomasyonu, WaitingForDropoff yük koruması
-      CombatService.luau       # Piyade/Okçu, Haydut Kampı ve Slime_1 PvE savaşı
+      CombatService.luau       # Piyade/Okçu, W4 kamp muhafızları, çok hedefli moblar ve Haydut Kampı
       KingService.luau         # 2.5D Playable King hareketi, toplama ve savaş
       RNGService.luau          # Genel Roll tabloları, Shard açma ve ekipman kuşanma
-      PlayerStateService.luau  # Schema v5 DataStore, oturum kilidi ve Studio izolasyonu
+      PlayerStateService.luau  # Schema v5 DataStore, ReleaseSessionLockOnly ve Studio izolasyonu
+      StudioTestSuite.luau     # Studio-only izole P2.1/W4 kabul ve 60 sn performans test modülü
   StarterPlayer/StarterPlayerScripts/
     CameraController.client.luau
     InputController.client.luau
@@ -63,7 +65,7 @@ src/
 
 ## Dokümanlar
 
-- [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) — V0.3 Dünya, Kaynak, Skill Tree ve Pasif Altın tasarımı
-- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-019`)
+- [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) — V0.3 Dünya, Kaynak, Skill Tree, Pasif Altın & W4 tasarımı
+- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-021`)
 - [PROJECT_STATUS.md](docs/PROJECT_STATUS.md) — Aşama durumu ve doğrulama kanıtları
 - [next.md](next.md) — Güncel dosya envanteri ve sıradaki aşamalar

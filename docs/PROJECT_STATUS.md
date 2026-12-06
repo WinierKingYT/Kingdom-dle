@@ -315,3 +315,31 @@
 - **20 Aktif İşçi Performans Testi (`P2-T19` + W2/P1 backlog):** `20` aktif işçi (`SharedForest` + `SharedQuarry` + `Food`), `300` kare (`5.0 sn`): **`avgFrameMs = 16.82 ms`**, **`p95FrameMs = 18.16 ms`**, `maxFrameMs = 56.97 ms` (ilk toplu rota atama karesi).
 - **Client UI Doğrulaması:** Üst bar canlı `Altın:0 (+0/dk · Vergi: Kapalı)` → `Altın:6 (+5/dk · Vergi: Açık)`; `SkillTreePanel` 5 kartı dinamik listeledi (`[Ekonomi] Vergi Sistemi`, `[Ekonomi] Vergi Verimliliği` kilitli → `Taxation` sonrası `Geliştir / 100 Altın`).
 - **Manuel Görsel Test Kalanlar:** Gerçek fare tıklamasıyla Ev seçip `Lv.1 → Lv.2 → Lv.3` çatı renk değişimini ve yükseltme butonundaki `5→10 / 10→15 Altın/dk` önizlemesini görsel doğrulamak, gerçek 2 istemcili Test Server (`T10/T15`) ve mobil emülasyon (`T14`).
+
+---
+
+## 22. P2.1 Safety Fix & W4 Military Automation Doğrulama Sonuçları (2026-12-06)
+
+### A. Rojo Derleme, Mükerrer Fonksiyon Taraması & Studio Senkronizasyonu
+- **P2.1 (`ba3a385`):** `rojo build default.project.json` OK (`370.420` bayt); canlı Studio senkronizasyonu doğrulandı.
+- **W4:** `rojo build default.project.json` OK (`429.279` bayt); 22 Luau dosyasının tamamında **0 mükerrer fonksiyon** doğrulandı.
+
+### B. P2.1 İzole DataStore & Plot Güvenliği (`W4-T21` — 0 Script Hatası)
+- 4/4 plot doluyken zengin kayıtlı 5. oyuncu bağlandığında: `fifthPlotWasNil = true`, `uninitSaveRejected = true` (`"Oyuncu servisleri başlatılmadığı için ilerleme kaydı engellendi"`), `uninitReqRejected = true`, `releaseLockOnlyOk = true`, ardından yeniden girişte `reloadStatusAfterFull = "Loaded"`, `allSavedDataPreserved = true` (Wood=321, Stone=210, Food=150, Gold=444, Age=2, 2 Ev, Skill Tree, Economy varyantı, IronSword, 90 Parça eksiksiz korundu).
+- P2 pasif ekonomi regresyon paketi (`RunP2VerifySuite`): tümü **PASS**.
+
+### C. W4 Kabul Testleri (`W4-T01..T22`) & İlk Oynanabilir Senaryo (Canlı Studio Play)
+- **Servis & İzole DataStore Testleri (`RunW4VerifySuite` — 21/21 PASS):**
+  - `T01` (kendi askerini kendi kampına atama), `T02` (5/5 muhafız sınırı), `T03` (başka oyuncu kampı/askeri reddi), `T04` (gerçek A\* ile kampa gidiş), `T05/T06` (otomatik hedefleme & menzilden hasar/ölüm), `T07` (mob askere hasar verdi), `T08` (Kral + muhafız ortak savaşı & ölü moba 2. hasar reddi), `T09` (tekil ölüm ödülü), `T10` (ölüm sonrası görev noktasına dönüş), `T11` (`36` stud takip sınırı aşılınca geri dönüş), `T12` (dinamik engel etrafından dolanma), `T13/T14` (manuel `HoldPosition` koruması & `ResumeAuto` ile devam), `T15` (ölen asker hem ordu hem kamp muhafız kapasitesinden düştü), `T16` (`pendingPlacement` kampına manuel muhafız reddi, kayıt restorasyonunda `Idle` koruma), `T17` (izole DataStore çıkış-girişte `2` muhafız üyeliği korundu), `T18` (çıkış temizliği), `T19/T20` (pasif Gold, Skill Tree & RNG regresyonsuz), `T22` (genel `AttackCamp` kamp muhafızlarını korudu).
+- **10 Adımlı İlk Oynanabilir Senaryo (`RunW4PlayableScenario` — Canlı Studio Play):**
+  - `LumberCamp` kurulumu (`workersAssigned = 2`, `guardsAssigned = 2`) → 2 muhafız gerçek A\* ile kampa yürüdü (`guardsWalkedToCamp = true`) → PvE Slime savunma alanına girdi → otomatik hedefleme & savaş (`autoEngaged = true`, `enemyCounterAttacked = true`, `enemyDefeated = true`) → muhafız görev noktasına döndü (`guardReturnedToPost = true`) → işçiler odun teslimatına devam etti (`woodBefore = 1965 → woodAfter = 1988`).
+
+### D. 60 Saniyelik Karma Performans & Kararlılık Ölçümü (`RunW4Perf60s` — Canlı Studio Play)
+- **Senaryo:** `20` aktif işçi (`SharedForest` + `SharedQuarry` + `Food` + `LumberCamp`), `10` başlangıç askeri (`2` kamp muhafızı grubu; savaş sonucu `8` hayatta), çoklu aktif mob (`Slime_1`, `ForestSlime_1`, `QuarrySlime_1`, `PerfMob_Forest`, `PerfMob_Quarry`), aktif pasif Gold (`+45 Gold` / 60 sn).
+- **Kare Süreleri (`60.13 sn`, `3.608` kare):** Ortalama **`16.66 ms`**, P95 **`18.03 ms`**, Maks **`21.03 ms`**.
+- **Navigasyon (`NavigationService`):** `229` rota hesabı (**`3.80 rota/sn`**), **`0` başarısız rota**.
+- **Ayrı NPC İşlem Maliyetleri:** `CombatService` = **`0.067 ms/kare`** (`242.59 ms` toplam), `UnitService` = **`0.217 ms/kare`** (`784.45 ms` toplam).
+
+### E. Client UI & Açık Manuel Testler
+- **Client UI Doğrulananlar:** `RequestState` canlı kamp DTO'su (`guardCount = 2`, `guardCapacity = 5`, `autoDefenseActive = true`, `guardStatusText = "Nöbette: 2"`); `CampPanel` üzerinde `CampDefenseLabel`, `CampAddGuardButton` (`+1 Muhafız`) ve `CampRemoveGuardButton` (`-1 Muhafız`) bileşenleri doğrulandı.
+- **Gerçekleştirilmeyen / Manuel Test Kalanlar:** Gerçek fare tıklamasıyla `CampPanel` açıp `+1/-1 Muhafız` butonlarına basma ve RTS modunda kutu seçili askerleri kendi kampına sağ tıkla atama görsel kontrolü; gerçek 2 istemcili Test Server (`T10/T15`) ve mobil emülasyon (`T14`).

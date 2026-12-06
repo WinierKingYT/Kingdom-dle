@@ -1,5 +1,5 @@
 -- ServerScriptService/Services/CombatService.luau
--- Server-authoritative PvE combat: soldiers, neutral bandit camp, and one-time conquest loot (S5)
+-- Server-authoritative PvE combat: soldiers, camp guards (W4), multi-target open-world mobs & bandit camp
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,11 +13,14 @@ local EconomyService = require(script.Parent.EconomyService)
 local BuildingService = require(script.Parent.BuildingService)
 local RNGService = require(script.Parent.RNGService)
 local NavigationService = require(script.Parent.NavigationService)
+local ResourceService = require(script.Parent.ResourceService)
+local ModifierService = require(script.Parent.ModifierService)
 
 local CombatService = {}
 
 type SoldierRecord = {
 	id: string,
+	persistentId: string,
 	unitType: string, -- "Infantry" | "Archer"
 	squadId: number,
 	ownerUserId: number,
@@ -27,12 +30,20 @@ type SoldierRecord = {
 	range: number,
 	moveSpeed: number,
 	attackInterval: number,
-	state: string, -- "Idle" | "Marching" | "Fighting" | "MovingToPoint" | "ReturningHome" | "Holding"
+	state: string, -- "Idle" | "Marching" | "Fighting" | "MovingToPoint" | "ReturningHome" | "Holding" | "MovingToGuard" | "Guarding" | "GuardChasing" | "GuardReturning"
 	targetId: string?, -- "EnemyCamp" or mob id e.g. "Slime_1"
 	targetGen: number?,
 	activeOrder: string,
 	orderSource: string,
 	autoEnabled: boolean,
+	assignedGuardCampId: string?,
+	guardPosition: Vector3?,
+	guardRadius: number,
+	maxChaseDistance: number,
+	guardScanTimer: number,
+	repathTimer: number,
+	lastTargetPos: Vector3?,
+	unreachableRetryTimer: number,
 	moveTargetPos: Vector3?,
 	path: { Vector3 }?,
 	pathIndex: number,
@@ -63,6 +74,13 @@ type MobRecord = {
 	spawnGen: number,
 	respawnTimer: number,
 	attackTimer: number,
+	scanTimer: number,
+	repathTimer: number,
+	lastTargetPos: Vector3?,
+	returningHome: boolean,
+	path: { Vector3 }?,
+	pathIndex: number,
+	pathNavVersion: number,
 	model: Model,
 	hpLabel: TextLabel,
 }
@@ -78,6 +96,28 @@ local damageKingCallback: ((number, number) -> ())? = nil
 local getKingPosCallback: ((number) -> Vector3?)? = nil
 local loopStarted = false
 
+local perfStepTotalSec = 0
+local perfStepCount = 0
+
+local GUARD_RING_OFFSETS = {
+	{ -2, -1 }, { 2, -1 }, { -2, 2 }, { 2, 2 },
+	{ 0, -2 }, { 1, 2 }, { -2, 0 }, { 2, 1 },
+}
+
+function CombatService.ResetPerfMetrics()
+	perfStepTotalSec = 0
+	perfStepCount = 0
+end
+
+function CombatService.GetPerfMetrics(): { totalMs: number, avgStepMs: number, steps: number }
+	local avg = if perfStepCount > 0 then (perfStepTotalSec / perfStepCount) * 1000 else 0
+	return {
+		totalMs = math.floor(perfStepTotalSec * 100000) / 100,
+		avgStepMs = math.floor(avg * 1000) / 1000,
+		steps = perfStepCount,
+	}
+end
+
 local function makePart(props: { [string]: any }): Part
 	local part = Instance.new("Part")
 	part.Anchored = true
@@ -88,6 +128,114 @@ local function makePart(props: { [string]: any }): Part
 		(part :: any)[k] = v
 	end
 	return part
+end
+
+local function getMobsFolder(): Folder?
+	local worldFolder = workspace:FindFirstChild("World")
+	if not worldFolder then
+		return nil
+	end
+	local mobsFolder = worldFolder:FindFirstChild("Mobs")
+	if not mobsFolder then
+		mobsFolder = Instance.new("Folder")
+		mobsFolder.Name = "Mobs"
+		mobsFolder.Parent = worldFolder
+	end
+	return mobsFolder :: Folder
+end
+
+local function spawnMobRecord(mobId: string, defId: string, customPos: Vector3?): MobRecord?
+	local sDef = Config.ENEMIES[defId]
+	local mobsFolder = getMobsFolder()
+	if not sDef or not mobsFolder then
+		return nil
+	end
+
+	-- Remove any existing mob with same ID cleanly
+	if mobs[mobId] then
+		if mobs[mobId].model then
+			mobs[mobId].model:Destroy()
+		end
+		mobs[mobId] = nil
+	end
+
+	local rawSpawn = customPos or sDef.spawnPos
+	local spawnPos = NavigationService.FindNearestWalkable(rawSpawn, 3) or rawSpawn
+
+	local mModel = Instance.new("Model")
+	mModel.Name = mobId
+	mModel:SetAttribute("MobId", mobId)
+
+	local bodyColor = if defId == "ForestSlime"
+		then Color3.fromRGB(52, 168, 72)
+		elseif defId == "QuarrySlime" then Color3.fromRGB(116, 134, 152)
+		else Color3.fromRGB(76, 212, 88)
+
+	local body = makePart({
+		Name = "SlimeBody",
+		Size = Vector3.new(3.2, 2.4, 3.2),
+		Position = spawnPos + Vector3.new(0, 1.2, 0),
+		Color = bodyColor,
+		Material = Enum.Material.SmoothPlastic,
+		Transparency = 0.15,
+		Parent = mModel,
+	})
+
+	local mbb = Instance.new("BillboardGui")
+	mbb.Size = UDim2.fromOffset(145, 26)
+	mbb.StudsOffset = Vector3.new(0, 3.0, 0)
+	mbb.AlwaysOnTop = true
+	mbb.MaxDistance = 260
+	mbb.Parent = body
+
+	local mlbl = Instance.new("TextLabel")
+	mlbl.Size = UDim2.fromScale(1, 1)
+	mlbl.BackgroundColor3 = Color3.fromRGB(28, 72, 34)
+	mlbl.BackgroundTransparency = 0.2
+	mlbl.TextColor3 = Color3.fromRGB(235, 255, 235)
+	mlbl.Font = Enum.Font.GothamBold
+	mlbl.TextSize = 12
+	mlbl.Text = string.format("%s · %d/%d", sDef.name, sDef.maxHp, sDef.maxHp)
+	mlbl.Parent = mbb
+	local mc = Instance.new("UICorner")
+	mc.CornerRadius = UDim.new(0, 6)
+	mc.Parent = mlbl
+
+	mModel.PrimaryPart = body
+	mModel.Parent = mobsFolder
+
+	local rec: MobRecord = {
+		id = mobId,
+		defId = sDef.id,
+		name = sDef.name,
+		hp = sDef.maxHp,
+		maxHp = sDef.maxHp,
+		damage = sDef.damage,
+		range = sDef.range,
+		aggroRange = sDef.aggroRange,
+		leashRange = sDef.leashRange,
+		moveSpeed = sDef.moveSpeed,
+		attackInterval = sDef.attackInterval,
+		respawnTime = sDef.respawnTime,
+		reward = sDef.reward,
+		spawnPos = spawnPos,
+		pos = spawnPos,
+		alive = true,
+		spawnGen = 1,
+		respawnTimer = 0,
+		attackTimer = 0,
+		scanTimer = 0,
+		repathTimer = 0,
+		lastTargetPos = nil,
+		returningHome = false,
+		path = nil,
+		pathIndex = 1,
+		pathNavVersion = 0,
+		model = mModel,
+		hpLabel = mlbl,
+	}
+	mobs[mobId] = rec
+	return rec
 end
 
 function CombatService.Init()
@@ -145,7 +293,7 @@ function CombatService.Init()
 	camp.PrimaryPart = tent
 	camp.Parent = worldFolder
 
-	-- Spawn repeatable open-world Slime mob (G2)
+	-- Spawn repeatable open-world mobs from Config.ENEMIES (G2 + W4)
 	local existingMobs = worldFolder:FindFirstChild("Mobs")
 	if existingMobs then existingMobs:Destroy() end
 	local mobsFolder = Instance.new("Folder")
@@ -153,67 +301,48 @@ function CombatService.Init()
 	mobsFolder.Parent = worldFolder
 
 	mobs = {}
-	local sDef = Config.ENEMIES.Slime
-	local mobId = "Slime_1"
-	local mModel = Instance.new("Model")
-	mModel.Name = mobId
-	mModel:SetAttribute("MobId", mobId)
+	for defId in pairs(Config.ENEMIES) do
+		spawnMobRecord(defId .. "_1", defId, nil)
+	end
+end
 
-	local body = makePart({
-		Name = "SlimeBody",
-		Size = Vector3.new(3.2, 2.4, 3.2),
-		Position = sDef.spawnPos + Vector3.new(0, 1.2, 0),
-		Color = Color3.fromRGB(76, 212, 88),
-		Material = Enum.Material.SmoothPlastic,
-		Transparency = 0.15,
-		Parent = mModel,
-	})
+-- Studio/test helper for deterministic PvE mob placement without breaking production spawns
+function CombatService.SpawnTestMob(mobId: string, defId: string, spawnPos: Vector3, customHp: number?): boolean
+	local rec = spawnMobRecord(mobId, defId, spawnPos)
+	if not rec then
+		return false
+	end
+	if type(customHp) == "number" and customHp > 0 then
+		rec.hp = customHp
+		rec.maxHp = customHp
+		rec.hpLabel.Text = string.format("%s · %d/%d", rec.name, rec.hp, rec.maxHp)
+	end
+	return true
+end
 
-	local mbb = Instance.new("BillboardGui")
-	mbb.Size = UDim2.fromOffset(140, 26)
-	mbb.StudsOffset = Vector3.new(0, 3.0, 0)
-	mbb.AlwaysOnTop = true
-	mbb.MaxDistance = 260
-	mbb.Parent = body
+function CombatService.RemoveTestMob(mobId: string)
+	local mob = mobs[mobId]
+	if mob then
+		if mob.model then
+			mob.model:Destroy()
+		end
+		mobs[mobId] = nil
+	end
+end
 
-	local mlbl = Instance.new("TextLabel")
-	mlbl.Size = UDim2.fromScale(1, 1)
-	mlbl.BackgroundColor3 = Color3.fromRGB(28, 72, 34)
-	mlbl.BackgroundTransparency = 0.2
-	mlbl.TextColor3 = Color3.fromRGB(235, 255, 235)
-	mlbl.Font = Enum.Font.GothamBold
-	mlbl.TextSize = 12
-	mlbl.Text = string.format("%s · %d/%d", sDef.name, sDef.maxHp, sDef.maxHp)
-	mlbl.Parent = mbb
-	local mc = Instance.new("UICorner")
-	mc.CornerRadius = UDim.new(0, 6)
-	mc.Parent = mlbl
-
-	mModel.PrimaryPart = body
-	mModel.Parent = mobsFolder
-
-	mobs[mobId] = {
-		id = mobId,
-		defId = sDef.id,
-		name = sDef.name,
-		hp = sDef.maxHp,
-		maxHp = sDef.maxHp,
-		damage = sDef.damage,
-		range = sDef.range,
-		aggroRange = sDef.aggroRange,
-		leashRange = sDef.leashRange,
-		moveSpeed = sDef.moveSpeed,
-		attackInterval = sDef.attackInterval,
-		respawnTime = sDef.respawnTime,
-		reward = sDef.reward,
-		spawnPos = sDef.spawnPos,
-		pos = sDef.spawnPos,
-		alive = true,
-		spawnGen = 1,
-		respawnTimer = 0,
-		attackTimer = 0,
-		model = mModel,
-		hpLabel = mlbl,
+function CombatService.GetMobInfo(mobId: string)
+	local mob = mobs[mobId]
+	if not mob then
+		return nil
+	end
+	return {
+		id = mob.id,
+		alive = mob.alive,
+		hp = mob.hp,
+		maxHp = mob.maxHp,
+		pos = mob.pos,
+		spawnPos = mob.spawnPos,
+		spawnGen = mob.spawnGen,
 	}
 end
 
@@ -222,15 +351,17 @@ function CombatService.DamageMob(attackerPlayer: Player, mobId: string, amount: 
 	if not mob or not mob.alive then
 		return false, "Hedef ölü veya geçersiz", false
 	end
-	if amount <= 0 then
+	if type(amount) ~= "number" or amount <= 0 then
 		return false, "Geçersiz hasar", false
 	end
 
 	mob.hp = math.max(0, mob.hp - amount)
 	local killed = false
 	if mob.hp <= 0 then
-		-- Atomic single death reward transition (G2-T08)
+		-- Atomic single death reward transition (G2-T08 / W4-T09)
 		mob.alive = false
+		mob.path = nil
+		mob.returningHome = false
 		mob.respawnTimer = mob.respawnTime
 		mob.hpLabel.Text = mob.name .. " (Yeniden doğuyor...)"
 		mob.model:PivotTo(CFrame.new(mob.spawnPos + Vector3.new(0, -30, 0)))
@@ -256,7 +387,7 @@ function CombatService.FindNearestAliveMob(pos: Vector3, maxRange: number): (str
 	local bestId: string? = nil
 	local bestDist = maxRange
 	for id, mob in pairs(mobs) do
-		if mob.alive then
+		if mob.alive and not ResourceService.IsInsideAnyPlot(mob.pos) then
 			local d = (mob.pos - pos).Magnitude
 			if d <= bestDist then
 				bestDist = d
@@ -265,6 +396,25 @@ function CombatService.FindNearestAliveMob(pos: Vector3, maxRange: number): (str
 		end
 	end
 	return bestId, if bestId then bestDist else nil
+end
+
+local function computeGuardPost(camp: BuildingService.CampRecord, slotIndex: number): Vector3
+	local cx, cz = NavigationService.WorldToNav(camp.worldPos)
+	local validPosts: { Vector3 } = {}
+	for _, off in ipairs(GUARD_RING_OFFSETS) do
+		local nx, nz = cx + off[1], cz + off[2]
+		if NavigationService.IsWalkableNav(nx, nz) then
+			local wp = NavigationService.NavToWorld(nx, nz, 0.5)
+			if not ResourceService.IsInsideAnyPlot(wp) then
+				table.insert(validPosts, wp)
+			end
+		end
+	end
+	if #validPosts > 0 then
+		local idx = ((math.max(1, slotIndex) - 1) % #validPosts) + 1
+		return validPosts[idx]
+	end
+	return NavigationService.FindNearestWalkable(camp.dropoffPos, 3) or camp.dropoffPos
 end
 
 local function spawnSoldierModel(ownerUserId: number, soldierId: string, pos: Vector3, armorColor: Color3): Model
@@ -306,6 +456,11 @@ end
 local function assignSoldierPath(s: SoldierRecord, goalPos: Vector3): boolean
 	local path, ok = NavigationService.ComputePath(s.pos, goalPos)
 	if ok and path then
+		local last = path[#path]
+		local exactGoal = Vector3.new(goalPos.X, 0.5, goalPos.Z)
+		if NavigationService.IsWalkableWorldPos(exactGoal) and (not last or (exactGoal - last).Magnitude > 0.5) then
+			table.insert(path, exactGoal)
+		end
 		s.path = path
 		s.pathIndex = 1
 		s.pathNavVersion = NavigationService.GetVersion()
@@ -344,12 +499,92 @@ local function stepSoldierMove(s: SoldierRecord, goalPos: Vector3, dt: number): 
 	return arrived, false
 end
 
+local function assignMobPath(mob: MobRecord, goalPos: Vector3): boolean
+	local path, ok = NavigationService.ComputePath(mob.pos, goalPos)
+	if ok and path then
+		local last = path[#path]
+		local exactGoal = Vector3.new(goalPos.X, 0.5, goalPos.Z)
+		if NavigationService.IsWalkableWorldPos(exactGoal) and not ResourceService.IsInsideAnyPlot(exactGoal) and (not last or (exactGoal - last).Magnitude > 0.5) then
+			table.insert(path, exactGoal)
+		end
+		mob.path = path
+		mob.pathIndex = 1
+		mob.pathNavVersion = NavigationService.GetVersion()
+		return true
+	end
+	mob.path = nil
+	mob.pathIndex = 1
+	return false
+end
+
+local function stepMobMove(mob: MobRecord, goalPos: Vector3, dt: number): (boolean, boolean)
+	local curVer = NavigationService.GetVersion()
+	if not mob.path then
+		if not assignMobPath(mob, goalPos) then
+			return false, true
+		end
+	elseif mob.pathNavVersion ~= curVer then
+		if NavigationService.IsPathBlocked(mob.path, mob.pathIndex) then
+			if not assignMobPath(mob, goalPos) then
+				return false, true
+			end
+		else
+			mob.pathNavVersion = curVer
+		end
+	end
+	local newPos, nextIdx, _, arrived = NavigationService.FollowPath(mob.pos, mob.path :: { Vector3 }, mob.pathIndex, mob.moveSpeed, dt)
+	-- Mobs must NEVER enter home village safe plots (W4 Section 8)
+	if ResourceService.IsInsideAnyPlot(newPos) then
+		mob.path = nil
+		return false, true
+	end
+	mob.pos = newPos
+	mob.pathIndex = nextIdx
+	mob.model:PivotTo(CFrame.new(mob.pos + Vector3.new(0, 1.2, 0)))
+	return arrived, false
+end
+
+local function findGuardThreat(camp: BuildingService.CampRecord, guardRadius: number): MobRecord?
+	local bestMob: MobRecord? = nil
+	local bestDist = guardRadius
+	for _, mob in pairs(mobs) do
+		if mob.alive and not ResourceService.IsInsideAnyPlot(mob.pos) then
+			local d = (mob.pos - camp.worldPos).Magnitude
+			if d <= bestDist then
+				bestDist = d
+				bestMob = mob
+			end
+		end
+	end
+	return bestMob
+end
+
+local function transitionGuardReturn(s: SoldierRecord)
+	s.targetId = nil
+	s.targetGen = nil
+	s.path = nil
+	s.lastTargetPos = nil
+	s.repathTimer = 0
+	s.unreachableRetryTimer = 0
+	if s.guardPosition then
+		s.state = "GuardReturning"
+	else
+		s.state = "Idle"
+	end
+end
+
 local function stepCombat(dt: number)
+	local perfT0 = os.clock()
 	local campPos = Config.ENEMY_CAMP.POSITION
+	local cg = Config.CAMP_GUARD
+
+	local dirtyPlayers: { [number]: Player } = {}
 
 	for userId, list in pairs(playerSoldiers) do
 		local player = Players:GetPlayerByUserId(userId)
-		if not player or #list == 0 then
+		-- Support both real Players and isolated Studio test mock owners
+		local ownerRef: any = player or { UserId = userId }
+		if #list == 0 then
 			continue
 		end
 
@@ -358,7 +593,143 @@ local function stepCombat(dt: number)
 
 		for i = #list, 1, -1 do
 			local s = list[i]
-			if s.state == "Marching" then
+			local guardCamp = if s.assignedGuardCampId then BuildingService.GetCamp(s.assignedGuardCampId) else nil
+
+			-- Camp lifecycle check for auto-enabled guards (W4 Section 12)
+			if s.assignedGuardCampId and s.autoEnabled then
+				if not guardCamp then
+					-- Camp removed: safely unassign to Idle
+					s.assignedGuardCampId = nil
+					s.guardPosition = nil
+					s.targetId = nil
+					s.targetGen = nil
+					s.path = nil
+					s.state = "Idle"
+					dirty = true
+					continue
+				elseif guardCamp.pendingPlacement then
+					-- Unplaced pending camp must NEVER run guard combat/movement (W4-T16)
+					if s.state ~= "Idle" then
+						s.targetId = nil
+						s.targetGen = nil
+						s.path = nil
+						s.state = "Idle"
+						dirty = true
+					end
+					continue
+				end
+			end
+
+			if s.state == "MovingToGuard" then
+				if not s.guardPosition then
+					s.state = "Idle"
+					dirty = true
+					continue
+				end
+				if s.unreachableRetryTimer > 0 then
+					s.unreachableRetryTimer -= dt
+					continue
+				end
+				local arrived, blocked = stepSoldierMove(s, s.guardPosition, dt)
+				if blocked then
+					s.path = nil
+					s.unreachableRetryTimer = cg.UNREACHABLE_RETRY_INTERVAL
+				elseif arrived then
+					s.path = nil
+					s.state = "Guarding"
+					s.guardScanTimer = 0
+					dirty = true
+				end
+			elseif s.state == "Guarding" then
+				if not s.autoEnabled or not guardCamp or guardCamp.pendingPlacement then
+					continue
+				end
+				s.guardScanTimer -= dt
+				if s.guardScanTimer <= 0 then
+					s.guardScanTimer = cg.SCAN_INTERVAL
+					local threat = findGuardThreat(guardCamp, s.guardRadius)
+					if threat then
+						s.targetId = threat.id
+						s.targetGen = threat.spawnGen
+						s.path = nil
+						s.lastTargetPos = nil
+						s.repathTimer = 0
+						s.unreachableRetryTimer = 0
+						s.state = "GuardChasing"
+						dirty = true
+					end
+				end
+			elseif s.state == "GuardChasing" then
+				if not s.autoEnabled or not guardCamp or guardCamp.pendingPlacement then
+					transitionGuardReturn(s)
+					dirty = true
+					continue
+				end
+				local mobTarget = s.targetId and mobs[s.targetId] or nil
+				local mobValid = mobTarget ~= nil
+					and mobTarget.alive
+					and mobTarget.spawnGen == s.targetGen
+					and not ResourceService.IsInsideAnyPlot(mobTarget.pos)
+					and (mobTarget.pos - guardCamp.worldPos).Magnitude <= s.maxChaseDistance
+					and (s.pos - guardCamp.worldPos).Magnitude <= s.maxChaseDistance
+
+				if not mobValid or not mobTarget then
+					transitionGuardReturn(s)
+					dirty = true
+					continue
+				end
+
+				local distToMob = (mobTarget.pos - s.pos).Magnitude
+				if distToMob <= s.range then
+					s.path = nil
+					s.state = "Fighting"
+					s.attackTimer = math.min(s.attackTimer, 0.2)
+					dirty = true
+				else
+					s.repathTimer -= dt
+					if s.unreachableRetryTimer > 0 then
+						s.unreachableRetryTimer -= dt
+						continue
+					end
+					local needRepath = (s.path == nil)
+						or (s.repathTimer <= 0 and (s.lastTargetPos == nil or (mobTarget.pos - s.lastTargetPos).Magnitude >= cg.REPATH_MOVE_THRESHOLD))
+					if needRepath then
+						s.repathTimer = cg.REPATH_INTERVAL
+						s.lastTargetPos = mobTarget.pos
+						if not assignSoldierPath(s, mobTarget.pos) then
+							s.unreachableRetryTimer = cg.UNREACHABLE_RETRY_INTERVAL
+							continue
+						end
+					end
+					local arrived, blocked = stepSoldierMove(s, mobTarget.pos, dt)
+					if blocked then
+						s.path = nil
+						s.unreachableRetryTimer = cg.UNREACHABLE_RETRY_INTERVAL
+					elseif arrived and (mobTarget.pos - s.pos).Magnitude > s.range then
+						s.path = nil
+					end
+				end
+			elseif s.state == "GuardReturning" then
+				if not s.guardPosition then
+					s.state = "Idle"
+					dirty = true
+					continue
+				end
+				if s.unreachableRetryTimer > 0 then
+					s.unreachableRetryTimer -= dt
+					continue
+				end
+				local arrived, blocked = stepSoldierMove(s, s.guardPosition, dt)
+				if blocked then
+					s.path = nil
+					s.unreachableRetryTimer = cg.UNREACHABLE_RETRY_INTERVAL
+				elseif arrived then
+					s.path = nil
+					s.state = "Guarding"
+					s.guardScanTimer = 0
+					dirty = true
+				end
+			elseif s.state == "Marching" then
 				local targetPos = campPos
 				local mobTarget = s.targetId and mobs[s.targetId] or nil
 				if s.targetId and s.targetId ~= "EnemyCamp" then
@@ -376,26 +747,70 @@ local function stepCombat(dt: number)
 						anyFighting = true
 					end
 				else
-					local _, blocked = stepSoldierMove(s, targetPos, dt)
+					-- Throttled repath for moving mob targets (W4 Section 10)
+					if mobTarget then
+						s.repathTimer -= dt
+						if s.unreachableRetryTimer > 0 then
+							s.unreachableRetryTimer -= dt
+							continue
+						end
+						local needRepath = (s.path == nil)
+							or (s.repathTimer <= 0 and (s.lastTargetPos == nil or (targetPos - s.lastTargetPos).Magnitude >= cg.REPATH_MOVE_THRESHOLD))
+						if needRepath then
+							s.repathTimer = cg.REPATH_INTERVAL
+							s.lastTargetPos = targetPos
+							if not assignSoldierPath(s, targetPos) then
+								s.unreachableRetryTimer = cg.UNREACHABLE_RETRY_INTERVAL
+								continue
+							end
+						end
+					end
+					local arrived, blocked = stepSoldierMove(s, targetPos, dt)
 					if blocked then
-						s.state = "Idle"
+						if mobTarget then
+							s.path = nil
+							s.unreachableRetryTimer = cg.UNREACHABLE_RETRY_INTERVAL
+						else
+							s.state = "Idle"
+							s.path = nil
+							dirty = true
+						end
+					elseif arrived and (targetPos - s.pos).Magnitude > s.range then
 						s.path = nil
-						dirty = true
 					end
 				end
 			elseif s.state == "Fighting" then
 				local mobTarget = s.targetId and mobs[s.targetId] or nil
 				if s.targetId and s.targetId ~= "EnemyCamp" then
-					if not mobTarget or not mobTarget.alive or mobTarget.spawnGen ~= s.targetGen then
-						s.state = "Idle"; s.targetId = nil; s.targetGen = nil; dirty = true; continue
+					local isGuardAuto = (s.assignedGuardCampId ~= nil and s.autoEnabled and guardCamp ~= nil and not guardCamp.pendingPlacement)
+					local leashBroken = false
+					if isGuardAuto and guardCamp and mobTarget then
+						if (mobTarget.pos - guardCamp.worldPos).Magnitude > s.maxChaseDistance
+							or (s.pos - guardCamp.worldPos).Magnitude > s.maxChaseDistance
+							or ResourceService.IsInsideAnyPlot(mobTarget.pos)
+						then
+							leashBroken = true
+						end
+					end
+					if not mobTarget or not mobTarget.alive or mobTarget.spawnGen ~= s.targetGen or leashBroken then
+						if isGuardAuto then
+							transitionGuardReturn(s)
+						else
+							s.state = "Idle"; s.targetId = nil; s.targetGen = nil; s.path = nil
+						end
+						dirty = true
+						continue
 					end
 					if (mobTarget.pos - s.pos).Magnitude > s.range + 1.5 then
-						s.state = "Marching"; continue
+						s.path = nil
+						s.repathTimer = 0
+						s.state = if isGuardAuto then "GuardChasing" else "Marching"
+						continue
 					end
 					s.attackTimer -= dt
 					if s.attackTimer <= 0 then
 						s.attackTimer = s.attackInterval
-						CombatService.DamageMob(player, mobTarget.id, s.damage)
+						CombatService.DamageMob(ownerRef, mobTarget.id, s.damage)
 						dirty = true
 					end
 				else
@@ -448,8 +863,8 @@ local function stepCombat(dt: number)
 		if not campConqueredByUser[userId] and (campHpByUser[userId] or Config.ENEMY_CAMP.MAX_HP) <= 0 then
 			campConqueredByUser[userId] = true
 			local reward = Config.ENEMY_CAMP.REWARD
-			EconomyService.AddResources(player, reward.Wood, reward.Stone, reward.Food)
-			RNGService.AddShards(player, 25)
+			EconomyService.AddResources(ownerRef, reward.Wood, reward.Stone, reward.Food)
+			RNGService.AddShards(ownerRef, 25)
 			for _, s in ipairs(list) do
 				if s.targetId == nil or s.targetId == "EnemyCamp" then
 					s.state = "Idle"
@@ -462,12 +877,12 @@ local function stepCombat(dt: number)
 			dirty = true
 		end
 
-		if dirty and onStateChangedCallback then
-			onStateChangedCallback(player)
+		if dirty and player then
+			dirtyPlayers[userId] = player
 		end
 	end
 
-	-- Step open-world repeatable mobs (G2: aggro, chase, attack, leash, respawn)
+	-- Step open-world repeatable mobs (W4: multi-target King + Soldiers/Guards, village safe-zone, obstacle-aware chase & return)
 	for _, mob in pairs(mobs) do
 		if not mob.alive then
 			mob.respawnTimer -= dt
@@ -476,57 +891,130 @@ local function stepCombat(dt: number)
 				mob.spawnGen += 1
 				mob.hp = mob.maxHp
 				mob.pos = mob.spawnPos
+				mob.path = nil
+				mob.returningHome = false
 				mob.hpLabel.Text = string.format("%s · %d/%d", mob.name, mob.hp, mob.maxHp)
 				mob.model:PivotTo(CFrame.new(mob.pos + Vector3.new(0, 1.2, 0)))
 			end
 			continue
 		end
 
-		-- Find nearest King within aggroRange
-		local targetUserId: number? = nil
-		local targetPos: Vector3? = nil
+		-- Evaluate valid live combat targets: Kings + Soldiers + Camp Guards outside home village safe plots
+		local bestKind: string? = nil -- "King" | "Soldier"
+		local bestUserId: number? = nil
+		local bestSoldierRef: SoldierRecord? = nil
+		local bestSoldierList: { SoldierRecord }? = nil
+		local bestSoldierIdx: number? = nil
+		local bestPos: Vector3? = nil
 		local bestDist = mob.aggroRange
+
 		if getKingPosCallback then
 			for _, p in ipairs(Players:GetPlayers()) do
 				local kPos = getKingPosCallback(p.UserId)
-				if kPos then
+				if kPos and not ResourceService.IsInsideAnyPlot(kPos) then
 					local d = (kPos - mob.pos).Magnitude
 					if d < bestDist and (kPos - mob.spawnPos).Magnitude <= mob.leashRange then
 						bestDist = d
-						targetUserId = p.UserId
-						targetPos = kPos
+						bestKind = "King"
+						bestUserId = p.UserId
+						bestPos = kPos
 					end
 				end
 			end
 		end
 
-		if targetUserId and targetPos then
-			local delta = targetPos - mob.pos
+		for uid, sList in pairs(playerSoldiers) do
+			for idx, s in ipairs(sList) do
+				if s.hp > 0 and not ResourceService.IsInsideAnyPlot(s.pos) then
+					local d = (s.pos - mob.pos).Magnitude
+					if d < bestDist and (s.pos - mob.spawnPos).Magnitude <= mob.leashRange then
+						bestDist = d
+						bestKind = "Soldier"
+						bestUserId = uid
+						bestSoldierRef = s
+						bestSoldierList = sList
+						bestSoldierIdx = idx
+						bestPos = s.pos
+					end
+				end
+			end
+		end
+
+		mob.repathTimer -= dt
+
+		if bestKind and bestUserId and bestPos then
+			mob.returningHome = false
+			local delta = bestPos - mob.pos
 			if delta.Magnitude <= mob.range then
+				mob.path = nil
 				mob.attackTimer -= dt
 				if mob.attackTimer <= 0 then
 					mob.attackTimer = mob.attackInterval
-					if damageKingCallback then
-						damageKingCallback(targetUserId, mob.damage)
+					if bestKind == "King" then
+						if damageKingCallback then
+							damageKingCallback(bestUserId, mob.damage)
+						end
+					elseif bestKind == "Soldier" and bestSoldierRef and bestSoldierList and bestSoldierIdx then
+						bestSoldierRef.hp -= mob.damage
+						if bestSoldierRef.hp <= 0 then
+							-- Soldier death: destroy model, remove from army & camp guard count (W4-T15)
+							bestSoldierRef.model:Destroy()
+							table.remove(bestSoldierList, bestSoldierIdx)
+						end
+						local ownerP = Players:GetPlayerByUserId(bestUserId)
+						if ownerP then
+							dirtyPlayers[bestUserId] = ownerP
+						end
 					end
 				end
 			else
-				local step = math.min(mob.moveSpeed * dt, 3)
-				local nextPos = mob.pos + delta.Unit * step
-				if NavigationService.IsWalkableWorldPos(nextPos) then
-					mob.pos = nextPos
-					mob.model:PivotTo(CFrame.new(mob.pos + Vector3.new(0, 1.2, 0)))
+				local needRepath = (mob.path == nil)
+					or (mob.repathTimer <= 0 and (mob.lastTargetPos == nil or (bestPos - mob.lastTargetPos).Magnitude >= cg.REPATH_MOVE_THRESHOLD))
+				if needRepath then
+					mob.repathTimer = cg.REPATH_INTERVAL
+					mob.lastTargetPos = bestPos
+					assignMobPath(mob, bestPos)
+				end
+				if mob.path then
+					local arrived, blocked = stepMobMove(mob, bestPos, dt)
+					if arrived or blocked then
+						mob.path = nil
+					end
 				end
 			end
 		else
-			-- Return to spawnPos if leashed
+			-- Obstacle-aware return to spawnPos via NavigationService (W4 Section 10)
 			local toHome = mob.spawnPos - mob.pos
-			if toHome.Magnitude > 1.0 then
-				mob.pos += toHome.Unit * math.min(mob.moveSpeed * dt, toHome.Magnitude)
-				mob.model:PivotTo(CFrame.new(mob.pos + Vector3.new(0, 1.2, 0)))
+			if toHome.Magnitude > 1.5 then
+				if (not mob.returningHome or not mob.path) and mob.repathTimer <= 0 then
+					mob.returningHome = true
+					mob.repathTimer = cg.REPATH_INTERVAL
+					assignMobPath(mob, mob.spawnPos)
+				end
+				if mob.path then
+					local arrived, blocked = stepMobMove(mob, mob.spawnPos, dt)
+					if arrived or blocked then
+						mob.path = nil
+						if arrived then
+							mob.returningHome = false
+						end
+					end
+				end
+			else
+				mob.path = nil
+				mob.returningHome = false
 			end
 		end
 	end
+
+	if onStateChangedCallback then
+		for _, p in pairs(dirtyPlayers) do
+			onStateChangedCallback(p)
+		end
+	end
+
+	perfStepTotalSec += (os.clock() - perfT0)
+	perfStepCount += 1
 end
 
 function CombatService.Start(onStateChanged: (Player) -> (), onDamageKing: ((number, number) -> ())?, onGetKingPos: ((number) -> Vector3?)?)
@@ -536,6 +1024,285 @@ function CombatService.Start(onStateChanged: (Player) -> (), onDamageKing: ((num
 	if not loopStarted then
 		loopStarted = true
 		RunService.Heartbeat:Connect(stepCombat)
+	end
+end
+
+local function createSoldierRecord(
+	player: Player,
+	plotOrigin: Vector3,
+	listCount: number,
+	typeKey: string,
+	squadId: number?,
+	forcedPersistentId: string?
+): SoldierRecord
+	local def = Config.SOLDIER_TYPES[typeKey] or Config.SOLDIER_TYPES.Infantry
+	nextSoldierSeq += 1
+	local sid = "Soldier_" .. tostring(nextSoldierSeq)
+	local pid = forcedPersistentId or ("S_" .. tostring(player.UserId) .. "_" .. tostring(nextSoldierSeq))
+	local angle = listCount * 0.8
+	local homePos = plotOrigin + Vector3.new(math.cos(angle) * 5, 0.5, -10 + math.sin(angle) * 3)
+	local model = spawnSoldierModel(player.UserId, sid, homePos, def.armorColor)
+	local maxHp = ModifierService.GetSoldierMaxHealth(player, def.id)
+	local dmg = ModifierService.GetSoldierDamage(player, def.id)
+	local spd = ModifierService.GetSoldierMoveSpeed(player, def.id)
+	local cg = Config.CAMP_GUARD
+
+	return {
+		id = sid,
+		persistentId = pid,
+		unitType = def.id,
+		squadId = squadId or def.defaultSquad,
+		ownerUserId = player.UserId,
+		hp = maxHp,
+		maxHp = maxHp,
+		damage = dmg,
+		range = def.range,
+		moveSpeed = spd,
+		attackInterval = def.attackInterval,
+		state = "Idle",
+		targetId = nil,
+		targetGen = nil,
+		activeOrder = "Stop",
+		orderSource = UnitCommands.Source.Auto,
+		autoEnabled = true,
+		assignedGuardCampId = nil,
+		guardPosition = nil,
+		guardRadius = cg.GUARD_RADIUS,
+		maxChaseDistance = cg.MAX_CHASE_DISTANCE,
+		guardScanTimer = 0,
+		repathTimer = 0,
+		lastTargetPos = nil,
+		unreachableRetryTimer = 0,
+		moveTargetPos = nil,
+		path = nil,
+		pathIndex = 1,
+		pathNavVersion = 0,
+		attackTimer = 0,
+		pos = homePos,
+		homePos = homePos,
+		model = model,
+	}
+end
+
+function CombatService.GetCampGuardCount(player: Player, campId: string): number
+	local count = 0
+	for _, s in ipairs(playerSoldiers[player.UserId] or {}) do
+		if s.hp > 0 and s.assignedGuardCampId == campId then
+			count += 1
+		end
+	end
+	return count
+end
+
+function CombatService.GetCampGuardSummary(player: Player, campId: string)
+	local camp = BuildingService.GetCamp(campId)
+	local cap = if camp then ModifierService.GetCampGuardCapacity(player, camp.definitionId) else Config.CAMP_GUARD.MAX_GUARDS
+	local total, guarding, fighting, moving, manual = 0, 0, 0, 0, 0
+	for _, s in ipairs(playerSoldiers[player.UserId] or {}) do
+		if s.hp > 0 and s.assignedGuardCampId == campId then
+			total += 1
+			if not s.autoEnabled then
+				manual += 1
+			elseif s.state == "Fighting" or s.state == "GuardChasing" then
+				fighting += 1
+			elseif s.state == "Guarding" then
+				guarding += 1
+			else
+				moving += 1
+			end
+		end
+	end
+
+	local autoActive = (total > 0 and camp ~= nil and not camp.pendingPlacement and (guarding + fighting + moving) > 0)
+	local statusText = "Savunmasız"
+	if camp and camp.pendingPlacement then
+		statusText = if total > 0 then string.format("Yerleşim bekliyor (%d muhafız)", total) else "Yerleşim bekliyor"
+	elseif total > 0 then
+		local parts = {}
+		if fighting > 0 then table.insert(parts, "Savaşta: " .. tostring(fighting)) end
+		if guarding > 0 then table.insert(parts, "Nöbette: " .. tostring(guarding)) end
+		if moving > 0 then table.insert(parts, "Yolda: " .. tostring(moving)) end
+		if manual > 0 then table.insert(parts, "Manuel: " .. tostring(manual)) end
+		statusText = table.concat(parts, " · ")
+	end
+
+	return {
+		guardCount = total,
+		guardCapacity = cap,
+		autoDefenseActive = autoActive,
+		guardingCount = guarding,
+		fightingCount = fighting,
+		movingCount = moving,
+		guardStatusText = statusText,
+	}
+end
+
+function CombatService.AssignSoldierToCamp(player: Player, soldierId: any, campId: any, allowPending: boolean?): (boolean, string?)
+	if type(soldierId) ~= "string" or type(campId) ~= "string" then
+		return false, "Geçersiz parametre"
+	end
+	local camp = BuildingService.GetCamp(campId)
+	if not camp or camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil"
+	end
+	if camp.pendingPlacement and not allowPending then
+		return false, "Bekleyen kampa yerleşmeden muhafız atanamaz"
+	end
+	local list = playerSoldiers[player.UserId]
+	if not list then
+		return false, "Asker bulunamadı"
+	end
+	local soldier: SoldierRecord? = nil
+	for _, s in ipairs(list) do
+		if s.id == soldierId and s.hp > 0 then
+			soldier = s
+			break
+		end
+	end
+	if not soldier then
+		return false, "Bu asker sana ait değil"
+	end
+	if soldier.assignedGuardCampId == campId then
+		return true, nil
+	end
+
+	local guardCap = ModifierService.GetCampGuardCapacity(player, camp.definitionId)
+	local currentCount = CombatService.GetCampGuardCount(player, campId)
+	if currentCount >= guardCap then
+		return false, string.format("Kamp muhafız kapasitesi dolu (%d/%d)", currentCount, guardCap)
+	end
+
+	soldier.assignedGuardCampId = campId
+	soldier.guardRadius = ModifierService.GetCampGuardRadius(player, camp.definitionId)
+	soldier.maxChaseDistance = Config.CAMP_GUARD.MAX_CHASE_DISTANCE
+	soldier.targetId = nil
+	soldier.targetGen = nil
+	soldier.moveTargetPos = nil
+	soldier.path = nil
+	soldier.lastTargetPos = nil
+	soldier.repathTimer = 0
+	soldier.unreachableRetryTimer = 0
+	soldier.activeOrder = "Guard"
+	soldier.orderSource = UnitCommands.Source.Auto
+	soldier.autoEnabled = true
+
+	if camp.pendingPlacement then
+		soldier.guardPosition = nil
+		soldier.state = "Idle"
+	else
+		soldier.guardPosition = computeGuardPost(camp, currentCount + 1)
+		soldier.state = "MovingToGuard"
+		assignSoldierPath(soldier, soldier.guardPosition)
+	end
+	return true, nil
+end
+
+function CombatService.UnassignSoldierFromCamp(player: Player, soldierId: any): (boolean, string?)
+	if type(soldierId) ~= "string" then
+		return false, "Geçersiz birim kimliği"
+	end
+	local list = playerSoldiers[player.UserId]
+	if not list then
+		return false, "Asker bulunamadı"
+	end
+	for _, s in ipairs(list) do
+		if s.id == soldierId then
+			s.assignedGuardCampId = nil
+			s.guardPosition = nil
+			s.targetId = nil
+			s.targetGen = nil
+			s.path = nil
+			s.lastTargetPos = nil
+			s.activeOrder = UnitCommands.Type.Stop
+			s.orderSource = UnitCommands.Source.Auto
+			s.autoEnabled = true
+			s.state = "Idle"
+			return true, nil
+		end
+	end
+	return false, "Bu asker sana ait değil"
+end
+
+function CombatService.CampAdjustGuard(player: Player, campId: any, delta: any): (boolean, string?)
+	if type(campId) ~= "string" or type(delta) ~= "number" or delta == 0 then
+		return false, "Geçersiz parametre"
+	end
+	local camp = BuildingService.GetCamp(campId)
+	if not camp or camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil"
+	end
+	local list = playerSoldiers[player.UserId] or {}
+	if delta > 0 then
+		if camp.pendingPlacement then
+			return false, "Bekleyen kampa yerleşmeden muhafız atanamaz"
+		end
+		-- Prefer Idle unassigned living soldier, then any autoEnabled unassigned soldier
+		for _, s in ipairs(list) do
+			if s.hp > 0 and s.assignedGuardCampId == nil and s.state == "Idle" then
+				return CombatService.AssignSoldierToCamp(player, s.id, campId, false)
+			end
+		end
+		for _, s in ipairs(list) do
+			if s.hp > 0 and s.assignedGuardCampId == nil and s.autoEnabled then
+				return CombatService.AssignSoldierToCamp(player, s.id, campId, false)
+			end
+		end
+		return false, "Kampa atanabilecek boşta asker yok"
+	else
+		for _, s in ipairs(list) do
+			if s.hp > 0 and s.assignedGuardCampId == campId then
+				return CombatService.UnassignSoldierFromCamp(player, s.id)
+			end
+		end
+		return false, "Kampta atanmış muhafız yok"
+	end
+end
+
+function CombatService.AssignSoldiersToCamp(player: Player, soldierIds: any, campId: any): (boolean, string?, number)
+	if type(soldierIds) ~= "table" or type(campId) ~= "string" then
+		return false, "Geçersiz parametre", 0
+	end
+	local applied = 0
+	local lastErr: string? = nil
+	local maxBatch = math.min(#soldierIds, 20)
+	for i = 1, maxBatch do
+		local sid = soldierIds[i]
+		if type(sid) == "string" and string.sub(sid, 1, 8) == "Soldier_" then
+			local ok, reason = CombatService.AssignSoldierToCamp(player, sid, campId, false)
+			if ok then
+				applied += 1
+			else
+				lastErr = reason
+			end
+		end
+	end
+	return applied > 0, if applied > 0 then nil else (lastErr or "Kampa asker atanamadı"), applied
+end
+
+function CombatService.RefreshCampGuards(player: Player, campId: string)
+	local camp = BuildingService.GetCamp(campId)
+	local slot = 0
+	for _, s in ipairs(playerSoldiers[player.UserId] or {}) do
+		if s.assignedGuardCampId == campId then
+			if not camp then
+				s.assignedGuardCampId = nil
+				s.guardPosition = nil
+				s.targetId = nil
+				s.targetGen = nil
+				s.path = nil
+				s.state = "Idle"
+			elseif not camp.pendingPlacement then
+				slot += 1
+				s.guardPosition = computeGuardPost(camp, slot)
+				if s.autoEnabled then
+					s.targetId = nil
+					s.targetGen = nil
+					s.path = nil
+					s.state = "MovingToGuard"
+					assignSoldierPath(s, s.guardPosition)
+				end
+			end
+		end
 	end
 end
 
@@ -553,36 +1320,28 @@ function CombatService.InitPlayer(player: Player, savedCombat: any?)
 		if type(savedCombat.soldiers) == "table" then
 			local plot = PlotService.GetPlotForPlayer(player)
 			if plot then
+				local list = playerSoldiers[player.UserId]
 				for _, sData in ipairs(savedCombat.soldiers) do
 					local typeKey = if type(sData.unitType) == "string" and Config.SOLDIER_TYPES[sData.unitType] then sData.unitType else "Infantry"
-					local def = Config.SOLDIER_TYPES[typeKey]
-					local list = playerSoldiers[player.UserId]
-					nextSoldierSeq += 1
-					local sid = "Soldier_" .. tostring(nextSoldierSeq)
-					local angle = (#list) * 0.8
-					local homePos = plot.origin + Vector3.new(math.cos(angle) * 5, 0.5, -10 + math.sin(angle) * 3)
-					local model = spawnSoldierModel(player.UserId, sid, homePos, def.armorColor)
-					table.insert(list, {
-						id = sid,
-						unitType = def.id,
-						squadId = tonumber(sData.squadId) or def.defaultSquad,
-						ownerUserId = player.UserId,
-						hp = def.maxHp,
-						maxHp = def.maxHp,
-						damage = def.damage,
-						range = def.range,
-						moveSpeed = def.moveSpeed,
-						attackInterval = def.attackInterval,
-						state = "Idle",
-						activeOrder = "Stop",
-						orderSource = UnitCommands.Source.Auto,
-						autoEnabled = true,
-						moveTargetPos = nil,
-						attackTimer = 0,
-						pos = homePos,
-						homePos = homePos,
-						model = model,
-					})
+					local rec = createSoldierRecord(
+						player,
+						plot.origin,
+						#list,
+						typeKey,
+						tonumber(sData.squadId),
+						if type(sData.id) == "string" then sData.id else nil
+					)
+					table.insert(list, rec)
+					-- Restore persistent camp guard intent cleanly (including pendingPlacement camps — W4 Section 15)
+					if type(sData.assignedGuardCampId) == "string" and BuildingService.GetCamp(sData.assignedGuardCampId) then
+						CombatService.AssignSoldierToCamp(player, rec.id, sData.assignedGuardCampId, true)
+						if sData.autoEnabled == false then
+							rec.autoEnabled = false
+							rec.orderSource = UnitCommands.Source.Manual
+							rec.path = nil
+							rec.state = "Idle"
+						end
+					end
 				end
 			end
 		end
@@ -593,10 +1352,15 @@ function CombatService.Serialize(player: Player)
 	local list = playerSoldiers[player.UserId] or {}
 	local savedSoldiers = {}
 	for _, s in ipairs(list) do
-		table.insert(savedSoldiers, {
-			unitType = s.unitType,
-			squadId = s.squadId,
-		})
+		if s.hp > 0 then
+			table.insert(savedSoldiers, {
+				id = s.persistentId,
+				unitType = s.unitType,
+				squadId = s.squadId,
+				assignedGuardCampId = s.assignedGuardCampId,
+				autoEnabled = s.autoEnabled,
+			})
+		end
 	end
 	return {
 		campConquered = campConqueredByUser[player.UserId] == true,
@@ -627,11 +1391,16 @@ function CombatService.GetSummary(player: Player)
 		if s.unitType == "Archer" then archCount += 1 else infCount += 1 end
 		table.insert(soldiers, {
 			id = s.id,
+			persistentId = s.persistentId,
 			unitType = s.unitType,
 			squadId = s.squadId,
 			state = s.state,
 			hp = s.hp,
 			maxHp = s.maxHp,
+			pos = s.pos,
+			assignedGuardCampId = s.assignedGuardCampId,
+			guardPosition = s.guardPosition,
+			targetId = s.targetId,
 			activeOrder = s.activeOrder,
 			orderSource = s.orderSource,
 			autoEnabled = s.autoEnabled,
@@ -676,42 +1445,14 @@ function CombatService.TrainSoldier(player: Player, unitType: any?): (boolean, s
 		return false, "Plot bulunamadı"
 	end
 
-	local list = playerSoldiers[player.UserId]
-	if not list then
-		list = {}
-		playerSoldiers[player.UserId] = list
+	local targetList = playerSoldiers[player.UserId]
+	if not targetList then
+		targetList = {}
+		playerSoldiers[player.UserId] = targetList
 	end
 
-	nextSoldierSeq += 1
-	local sid = "Soldier_" .. tostring(nextSoldierSeq)
-	local angle = (#list) * 0.8
-	local homePos = plot.origin + Vector3.new(math.cos(angle) * 5, 0.5, -10 + math.sin(angle) * 3)
-	local model = spawnSoldierModel(player.UserId, sid, homePos, def.armorColor)
-
-	table.insert(list, {
-		id = sid,
-		unitType = def.id,
-		squadId = def.defaultSquad,
-		ownerUserId = player.UserId,
-		hp = def.maxHp,
-		maxHp = def.maxHp,
-		damage = def.damage,
-		range = def.range,
-		moveSpeed = def.moveSpeed,
-		attackInterval = def.attackInterval,
-		state = "Idle",
-		activeOrder = "Stop",
-		orderSource = UnitCommands.Source.Auto,
-		autoEnabled = true,
-		moveTargetPos = nil,
-		path = nil,
-		pathIndex = 1,
-		pathNavVersion = 0,
-		attackTimer = 0,
-		pos = homePos,
-		homePos = homePos,
-		model = model,
-	})
+	local rec = createSoldierRecord(player, plot.origin, #targetList, def.id, def.defaultSquad, nil)
+	table.insert(targetList, rec)
 	return true, nil
 end
 
@@ -767,9 +1508,29 @@ function CombatService.IssueCommand(
 	if commandType == UnitCommands.Type.ResumeAuto then
 		soldier.autoEnabled = true
 		soldier.orderSource = UnitCommands.Source.Auto
+		soldier.targetId = nil
+		soldier.targetGen = nil
+		soldier.moveTargetPos = nil
+		soldier.path = nil
+		soldier.unreachableRetryTimer = 0
+		if soldier.assignedGuardCampId then
+			local camp = BuildingService.GetCamp(soldier.assignedGuardCampId)
+			if camp and not camp.pendingPlacement then
+				if not soldier.guardPosition then
+					soldier.guardPosition = computeGuardPost(camp, 1)
+				end
+				soldier.activeOrder = "Guard"
+				soldier.state = "GuardReturning"
+				assignSoldierPath(soldier, soldier.guardPosition :: Vector3)
+			else
+				soldier.state = "Idle"
+			end
+		end
 		return true, nil
 	elseif commandType == UnitCommands.Type.Stop or commandType == UnitCommands.Type.HoldPosition then
 		soldier.moveTargetPos = nil
+		soldier.targetId = nil
+		soldier.targetGen = nil
 		soldier.path = nil
 		soldier.pathIndex = 1
 		soldier.activeOrder = commandType
@@ -783,6 +1544,8 @@ function CombatService.IssueCommand(
 			return false, "Köye dönüş yolu kapalı"
 		end
 		soldier.moveTargetPos = nil
+		soldier.targetId = nil
+		soldier.targetGen = nil
 		soldier.path = path
 		soldier.pathIndex = 1
 		soldier.pathNavVersion = NavigationService.GetVersion()
@@ -801,6 +1564,8 @@ function CombatService.IssueCommand(
 		if not ok or not path then
 			return false, "Hedefe ulaşılamıyor"
 		end
+		soldier.targetId = nil
+		soldier.targetGen = nil
 		soldier.moveTargetPos = goal
 		soldier.path = path
 		soldier.pathIndex = 1
@@ -821,6 +1586,7 @@ function CombatService.IssueCommand(
 				return false, "Kampa giden yol kapalı"
 			end
 			soldier.targetId = "EnemyCamp"
+			soldier.targetGen = nil
 			soldier.moveTargetPos = nil
 			soldier.path = path
 			soldier.pathIndex = 1
@@ -841,6 +1607,9 @@ function CombatService.IssueCommand(
 			end
 			soldier.targetId = mob.id
 			soldier.targetGen = mob.spawnGen
+			soldier.lastTargetPos = mob.pos
+			soldier.repathTimer = Config.CAMP_GUARD.REPATH_INTERVAL
+			soldier.unreachableRetryTimer = 0
 			soldier.moveTargetPos = nil
 			soldier.path = path
 			soldier.pathIndex = 1
@@ -858,6 +1627,7 @@ function CombatService.IssueCommand(
 	return false, "Desteklenmeyen emir"
 end
 
+-- General army AttackCamp protects camp guards by default (W4 Section 11 & W4-T22)
 function CombatService.AttackCamp(player: Player): (boolean, string?)
 	if campConqueredByUser[player.UserId] then
 		return false, "Haydut Kampı zaten fethedildi"
@@ -868,13 +1638,21 @@ function CombatService.AttackCamp(player: Player): (boolean, string?)
 	end
 
 	local applied = 0
+	local skippedGuards = 0
 	for _, s in ipairs(list) do
+		if s.assignedGuardCampId ~= nil then
+			skippedGuards += 1
+			continue
+		end
 		local ok = CombatService.IssueCommand(player, s.id, UnitCommands.Type.Attack, nil, UnitCommands.Source.Manual)
 		if ok then
 			applied += 1
 		end
 	end
 	if applied == 0 then
+		if skippedGuards > 0 then
+			return false, "Tüm askerler kamp muhafızı olarak savunmada (yeni asker eğit veya RTS'den seç)"
+		end
 		return false, "Hiçbir askere saldırı emri verilemedi"
 	end
 	return true, nil

@@ -31,6 +31,7 @@ local equipItemFunc = Remotes:WaitForChild("EquipItem") :: RemoteFunction
 local kingGatherFunc = Remotes:WaitForChild("KingGather") :: RemoteFunction
 local kingAttackFunc = Remotes:WaitForChild("KingAttack") :: RemoteFunction
 local campAdjustWorkerFunc = Remotes:WaitForChild("CampAdjustWorker") :: RemoteFunction
+local campAdjustGuardFunc = Remotes:WaitForChild("CampAdjustGuard") :: RemoteFunction
 local toggleCampActiveFunc = Remotes:WaitForChild("ToggleCampActive") :: RemoteFunction
 local upgradeSkillFunc = Remotes:WaitForChild("UpgradeSkill") :: RemoteFunction
 local SkillTreeUI = require(script.Parent:WaitForChild("SkillTreeUI"))
@@ -581,12 +582,12 @@ addCorner(cancelBtn, 8)
 buildPanel.Size = UDim2.new(0, 270, 0, 226)
 buildPanel.Position = UDim2.new(1, -282, 1, -292)
 
--- W3 Camp Management Panel (opened by clicking an owned camp)
+-- W3/W4 Camp Management & Defense Panel (opened by clicking an owned camp)
 local selectedCampId: string? = nil
 local campPanel = Instance.new("Frame")
 campPanel.Name = "CampPanel"
-campPanel.Size = UDim2.new(0, 260, 0, 180)
-campPanel.Position = UDim2.new(0, 12, 1, -246)
+campPanel.Size = UDim2.new(0, 280, 0, 252)
+campPanel.Position = UDim2.new(0, 12, 1, -316)
 campPanel.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
 campPanel.BackgroundTransparency = 0.1
 campPanel.Visible = false
@@ -605,20 +606,35 @@ campTitleLabel.Text = "Üretim Kampı"
 campTitleLabel.Parent = campPanel
 
 local campStatsLabel = Instance.new("TextLabel")
-campStatsLabel.Size = UDim2.new(1, -16, 0, 54)
-campStatsLabel.Position = UDim2.new(0, 8, 0, 34)
+campStatsLabel.Name = "CampStatsLabel"
+campStatsLabel.Size = UDim2.new(1, -16, 0, 48)
+campStatsLabel.Position = UDim2.new(0, 8, 0, 32)
 campStatsLabel.BackgroundTransparency = 1
 campStatsLabel.TextXAlignment = Enum.TextXAlignment.Left
 campStatsLabel.TextWrapped = true
 campStatsLabel.Font = Enum.Font.GothamSemibold
-campStatsLabel.TextSize = 12
+campStatsLabel.TextSize = 11
 campStatsLabel.TextColor3 = Color3.fromRGB(210, 224, 240)
 campStatsLabel.Text = ""
 campStatsLabel.Parent = campPanel
 
+local campDefenseLabel = Instance.new("TextLabel")
+campDefenseLabel.Name = "CampDefenseLabel"
+campDefenseLabel.Size = UDim2.new(1, -16, 0, 36)
+campDefenseLabel.Position = UDim2.new(0, 8, 0, 82)
+campDefenseLabel.BackgroundTransparency = 1
+campDefenseLabel.TextXAlignment = Enum.TextXAlignment.Left
+campDefenseLabel.TextWrapped = true
+campDefenseLabel.Font = Enum.Font.GothamBold
+campDefenseLabel.TextSize = 11
+campDefenseLabel.TextColor3 = Color3.fromRGB(248, 168, 96)
+campDefenseLabel.Text = "Muhafız: 0/5 · Savunmasız"
+campDefenseLabel.Parent = campPanel
+
 local campAddBtn = Instance.new("TextButton")
-campAddBtn.Size = UDim2.new(0.46, 0, 0, 32)
-campAddBtn.Position = UDim2.new(0, 8, 0, 96)
+campAddBtn.Name = "CampAddWorkerButton"
+campAddBtn.Size = UDim2.new(0.46, 0, 0, 30)
+campAddBtn.Position = UDim2.new(0, 8, 0, 124)
 campAddBtn.BackgroundColor3 = Color3.fromRGB(52, 144, 82)
 campAddBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 campAddBtn.Font = Enum.Font.GothamBold
@@ -628,8 +644,9 @@ campAddBtn.Parent = campPanel
 addCorner(campAddBtn, 7)
 
 local campRemBtn = Instance.new("TextButton")
-campRemBtn.Size = UDim2.new(0.46, 0, 0, 32)
-campRemBtn.Position = UDim2.new(0.51, 0, 0, 96)
+campRemBtn.Name = "CampRemoveWorkerButton"
+campRemBtn.Size = UDim2.new(0.46, 0, 0, 30)
+campRemBtn.Position = UDim2.new(0.51, 0, 0, 124)
 campRemBtn.BackgroundColor3 = Color3.fromRGB(168, 72, 64)
 campRemBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 campRemBtn.Font = Enum.Font.GothamBold
@@ -638,9 +655,34 @@ campRemBtn.Text = "-1 İşçi"
 campRemBtn.Parent = campPanel
 addCorner(campRemBtn, 7)
 
+local campAddGuardBtn = Instance.new("TextButton")
+campAddGuardBtn.Name = "CampAddGuardButton"
+campAddGuardBtn.Size = UDim2.new(0.46, 0, 0, 30)
+campAddGuardBtn.Position = UDim2.new(0, 8, 0, 160)
+campAddGuardBtn.BackgroundColor3 = Color3.fromRGB(56, 118, 186)
+campAddGuardBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+campAddGuardBtn.Font = Enum.Font.GothamBold
+campAddGuardBtn.TextSize = 12
+campAddGuardBtn.Text = "+1 Muhafız"
+campAddGuardBtn.Parent = campPanel
+addCorner(campAddGuardBtn, 7)
+
+local campRemGuardBtn = Instance.new("TextButton")
+campRemGuardBtn.Name = "CampRemoveGuardButton"
+campRemGuardBtn.Size = UDim2.new(0.46, 0, 0, 30)
+campRemGuardBtn.Position = UDim2.new(0.51, 0, 0, 160)
+campRemGuardBtn.BackgroundColor3 = Color3.fromRGB(142, 74, 86)
+campRemGuardBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+campRemGuardBtn.Font = Enum.Font.GothamBold
+campRemGuardBtn.TextSize = 12
+campRemGuardBtn.Text = "-1 Muhafız"
+campRemGuardBtn.Parent = campPanel
+addCorner(campRemGuardBtn, 7)
+
 local campToggleBtn = Instance.new("TextButton")
+campToggleBtn.Name = "CampToggleButton"
 campToggleBtn.Size = UDim2.new(1, -16, 0, 32)
-campToggleBtn.Position = UDim2.new(0, 8, 0, 136)
+campToggleBtn.Position = UDim2.new(0, 8, 0, 200)
 campToggleBtn.BackgroundColor3 = Color3.fromRGB(64, 96, 148)
 campToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 campToggleBtn.Font = Enum.Font.GothamBold
@@ -672,8 +714,31 @@ local function refreshCampPanel()
 		"Kaynak: %s | İşçi: %d/%d\nYakın Kaynak: %d (%d kalan) | Durum: %s",
 		found.resourceType, found.workerCount, found.workerCapacity, found.nearbyNodes, found.nearbyRemaining, statusTxt
 	)
+	local gCount = found.guardCount or 0
+	local gCap = found.guardCapacity or Config.CAMP_GUARD.MAX_GUARDS
+	local autoTxt = if found.autoDefenseActive then "Oto Savunma: Açık" else "Oto Savunma: Kapalı"
+	local gStatus = found.guardStatusText or (if gCount == 0 then "Savunmasız" else "Görevde")
+	if gCount == 0 then
+		campDefenseLabel.TextColor3 = Color3.fromRGB(248, 128, 96)
+		campDefenseLabel.Text = string.format("Muhafız: 0/%d · SAVUNMASIZ\n%s", gCap, autoTxt)
+	else
+		campDefenseLabel.TextColor3 = Color3.fromRGB(142, 224, 178)
+		campDefenseLabel.Text = string.format("Muhafız: %d/%d · %s\nDurum: %s", gCount, gCap, autoTxt, gStatus)
+	end
 	campToggleBtn.Text = if found.pendingPlacement then "Yeniden Yerleştir" elseif found.active then "Üretimi Durdur" else "Üretime Devam Et"
 end
+
+campAddGuardBtn.Activated:Connect(function()
+	if not selectedCampId then return end
+	local ok, res = pcall(function() return campAdjustGuardFunc:InvokeServer(selectedCampId, 1) end)
+	feedbackEvent:Fire({ ok = ok and res and res.ok, text = if ok and res and res.ok then "Kampa +1 muhafız atandı" else ((res and res.reason) or "Muhafız atanamadı") })
+end)
+
+campRemGuardBtn.Activated:Connect(function()
+	if not selectedCampId then return end
+	local ok, res = pcall(function() return campAdjustGuardFunc:InvokeServer(selectedCampId, -1) end)
+	feedbackEvent:Fire({ ok = ok and res and res.ok, text = if ok and res and res.ok then "Kamptan 1 muhafız çıkarıldı" else ((res and res.reason) or "Muhafız çıkarılamadı") })
+end)
 
 campAddBtn.Activated:Connect(function()
 	if not selectedCampId then return end

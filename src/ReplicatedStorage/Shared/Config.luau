@@ -104,6 +104,7 @@ Config.BUILDINGS = {
 		cost = { Wood = 40, Stone = 15, Food = 0 },
 		maxCount = 1,
 		workerCapacity = 3,
+		guardCapacity = 5, -- W4 provisional guard cap
 		searchRadius = 30,
 		navigationBlocking = true,
 		maxLevel = 1,
@@ -121,11 +122,23 @@ Config.BUILDINGS = {
 		cost = { Wood = 50, Stone = 20, Food = 0 },
 		maxCount = 1,
 		workerCapacity = 3,
+		guardCapacity = 5, -- W4 provisional guard cap
 		searchRadius = 30,
 		navigationBlocking = true,
 		maxLevel = 1,
 		buildable = true,
 	},
+}
+
+-- W4 Military Automation & Camp Guards (provisional balance values)
+Config.CAMP_GUARD = {
+	MAX_GUARDS = 5,
+	GUARD_RADIUS = 24,
+	MAX_CHASE_DISTANCE = 36,
+	SCAN_INTERVAL = 0.5,
+	REPATH_INTERVAL = 0.75,
+	REPATH_MOVE_THRESHOLD = 4.0,
+	UNREACHABLE_RETRY_INTERVAL = 2.0,
 }
 
 Config.WORKER = {
@@ -271,6 +284,38 @@ Config.ENEMIES = {
 		respawnTime = 12,
 		spawnPos = Vector3.new(-18, 0.5, -18),
 		reward = { Wood = 15, Stone = 10, Food = 15, Shards = 5 },
+		equipDropChance = 0.35,
+		equipDropTable = "EquipmentBanner",
+	},
+	ForestSlime = {
+		id = "ForestSlime",
+		name = "Orman Slime",
+		maxHp = 75,
+		damage = 8,
+		attackInterval = 1.2,
+		range = 6,
+		aggroRange = 22,
+		leashRange = 36,
+		moveSpeed = 9,
+		respawnTime = 15,
+		spawnPos = Vector3.new(-132, 0.5, 24),
+		reward = { Wood = 20, Stone = 10, Food = 15, Shards = 6 },
+		equipDropChance = 0.35,
+		equipDropTable = "EquipmentBanner",
+	},
+	QuarrySlime = {
+		id = "QuarrySlime",
+		name = "Maden Slime",
+		maxHp = 85,
+		damage = 9,
+		attackInterval = 1.25,
+		range = 6,
+		aggroRange = 22,
+		leashRange = 36,
+		moveSpeed = 8.5,
+		respawnTime = 15,
+		spawnPos = Vector3.new(132, 0.5, 24),
+		reward = { Wood = 15, Stone = 20, Food = 15, Shards = 6 },
 		equipDropChance = 0.35,
 		equipDropTable = "EquipmentBanner",
 	},

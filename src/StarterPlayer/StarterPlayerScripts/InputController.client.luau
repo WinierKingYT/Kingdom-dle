@@ -17,6 +17,7 @@ local placeBuildingFunc = Remotes:WaitForChild("PlaceBuilding") :: RemoteFunctio
 local placeWorldCampFunc = Remotes:WaitForChild("PlaceWorldCamp") :: RemoteFunction
 local relocatePendingCampFunc = Remotes:WaitForChild("RelocatePendingCamp") :: RemoteFunction
 local assignWorkerFunc = Remotes:WaitForChild("AssignWorker") :: RemoteFunction
+local assignGuardsToCampFunc = Remotes:WaitForChild("AssignGuardsToCamp") :: RemoteFunction
 local issueUnitCommandFunc = Remotes:WaitForChild("IssueUnitCommand") :: RemoteFunction
 
 local localPlayer = Players.LocalPlayer
@@ -338,6 +339,44 @@ local function issueRTSContextCommand(screenPos: Vector2)
 		local ok, res = pcall(function() return issueUnitCommandFunc:InvokeServer(ids, "Gather", { resourceId = hit.cellEntry.id }) end)
 		if ok and res then feedbackEvent:Fire({ ok = res.ok, text = if res.ok then ("RTS: " .. hit.cellEntry.label .. " toplama emri") else (res.reason or "Toplama reddedildi") }) end
 		return
+	end
+
+	-- 2c. Right-click on own Production Camp with selected Soldiers -> Assign as Guards (W4 Section 13)
+	local campsFolder = world:FindFirstChild("Camps")
+	if campsFolder and result.Instance:IsDescendantOf(campsFolder) then
+		local cur: Instance? = result.Instance
+		local campId: string? = nil
+		local campOwner: number? = nil
+		while cur and cur ~= campsFolder do
+			if cur:IsA("Model") and cur:GetAttribute("CampId") then
+				campId = cur:GetAttribute("CampId") :: string
+				campOwner = cur:GetAttribute("OwnerUserId") :: number?
+				break
+			end
+			cur = cur.Parent
+		end
+		if campId then
+			if campOwner ~= localPlayer.UserId then
+				feedbackEvent:Fire({ ok = false, text = "Başka oyuncunun kampına muhafız atayamazsın" })
+				return
+			end
+			local soldierIds = {}
+			for _, uid in ipairs(ids) do
+				if string.sub(uid, 1, 8) == "Soldier_" then
+					table.insert(soldierIds, uid)
+				end
+			end
+			if #soldierIds > 0 then
+				local ok, res = pcall(function() return assignGuardsToCampFunc:InvokeServer(soldierIds, campId) end)
+				if ok and res then
+					feedbackEvent:Fire({
+						ok = res.ok,
+						text = if res.ok then string.format("RTS: %d asker kampa muhafız atandı", res.applied or #soldierIds) else (res.reason or "Muhafız atanamadı"),
+					})
+				end
+				return
+			end
+		end
 	end
 
 	-- 3. Right-click on ground -> Move

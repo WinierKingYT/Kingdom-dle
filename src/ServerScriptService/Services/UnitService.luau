@@ -57,6 +57,22 @@ local pendingRecruits: { [number]: number } = {}
 local nextWorkerSeq = 0
 local onStateChangedCallback: ((Player) -> ())? = nil
 local loopStarted = false
+local perfStepTotalSec = 0
+local perfStepCount = 0
+
+function UnitService.ResetPerfMetrics()
+	perfStepTotalSec = 0
+	perfStepCount = 0
+end
+
+function UnitService.GetPerfMetrics(): { totalMs: number, avgStepMs: number, steps: number }
+	local avg = if perfStepCount > 0 then (perfStepTotalSec / perfStepCount) * 1000 else 0
+	return {
+		totalMs = math.floor(perfStepTotalSec * 100000) / 100,
+		avgStepMs = math.floor(avg * 1000) / 1000,
+		steps = perfStepCount,
+	}
+end
 
 local function makePart(props: { [string]: any }): Part
 	local part = Instance.new("Part")
@@ -360,6 +376,7 @@ local function retargetOrWait(w: WorkerRecord)
 end
 
 local function stepSimulation(dt: number)
+	local perfT0 = os.clock()
 	for userId, list in pairs(playerWorkers) do
 		local player = Players:GetPlayerByUserId(userId)
 		if not player then
@@ -570,6 +587,8 @@ local function stepSimulation(dt: number)
 			onStateChangedCallback(player)
 		end
 	end
+	perfStepTotalSec += (os.clock() - perfT0)
+	perfStepCount += 1
 end
 
 function UnitService.Start(onStateChanged: (Player) -> ())

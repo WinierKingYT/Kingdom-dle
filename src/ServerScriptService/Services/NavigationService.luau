@@ -13,6 +13,17 @@ local MAX_ITERATIONS = 1600
 
 local obstacles: { [string]: string } = {}
 local navVersion = 1
+local pathsComputed = 0
+local pathsFailed = 0
+
+function NavigationService.ResetMetrics()
+	pathsComputed = 0
+	pathsFailed = 0
+end
+
+function NavigationService.GetMetrics(): { pathsComputed: number, pathsFailed: number }
+	return { pathsComputed = pathsComputed, pathsFailed = pathsFailed }
+end
 
 local function navKey(nx: number, nz: number): string
 	return tostring(nx) .. "," .. tostring(nz)
@@ -113,10 +124,12 @@ local DIRS = {
 
 -- 8-directional A* with corner-cutting prevention and bounded node budget
 function NavigationService.ComputePath(startPos: Vector3, goalPos: Vector3): ({ Vector3 }?, boolean)
+	pathsComputed += 1
 	local sx, sz = NavigationService.WorldToNav(startPos)
 	if not NavigationService.IsWalkableNav(sx, sz) then
 		local snapped = NavigationService.FindNearestWalkable(startPos, 2)
 		if not snapped then
+			pathsFailed += 1
 			return nil, false
 		end
 		sx, sz = NavigationService.WorldToNav(snapped)
@@ -126,6 +139,7 @@ function NavigationService.ComputePath(startPos: Vector3, goalPos: Vector3): ({ 
 	if not NavigationService.IsWalkableNav(gx, gz) then
 		local snapped = NavigationService.FindNearestWalkable(goalPos, 3)
 		if not snapped then
+			pathsFailed += 1
 			return nil, false
 		end
 		gx, gz = NavigationService.WorldToNav(snapped)
@@ -215,6 +229,7 @@ function NavigationService.ComputePath(startPos: Vector3, goalPos: Vector3): ({ 
 		end
 	end
 
+	pathsFailed += 1
 	return nil, false
 end
 

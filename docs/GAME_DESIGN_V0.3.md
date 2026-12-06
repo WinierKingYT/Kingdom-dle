@@ -67,7 +67,12 @@
   - **Kapsamlar (`scope`):** `Global`, `Worker`, `Soldier`, `King`, `Building`, `ResourceType`, `ProductionCamp`, `Economy`.
   - **Kural:** Aşırı üssel patlamayı önlemek için varsayılan birleştirme **toplamsal (additive)** ve üst sınırlı (**bounded**) olarak tasarlanır; servisler (`UnitService`, `BuildingService`, `CombatService`, `EconomyService`, `PassiveIncomeService`, `KingService`) ham sabit yerine birleşik efektif değeri okur.
 
-## 10. Onaylanan Geliştirme Sıralaması (P2 Sonrası)
-1. ~~**P1.1 — Regression Fix & P2 — Passive Gold Economy:**~~ Tamamlandı ve doğrulandı.
-2. **W4–W5 — Ordu, Kamp Koruması & Savunma Kuleleri** *(kullanıcı onayıyla başlatılacak)*.
+## 10. W4 — Askeri Otomasyon & Kamp Muhafızları (Uygulandı)
+- **Kamp Muhafızlığı (`Config.CAMP_GUARD`, geçici değerler):** Oyuncu mevcut askerlerini (Piyade/Okçu) kendi `LumberCamp` veya `MiningCamp` yapılarına muhafız olarak atayabilir (`maks 5 muhafız/kamp`, `24 stud` savunma yarıçapı, `36 stud` takip sınırı). Muhafız kapasitesi işçi kapasitesinden bağımsızdır ve toplam ordu kapasitesini artırmaz.
+- **Savunmacı Döngü & Çok Hedefli Moblar:** Muhafızlar `NavigationService` ile kamp çevresindeki ayrı görev noktalarına yürür, savunma alanındaki geçerli mobları (`Slime`, `ForestSlime`, `QuarrySlime`) otomatik hedefler, menzile girip savaşır; hedef ölünce veya `36` stud sınırını aşınca kamp görevine döner (kalıcı muhafızlık niyeti korunur). Moblar köy güvenli alanları dışındaki Kral, asker ve muhafızları hedefleyebilir ve engelleri dikkate alarak yuvalarına döner.
+- **Emir Önceliği:** Manuel RTS emirleri (`Move`, `Attack`, `Stop`, `HoldPosition`, `Return`) otomasyonu durdurur ama kamp üyeliğini silmez (`ResumeAuto` ile geri döner). Genel `AttackCamp` komutu varsayılan olarak kamp muhafızlarını korur.
+
+## 11. Onaylanan Geliştirme Sıralaması (W4 Sonrası)
+1. ~~**P1.1, P2, P2.1 & W4 (Military Automation & Camp Guards):**~~ Tamamlandı ve doğrulandı.
+2. **W5 — Savunma Kuleleri & Dış Dünya Saldırı Mekanikleri** *(kullanıcı onayıyla başlatılacak)*.
 3. **W6 — `WorldRunId` & Kalıcı Profil Ayrımı / Merge Altyapısı.**

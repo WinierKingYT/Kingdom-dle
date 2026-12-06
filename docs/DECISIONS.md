@@ -129,3 +129,20 @@
   3. **Merkezi `PassiveIncomeService`:** Bina başına döngü açılmaz; tek sunucu tick döngüsü (`TICK_INTERVAL = 1.0 sn`) gerçek `dt` ve kesirli birikim (`fractionalGold`, `EPSILON = 1e-9`) ile çalışır (tick aralığından bağımsız kesin toplam). Bina/yetenek değişimi öncesi `FlushNow` çağrılarak yeni oran yalnızca sonraki süreye uygulanır.
   4. **Economy Skill Tree & Modifier Ayrımı:** `Taxation` (`60 Odun + 40 Taş`, Altın ön koşulu yok) ve `TaxEfficiency` (`Lv.1..5`, `+%10/lv`, `100 × hedef seviye Altın`) eklendi. `ModifierService` doğal kaynak RNG `productionMult` bonusunu pasif `Gold` üretiminden kesin olarak ayrı tutar.
   5. **AFK, Offline & Schema v5:** Online/AFK iken pasif altın üretimi sürer, çıkışta durur; offline `Gold` üretimi P2'de uygulanmaz (W6'da değerlendirilecek). `PlayerStateService` `SCHEMA_VERSION = 5` migration ile `Gold` alanı olmayan eski kayıtları sıfırlamadan `Gold = 0` olarak yükler.
+
+## DEC-020: P2.1 Plot & Kayıt Güvenliği (`ReleaseSessionLockOnly` & `StudioTestSuite`)
+- **Tarih:** 2026-12-06
+- **Bağlam:** 4 plot doluyken 5. oyuncu bağlandığında DataStore kilidi alındıktan sonra boş plot bulunamadığı için başlatılmamış servislerle `SavePlayer` çağrılması mevcut kaydı sıfırlama riski taşıyordu.
+- **Kararlar:**
+  1. `PlayerStateService` üzerinde `playerInitialized` durumu eklendi (`MarkInitialized`/`IsInitialized`). Tam olarak başlatılmamış oyuncu için `SavePlayer` reddedilir ve `requireSession` tüm Remote'ları engeller.
+  2. `ReleaseSessionLockOnly` yalnızca `sessionId` ve `sessionLockExpiresAt` alanlarını sahiplik + `saveRevision` doğrulamasıyla temizler; kayıtlı ilerlemeye dokunmaz.
+  3. `Bootstrap.onPlayerAdded` servis kurulumunu `pcall` ile korur; `NoFreePlot` veya kurulum hatasında tüm geçici servisler temizlenir ve yalnızca kilit bırakılır.
+  4. Studio-only test akışları `Services/StudioTestSuite.luau` modülüne ayrılarak `Bootstrap.server.luau` büyümesi sınırlandı.
+
+## DEC-021: W4 Askeri Otomasyon, Kamp Muhafızları & Çok Hedefli Moblar
+- **Tarih:** 2026-12-06
+- **Kararlar:**
+  1. **Kamp Muhafız Modeli:** Her asker kalıcı görev niyetini (`persistentId`, `assignedGuardCampId`, `autoEnabled`) geçici hedeften (`targetId`, `targetGen`) ayrı tutar. `Config.CAMP_GUARD` (`MAX_GUARDS = 5`, `GUARD_RADIUS = 24`, `MAX_CHASE_DISTANCE = 36`, `SCAN_INTERVAL = 0.5 sn`, `REPATH_INTERVAL = 0.75 sn`) veri odaklıdır ve `ModifierService` üzerinden gelecekteki Skill Tree / Merge / W5 kule istatistiklerine hazırdır.
+  2. **Çok Hedefli Moblar & Güvenli Köy Sınırı:** `CombatService` mob hedeflemesi Kral + askerler + kamp muhafızlarını birlikte değerlendirir; `ResourceService.IsInsideAnyPlot` ile mobların ana köy içine girmesi engellenir; takip ve yuvaya dönüş `NavigationService` A\* + son yakın menzil adımıyla engellere saygılı yürür.
+  3. **Emir Önceliği:** Genel `AttackCamp` çağrısı varsayılan olarak kamp muhafızlarını korur (`assignedGuardCampId ~= nil` atlanır); manuel RTS emirleri otomasyonu durdurur ama kamp üyeliğini korur (`ResumeAuto` ile devam eder).
+  4. **Kayıt & Yaşam Döngüsü:** Asker kayıtları Schema v5 uyumlu biçimde `assignedGuardCampId` ve `autoEnabled` saklar (geçici model/hedef/rota kaydedilmez); `pendingPlacement` kampında muhafızlık üyeliği korunur ama savaş/hareket başlatılmaz.

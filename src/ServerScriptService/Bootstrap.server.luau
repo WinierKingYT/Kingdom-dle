@@ -53,6 +53,8 @@ local kingAttackFunc = ensureRemote("RemoteFunction", "KingAttack") :: RemoteFun
 local placeWorldCampFunc = ensureRemote("RemoteFunction", "PlaceWorldCamp") :: RemoteFunction
 local relocatePendingCampFunc = ensureRemote("RemoteFunction", "RelocatePendingCamp") :: RemoteFunction
 local campAdjustWorkerFunc = ensureRemote("RemoteFunction", "CampAdjustWorker") :: RemoteFunction
+local campAdjustGuardFunc = ensureRemote("RemoteFunction", "CampAdjustGuard") :: RemoteFunction
+local assignGuardsToCampFunc = ensureRemote("RemoteFunction", "AssignGuardsToCamp") :: RemoteFunction
 local toggleCampActiveFunc = ensureRemote("RemoteFunction", "ToggleCampActive") :: RemoteFunction
 local upgradeSkillFunc = ensureRemote("RemoteFunction", "UpgradeSkill") :: RemoteFunction
 local requestLeaderboardFunc = ensureRemote("RemoteFunction", "RequestLeaderboard") :: RemoteFunction
@@ -103,6 +105,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		if not c.pendingPlacement then
 			nearCount, nearRem = ResourceService.GetRegionAreaStats(c.regionId, c.resourceType, c.worldPos, c.searchRadius)
 		end
+		local gSum = CombatService.GetCampGuardSummary(player, c.id)
 		table.insert(campList, {
 			id = c.id,
 			definitionId = c.definitionId,
@@ -114,6 +117,10 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 			pendingPlacement = c.pendingPlacement == true,
 			workerCount = UnitService.GetCampWorkerCount(player, c.id),
 			workerCapacity = c.workerCapacity,
+			guardCount = gSum.guardCount,
+			guardCapacity = gSum.guardCapacity,
+			autoDefenseActive = gSum.autoDefenseActive,
+			guardStatusText = gSum.guardStatusText,
 			nearbyNodes = nearCount,
 			nearbyRemaining = nearRem,
 			worldPos = c.worldPos,
@@ -194,7 +201,9 @@ local function broadcastLeaderboard()
 end
 
 local function pushState(player: Player, offlineGain: any?)
-	stateUpdatedEvent:FireClient(player, buildStatePayload(player, offlineGain))
+	if typeof(player) == "Instance" and player:IsA("Player") then
+		stateUpdatedEvent:FireClient(player, buildStatePayload(player, offlineGain))
+	end
 	broadcastLeaderboard()
 end
 
@@ -614,6 +623,7 @@ relocatePendingCampFunc.OnServerInvoke = function(player: Player, campId: any, w
 	local ok, reason, camp = BuildingService.TryRelocatePendingCamp(player, campId, worldPos)
 	if ok and camp then
 		UnitService.RefreshCampDropoff(player, camp.id, camp.dropoffPos)
+		CombatService.RefreshCampGuards(player, camp.id)
 	end
 	local st = buildStatePayload(player, nil)
 	if ok then
@@ -631,6 +641,28 @@ campAdjustWorkerFunc.OnServerInvoke = function(player: Player, campId: any, delt
 		stateUpdatedEvent:FireClient(player, st)
 	end
 	return { ok = ok, reason = reason, state = st }
+end
+
+campAdjustGuardFunc.OnServerInvoke = function(player: Player, campId: any, delta: any)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason = CombatService.CampAdjustGuard(player, campId, delta)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, state = st }
+end
+
+assignGuardsToCampFunc.OnServerInvoke = function(player: Player, soldierIds: any, campId: any)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr, applied = 0 } end
+	local ok, reason, applied = CombatService.AssignSoldiersToCamp(player, soldierIds, campId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, applied = applied, state = st }
 end
 
 toggleCampActiveFunc.OnServerInvoke = function(player: Player, campId: any)

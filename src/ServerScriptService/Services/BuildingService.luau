@@ -26,6 +26,7 @@ export type CampRecord = {
 	workerCapacity: number,
 	searchRadius: number,
 	active: boolean,
+	pendingPlacement: boolean?,
 	navCells: { Vector3 },
 	model: Model?,
 }
@@ -505,7 +506,7 @@ function BuildingService.SerializeCamps(player: Player)
 	return out
 end
 
--- Restore saved camps; if saved spot is occupied, find a safe fallback spot in the same region (W3-T22)
+-- Restore saved camps; if saved spot is occupied, find a safe fallback spot or keep as pendingPlacement (W3.1)
 function BuildingService.InitCamps(player: Player, savedCamps: { any }?)
 	playerCamps[player.UserId] = {}
 	if type(savedCamps) ~= "table" then
@@ -515,10 +516,16 @@ function BuildingService.InitCamps(player: Player, savedCamps: { any }?)
 		local def = type(sc.definitionId) == "string" and Config.BUILDINGS[sc.definitionId]
 		local regId = type(sc.regionId) == "string" and sc.regionId
 		if def and def.worldPlacement and regId and Config.REGIONS[regId] then
+			-- Sync nextCampSeq past loaded camp ID suffix to prevent future ID collisions (W3.1)
+			if type(sc.id) == "string" then
+				local suffix = tonumber(string.match(sc.id, "_(%d+)$"))
+				if suffix and suffix >= nextCampSeq then
+					nextCampSeq = suffix + 1
+				end
+			end
 			local targetPos = Vector3.new(tonumber(sc.x) or 0, 0.5, tonumber(sc.z) or 0)
 			local okFoot, cells, dropoff = validateCampFootprint(targetPos, regId)
 			if not okFoot then
-				-- Fallback: search for a safe free spot inside the same region
 				local b = Config.REGIONS[regId].WorldBounds
 				for _ = 1, 40 do
 					local rx = math.random(b.MinX + 6, b.MaxX - 6)
@@ -531,6 +538,27 @@ function BuildingService.InitCamps(player: Player, savedCamps: { any }?)
 			end
 			if okFoot and cells and dropoff then
 				createCampInternal(player, def, regId, cells, dropoff, sc.id, tonumber(sc.level) or 1, sc.active ~= false)
+			else
+				-- Never silently delete saved camp: preserve as pendingPlacement in memory & saves (W3.1)
+				local campId = if type(sc.id) == "string" then sc.id else (def.id .. "_" .. tostring(player.UserId) .. "_" .. tostring(nextCampSeq + 1))
+				local pendingCamp: CampRecord = {
+					id = campId,
+					definitionId = def.id,
+					level = tonumber(sc.level) or 1,
+					ownerUserId = player.UserId,
+					regionId = regId,
+					resourceType = def.resourceType,
+					worldPos = targetPos,
+					dropoffPos = targetPos,
+					workerCapacity = def.workerCapacity or 3,
+					searchRadius = def.searchRadius or 30,
+					active = false,
+					pendingPlacement = true,
+					navCells = {},
+					model = nil,
+				}
+				table.insert(playerCamps[player.UserId], pendingCamp)
+				campsById[campId] = pendingCamp
 			end
 		end
 	end

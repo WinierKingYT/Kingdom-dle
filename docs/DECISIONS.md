@@ -71,3 +71,10 @@
 - **Tarih:** 2026-12-06
 - **G3.1:** `RNGService` kaynak harcamadan önce tüm tablo girişlerini doğrular, `requestId` uzunluğunu (`<= 64`) kontrol eder ve `Serialize` sırasında koleksiyonun derin kopyasını alır; `HUDController` her Roll tıklamasında benzersiz `requestId` gönderir.
 - **G4:** `Config.GetContentDef` ile `KeepVariant`, `Weapon` (`WoodenSword`, `IronSword`, `RoyalSword`) ve `Armor` (`LeatherArmor`, `IronArmor`, `RoyalArmor`) tek ortak içerik kataloğunda birleştirildi. `RNGService.RollTable` hem `KeepVariantBanner` hem `EquipmentBanner` için ortak çalışır; `Slime` ölümünde `%35` olasılıkla `GrantMobLoot` tetiklenir. `KingService.RefreshStats` zırh değişiminde `math.min(hp, maxHp)` uygular (sınırsız can yenileme engellendi). `PlayerStateService` `SCHEMA_VERSION = 3` migration ile eski kayıtlara başlangıç ekipmanlarını ekler.
+
+## DEC-013: V0.3 Dünya, Tükenebilir Kaynak & `WorldRunId` Mimarisi (W0)
+- **Tarih:** 2026-12-06
+- **Kararlar:**
+  1. **İnşaat İzni Modeli:** Ana köy güvenli inşaat alanı + açık dünyada bölge izinli üretim kampları (Oduncu/Madenci Kampı) ve kuleler (Yaklaşım 1). Sınırsız dünya inşaatı uygulanmaz.
+  2. **Tükenebilir Kaynaklar (`ResourceService`):** Ağaç (`50` Odun) ve Kaya (`60` Taş) atomik kapasite tüketir; tükendiğinde model ve `NavigationService` engeli kaldırılır, yeni benzersiz kimlikle uygun boş noktada yeniden doğar. Tarla (`Farm`) tükenmez düzenli üretim olarak ayrılır.
+  3. **Kalıcı Profil vs `WorldRunId`:** Mevcut DataStore şeması bozulmadan W6'da `permanent` + `activeWorldRun` ayrımına geçilecektir; ilk aşamada `TeleportService`/`MemoryStoreService` bağımlılığı eklenmez.

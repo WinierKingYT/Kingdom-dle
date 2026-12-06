@@ -87,11 +87,15 @@ ResourceService.InitSharedRegions()
 CombatService.Init()
 BuildingService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
 PlayerStateService.SetServerWorldRunId(WorldSessionService.GetServerWorldRunId())
+UnitService.SetCivGenProvider(PlayerStateService.GetCivGeneration)
 
 local function requireSession(player: Player): (boolean, string?)
 	if not PlayerStateService.IsSessionActive(player) or not PlayerStateService.IsInitialized(player) then
 		local status, err = PlayerStateService.GetLoadStatus(player)
 		return false, err or ("Oturum hazır değil (" .. tostring(status) .. ")")
+	end
+	if PlayerStateService.IsTransitionUnknown(player) then
+		return false, "Geçiş sonucu doğrulanıyor; lütfen yeniden bağlan"
 	end
 	if WorldSessionService.IsTransitionInProgress(player) then
 		return false, "Dünya geçişi devam ediyor"
@@ -411,7 +415,10 @@ local function onPlayerRemoving(player: Player)
 	local userId = player.UserId
 	lastCommandAt[userId] = nil
 	if PlayerStateService.IsSessionActive(player) then
-		if PlayerStateService.IsInitialized(player) then
+		if WorldSessionService.IsTransitionInProgress(player) or PlayerStateService.IsTransitionUnknown(player) then
+			-- W6.3 / M1-T20: Never overwrite a potentially committed transition during exit; release lock only if safe
+			PlayerStateService.ReleaseSessionLockOnly(player)
+		elseif PlayerStateService.IsInitialized(player) then
 			local ok, err = PlayerStateService.SavePlayer(player, true)
 			if not ok then
 				warn("[IdleKingdoms] Final exit save failed for", player.Name, err)
@@ -428,7 +435,9 @@ end
 game:BindToClose(function()
 	for _, player in ipairs(Players:GetPlayers()) do
 		if PlayerStateService.IsSessionActive(player) then
-			if PlayerStateService.IsInitialized(player) then
+			if WorldSessionService.IsTransitionInProgress(player) or PlayerStateService.IsTransitionUnknown(player) then
+				PlayerStateService.ReleaseSessionLockOnly(player)
+			elseif PlayerStateService.IsInitialized(player) then
 				local ok, err = PlayerStateService.SavePlayer(player, true)
 				if not ok then
 					warn("[IdleKingdoms] BindToClose save failed for", player.Name, err)
@@ -440,12 +449,12 @@ game:BindToClose(function()
 	end
 end)
 
--- Periodic autosave every 120s (DataStore budget friendly; skipped during active world transitions — W6)
+-- Periodic autosave every 120s (DataStore budget friendly; skipped during active/unknown transitions — W6.3)
 task.spawn(function()
 	while true do
 		task.wait(120)
 		for _, player in ipairs(Players:GetPlayers()) do
-			if not WorldSessionService.IsTransitionInProgress(player) then
+			if not WorldSessionService.IsTransitionInProgress(player) and not PlayerStateService.IsTransitionUnknown(player) then
 				PlayerStateService.SavePlayer(player, false)
 			end
 		end

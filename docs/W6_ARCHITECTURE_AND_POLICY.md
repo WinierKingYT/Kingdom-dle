@@ -109,3 +109,11 @@ type TransitionReason = "NewWorld" | "Resume" | "Recovery" | "Merge"
 ```
 
 Bu sayede `MergeCount` artışı ile yeni medeniyet başlangıcı tek atomik DataStore işleminde gerçekleşir ve asla yarım kalmaz.
+
+---
+
+## 8. W6.3 Geçiş Güvenliği Ek Notları (Cross-Server Handoff & `Unknown` Kurtarma)
+
+1. **Teleport Sıralaması:** `WorldAdapter.prepareTarget` yalnızca ön hazırlık yapar ve **asla** `CommitCivilizationTransition` öncesinde `TeleportAsync` çağırmaz; gelecekteki sunucular arası devir (`handoffPlayer`) yalnızca DataStore commit doğrulandıktan sonra çağrılacaktır. M1 aynı sunucuda yerel medeniyet yenilemesi kullanır (`WorldRunId` sabit kalır, yalnızca `CivilizationRunId` yenilenir).
+2. **`Committed | DefinitiveFailure | Unknown` Ayrımı:** Belirsiz DataStore zaman aşımında ekonomi kilitli kalır; `GetAsync` önbelleğini atlayan salt-okunur `UpdateAsync` (`VerifyAuthoritativeRecord`) ile yetkili kayıt (`saveRevision`, `lastTransitionId`, `mergeCount`, `civilizationRunId`) doğrulanır. İşlem gerçekten yazılmışsa yeni medeniyet senkronize edilip uygulanır; yazılmadığı kesinse eski oturum güvenle çözülür; doğrulama başarısızsa oturum kilitli kalır.
+3. **Atomik Offline Food İşareti:** `LoadPlayer` içindeki `UpdateAsync` çağrısı offline Food ödülünü hesapladığı anda `lastOfflineRewardedAt` ve `lastOfflineCivRunId` alanlarını aynı atomik yazmada işaretler; autosave öncesi sunucu çökmesinde mükerrer offline Food alınamaz.

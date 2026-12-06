@@ -54,11 +54,21 @@ type WorkerRecord = {
 
 local playerWorkers: { [number]: { WorkerRecord } } = {}
 local pendingRecruits: { [number]: number } = {}
+local frozenUsers: { [number]: boolean } = {}
+local civGenProvider: ((Player) -> number)? = nil
 local nextWorkerSeq = 0
 local onStateChangedCallback: ((Player) -> ())? = nil
 local loopStarted = false
 local perfStepTotalSec = 0
 local perfStepCount = 0
+
+function UnitService.SetPlayerFrozen(player: Player, frozen: boolean)
+	frozenUsers[player.UserId] = if frozen then true else nil
+end
+
+function UnitService.SetCivGenProvider(fn: ((Player) -> number)?)
+	civGenProvider = fn
+end
 
 function UnitService.ResetPerfMetrics()
 	perfStepTotalSec = 0
@@ -383,6 +393,9 @@ end
 local function stepSimulation(dt: number)
 	local perfT0 = os.clock()
 	for userId, list in pairs(playerWorkers) do
+		if frozenUsers[userId] then
+			continue
+		end
 		local player = Players:GetPlayerByUserId(userId)
 		if not player then
 			continue
@@ -658,6 +671,7 @@ function UnitService.CleanupPlayer(player: Player)
 	end
 	playerWorkers[player.UserId] = nil
 	pendingRecruits[player.UserId] = nil
+	frozenUsers[player.UserId] = nil
 end
 
 function UnitService.GetPopulationUsed(player: Player): number
@@ -917,6 +931,9 @@ function UnitService.SimpleAutoBalance(player: Player): (boolean, string?)
 end
 
 function UnitService.RecruitWorker(player: Player): (boolean, string?)
+	if frozenUsers[player.UserId] then
+		return false, "Dünya geçişi sırasında işçi eğitilemez"
+	end
 	local popUsed = UnitService.GetPopulationUsed(player)
 	local popCap = BuildingService.GetPopulationCapacity(player)
 	if popUsed >= popCap then
@@ -930,13 +947,22 @@ function UnitService.RecruitWorker(player: Player): (boolean, string?)
 	-- Reserve capacity immediately (no yield between check and reservation)
 	pendingRecruits[player.UserId] = (pendingRecruits[player.UserId] or 0) + 1
 	local userId = player.UserId
+	local scheduledGen = if civGenProvider then civGenProvider(player) else 0
 
 	task.delay(Config.WORKER.RECRUIT_TIME, function()
 		if not pendingRecruits[userId] then
-			return -- Player left before training completed
+			return -- Player left or civilization reset before training completed
+		end
+		if frozenUsers[userId] then
+			pendingRecruits[userId] = math.max(0, pendingRecruits[userId] - 1)
+			return
+		end
+		local p = Players:GetPlayerByUserId(userId)
+		if p and civGenProvider and civGenProvider(p) ~= scheduledGen then
+			-- Stale callback from previous civilization: drop silently (W6.3 / M1-T14)
+			return
 		end
 		pendingRecruits[userId] = math.max(0, pendingRecruits[userId] - 1)
-		local p = Players:GetPlayerByUserId(userId)
 		if p then
 			spawnOneWorker(p)
 			if onStateChangedCallback then

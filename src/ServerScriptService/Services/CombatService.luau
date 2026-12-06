@@ -100,6 +100,7 @@ local campConqueredByUser: { [number]: boolean } = {}
 local campAttackTimerByUser: { [number]: number } = {}
 local towerCooldowns: { [string]: number } = {}
 local towerTargets: { [string]: { mobId: string, spawnGen: number } } = {}
+local frozenUsers: { [number]: boolean } = {}
 local campThreatScanTimer = 0
 local nextSoldierSeq = 0
 local onStateChangedCallback: ((Player) -> ())? = nil
@@ -376,7 +377,14 @@ function CombatService.GetMobInfo(mobId: string)
 	}
 end
 
+function CombatService.SetPlayerFrozen(player: Player, frozen: boolean)
+	frozenUsers[player.UserId] = if frozen then true else nil
+end
+
 function CombatService.DamageMob(attackerPlayer: Player, mobId: string, amount: number): (boolean, string?, boolean)
+	if attackerPlayer and frozenUsers[attackerPlayer.UserId] then
+		return false, "Dünya geçişi sırasında savaş kilitli", false
+	end
 	local mob = mobs[mobId]
 	if not mob or not mob.alive then
 		return false, "Hedef ölü veya geçersiz", false
@@ -620,6 +628,9 @@ local function stepCombat(dt: number)
 	local dirtyPlayers: { [number]: Player } = {}
 
 	for userId, list in pairs(playerSoldiers) do
+		if frozenUsers[userId] then
+			continue
+		end
 		local player = Players:GetPlayerByUserId(userId)
 		-- Support both real Players and isolated Studio test mock owners
 		local ownerRef: any = player or { UserId = userId }
@@ -1234,6 +1245,9 @@ local function stepCombat(dt: number)
 
 	-- Centralized Defense Structures (ArcherTower) combat loop (W5 Section 12 & 16: zero per-tower Heartbeats)
 	for _, tower in ipairs(BuildingService.GetAllActiveDefenses()) do
+		if frozenUsers[tower.ownerUserId] then
+			continue
+		end
 		local cd = (towerCooldowns[tower.id] or 0) - dt
 		if cd > 0 then
 			towerCooldowns[tower.id] = cd
@@ -1674,6 +1688,7 @@ function CombatService.CleanupPlayer(player: Player)
 		end
 	end
 	playerSoldiers[player.UserId] = nil
+	frozenUsers[player.UserId] = nil
 	campHpByUser[player.UserId] = nil
 	campConqueredByUser[player.UserId] = nil
 	campAttackTimerByUser[player.UserId] = nil

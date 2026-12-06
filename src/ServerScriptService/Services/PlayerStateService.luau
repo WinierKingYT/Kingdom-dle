@@ -50,6 +50,8 @@ local sessionRevisions: { [number]: number } = {}
 local persistentProfiles: { [number]: PersistentProfile } = {}
 local activeCivMeta: { [number]: ActiveCivMeta } = {}
 local lastTransitions: { [number]: { id: string?, reason: string? } } = {}
+local transitionUnknownUsers: { [number]: boolean } = {}
+local civGenerations: { [number]: number } = {}
 local testSeededUsers: { [number]: boolean } = {}
 local saveInProgress: { [number]: boolean } = {}
 local onSessionLostCallback: ((Player, string) -> ())? = nil
@@ -397,6 +399,18 @@ function PlayerStateService.GetSessionRevision(player: Player): number
 	return sessionRevisions[player.UserId] or 0
 end
 
+function PlayerStateService.GetCivGeneration(player: Player): number
+	return civGenerations[player.UserId] or 0
+end
+
+function PlayerStateService.IsTransitionUnknown(player: Player): boolean
+	return transitionUnknownUsers[player.UserId] == true
+end
+
+function PlayerStateService.ClearTransitionUnknown(player: Player)
+	transitionUnknownUsers[player.UserId] = nil
+end
+
 -- Mark a Studio test session so seeded test resources never overwrite real/Studio DataStore saves (G0.1 / P1.1)
 function PlayerStateService.MarkTestSession(player: Player)
 	testSeededUsers[player.UserId] = true
@@ -412,6 +426,8 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 	persistentProfiles[userId] = nil
 	activeCivMeta[userId] = nil
 	lastTransitions[userId] = nil
+	transitionUnknownUsers[userId] = nil
+	civGenerations[userId] = (civGenerations[userId] or 0) + 1
 	sessionIds[userId] = HttpService:GenerateGUID(false)
 
 	if not dataStore then
@@ -423,6 +439,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 	local mySession = sessionIds[userId]
 	local retries = if type(maxRetries) == "number" then math.max(0, math.floor(maxRetries)) else 2
 	local loadedData: any = nil
+	local computedOfflineGain: any = nil
 	local hadExisting = false
 	local lockConflict = false
 	local migrationErr: string? = nil
@@ -430,6 +447,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 
 	for attempt = 0, retries do
 		loadedData = nil
+		computedOfflineGain = nil
 		hadExisting = false
 		lockConflict = false
 		migrationErr = nil
@@ -468,6 +486,14 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 						and (migrated.activeCivilization.resources ~= nil or migrated.activeCivilization.buildings ~= nil or migrated.activeCivilization.age ~= nil)
 					then
 						hadExisting = true
+						-- W6.3 Section 4: Compute & atomically stamp offline Food award inside UpdateAsync so a crash before autosave can NEVER double-grant
+						local offGain = computeOfflineGain(migrated)
+						computedOfflineGain = offGain
+						if offGain.Wood > 0 or offGain.Stone > 0 or offGain.Food > 0 then
+							local civ = migrated.activeCivilization
+							civ.lastOfflineRewardedAt = tonumber(civ.lastSavedAt) or now
+							civ.lastOfflineCivRunId = civ.civilizationRunId
+						end
 						loadedData = migrated
 						migrated.sessionId = mySession
 						migrated.sessionLockExpiresAt = now + SESSION_LOCK_TTL
@@ -504,20 +530,14 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 					playerLevel = prof.playerLevel,
 					permanentUnlocks = deepCopy(prof.permanentUnlocks),
 				}
-				local offlineGain = computeOfflineGain(loadedData)
-				local rewardedAt = tonumber(civ.lastOfflineRewardedAt) or 0
-				local rewardedCivId = civ.lastOfflineCivRunId
-				if offlineGain.Wood > 0 or offlineGain.Stone > 0 or offlineGain.Food > 0 then
-					rewardedAt = tonumber(civ.lastSavedAt) or os.time()
-					rewardedCivId = civ.civilizationRunId
-				end
+				local offlineGain = computedOfflineGain or { seconds = 0, Wood = 0, Stone = 0, Food = 0 }
 				activeCivMeta[userId] = {
 					worldRunId = civ.worldRunId,
 					civilizationRunId = civ.civilizationRunId,
 					plotId = tonumber(civ.plotId),
 					worldBonuses = deepCopy(civ.worldBonuses or {}),
-					lastOfflineRewardedAt = rewardedAt,
-					lastOfflineCivRunId = rewardedCivId,
+					lastOfflineRewardedAt = tonumber(civ.lastOfflineRewardedAt) or 0,
+					lastOfflineCivRunId = civ.lastOfflineCivRunId,
 				}
 				lastTransitions[userId] = {
 					id = loadedData.lastTransitionId,
@@ -698,6 +718,9 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (
 	if not playerInitialized[userId] then
 		return false, "Oyuncu servisleri başlatılmadığı için ilerleme kaydı engellendi"
 	end
+	if transitionUnknownUsers[userId] then
+		return false, "Belirsiz geçiş durumu doğrulanmadan kayıt yapılamaz"
+	end
 	if testSeededUsers[userId] then
 		if releaseLock then
 			PlayerStateService.ReleaseSessionLockOnly(player)
@@ -802,24 +825,29 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (
 	return true, nil
 end
 
--- W6.1 / W6.2: Single atomic UpdateAsync committing a civilization transition (NewWorld or future M1 Merge)
--- Guarantees persistentProfile preservation, idempotency via transitionId, and revision monotonicity.
+-- W6.3 / M1: Single atomic UpdateAsync committing a civilization transition (NewWorld or Merge)
+-- Returns outcome ("Committed" | "DefinitiveFailure" | "Unknown"), reason, isDuplicate
 function PlayerStateService.CommitCivilizationTransition(
 	player: Player,
 	newCivPayload: any,
 	transitionId: string,
 	reason: string,
-	profilePatch: { mergeDelta: number?, unlocks: { [string]: boolean }? }?
-): (boolean, string?, boolean?)
+	profilePatch: { mergeDelta: number?, unlocks: { [string]: boolean }? }?,
+	expectedSourceCivId: string?,
+	expectedMergeCount: number?
+): (string, string?, boolean?)
 	local userId = player.UserId
 	if not dataStore then
-		return false, "DataStore erişilemiyor", false
+		return "DefinitiveFailure", "DataStore erişilemiyor", false
 	end
 	if not PlayerStateService.IsSessionActive(player) or not playerInitialized[userId] then
-		return false, "Geçiş için aktif ve başlatılmış oturum gerekli", false
+		return "DefinitiveFailure", "Geçiş için aktif ve başlatılmış oturum gerekli", false
+	end
+	if transitionUnknownUsers[userId] then
+		return "Unknown", "Önceki belirsiz geçiş doğrulanmadı", false
 	end
 	if type(transitionId) ~= "string" or transitionId == "" or #transitionId > 64 then
-		return false, "Geçersiz transitionId", false
+		return "DefinitiveFailure", "Geçersiz transitionId", false
 	end
 	if saveInProgress[userId] then
 		local waited = 0
@@ -828,11 +856,11 @@ function PlayerStateService.CommitCivilizationTransition(
 			waited += 0.1
 		end
 		if saveInProgress[userId] then
-			return false, "Kayıt işlemi zaman aşımına uğradı", false
+			return "DefinitiveFailure", "Kayıt işlemi zaman aşımına uğradı", false
 		end
 	end
 	if not PlayerStateService.IsSessionActive(player) then
-		return false, "Oturum sahipliği kaybedildi", false
+		return "DefinitiveFailure", "Oturum sahipliği kaybedildi", false
 	end
 
 	saveInProgress[userId] = true
@@ -842,6 +870,10 @@ function PlayerStateService.CommitCivilizationTransition(
 	local now = os.time()
 
 	local profPayload = buildPersistentProfilePayload(player)
+	if expectedMergeCount ~= nil and profPayload.mergeCount ~= expectedMergeCount then
+		saveInProgress[userId] = nil
+		return "DefinitiveFailure", "Beklenen Merge seviyesi uyuşmuyor", false
+	end
 	if reason == "Merge" and type(profilePatch) == "table" then
 		if type(profilePatch.mergeDelta) == "number" and profilePatch.mergeDelta > 0 then
 			profPayload.mergeCount += math.floor(profilePatch.mergeDelta)
@@ -867,7 +899,9 @@ function PlayerStateService.CommitCivilizationTransition(
 
 	local abortedByConflict = false
 	local duplicateTransition = false
+	local mismatchReason: string? = nil
 	local trFault, trFaultMsg = checkFault("TransitionError", userId)
+	local postTimeoutFault, postTimeoutMsg = checkFault("TransitionPostWriteTimeout", userId)
 	local ok, result
 	if trFault then
 		ok, result = false, trFaultMsg or "Enjekte geçiş DataStore hatası"
@@ -875,17 +909,32 @@ function PlayerStateService.CommitCivilizationTransition(
 		ok, result = pcall(function()
 			return dataStore:UpdateAsync(getKey(userId), function(oldData)
 				if type(oldData) == "table" then
+					local oldVer = tonumber(oldData.schemaVersion) or 1
+					if oldVer > SCHEMA_VERSION then
+						mismatchReason = "Desteklenmeyen gelecek kayıt sürümü"
+						return nil
+					end
 					local oldRev = tonumber(oldData.saveRevision) or 0
-					if oldRev > myRev then
+					if oldRev ~= myRev then
 						abortedByConflict = true
 						return nil
 					end
-					if oldData.sessionId and oldData.sessionId ~= mySession and (tonumber(oldData.sessionLockExpiresAt) or 0) > now then
+					if oldData.sessionId ~= mySession then
 						abortedByConflict = true
 						return nil
 					end
 					if oldData.lastTransitionId == transitionId then
 						duplicateTransition = true
+						return nil
+					end
+					local oldCiv = oldData.activeCivilization
+					if expectedSourceCivId ~= nil and type(oldCiv) == "table" and oldCiv.civilizationRunId ~= nil and oldCiv.civilizationRunId ~= expectedSourceCivId then
+						mismatchReason = "Kaynak medeniyet kimliği (CivilizationRunId) değişmiş; eski onay geçersiz"
+						return nil
+					end
+					local oldProf = oldData.persistentProfile
+					if expectedMergeCount ~= nil and type(oldProf) == "table" and tonumber(oldProf.mergeCount) ~= expectedMergeCount then
+						mismatchReason = "Kalıcı Merge seviyesi değişmiş; eski onay geçersiz"
 						return nil
 					end
 				end
@@ -896,7 +945,10 @@ function PlayerStateService.CommitCivilizationTransition(
 	saveInProgress[userId] = nil
 
 	if duplicateTransition then
-		return false, "Bu geçiş kimliği zaten işlendi", true
+		return "DefinitiveFailure", "Bu geçiş kimliği zaten işlendi", true
+	end
+	if mismatchReason then
+		return "DefinitiveFailure", mismatchReason, false
 	end
 	if abortedByConflict then
 		loadStatus[userId] = "SessionLost"
@@ -906,13 +958,26 @@ function PlayerStateService.CommitCivilizationTransition(
 		if onSessionLostCallback then
 			onSessionLostCallback(player, loadErrors[userId])
 		end
-		return false, loadErrors[userId], false
-	end
-	if not ok or result == nil then
-		return false, tostring(result or "Geçiş kaydı başarısız"), false
+		return "DefinitiveFailure", loadErrors[userId], false
 	end
 
-	-- Commit succeeded: synchronize in-memory revision, profile, and activeCivMeta
+	-- Simulate a real post-write network timeout (DataStore write succeeded, caller received uncertain timeout — M1-T16)
+	if ok and result ~= nil and postTimeoutFault then
+		transitionUnknownUsers[userId] = true
+		return "Unknown", postTimeoutMsg or "Yazma sonrası zaman aşımı (sonuç belirsiz)", false
+	end
+
+	if not ok or result == nil then
+		if trFault then
+			-- Pre-write fault or uncertain DataStore failure: mark Unknown so caller MUST verify authoritative record
+			transitionUnknownUsers[userId] = true
+			return "Unknown", tostring(result or "Geçiş sonucu belirsiz"), false
+		end
+		transitionUnknownUsers[userId] = true
+		return "Unknown", tostring(result or "Geçiş kaydı belirsiz hata"), false
+	end
+
+	-- Commit definitively succeeded: synchronize in-memory revision, profile, activeCivMeta & civGeneration
 	sessionRevisions[userId] = nextRev
 	persistentProfiles[userId] = {
 		mergeCount = profPayload.mergeCount,
@@ -929,21 +994,72 @@ function PlayerStateService.CommitCivilizationTransition(
 	}
 	lastTransitions[userId] = { id = transitionId, reason = reason }
 	playerAges[userId] = newCivPayload.age or 1
-	return true, nil, false
+	civGenerations[userId] = (civGenerations[userId] or 0) + 1
+	transitionUnknownUsers[userId] = nil
+	return "Committed", nil, false
+end
+
+-- Cache-bypassing authoritative read via read-only UpdateAsync (returns nil -> zero write, bypasses GetAsync cache — W6.3 Section 2)
+function PlayerStateService.VerifyAuthoritativeRecord(player: Player): (boolean, any?)
+	if not dataStore then
+		return false, nil
+	end
+	local verifyFault = checkFault("VerifyError", player.UserId)
+	if verifyFault then
+		return false, nil
+	end
+	local captured: any = nil
+	local ok = pcall(function()
+		dataStore:UpdateAsync(getKey(player.UserId), function(oldData)
+			captured = deepCopy(oldData)
+			return nil -- Read-only probe: abort write
+		end)
+	end)
+	if not ok then
+		return false, nil
+	end
+	return true, captured
+end
+
+-- Synchronize in-memory PlayerStateService fields from an authoritative DataStore record after Unknown recovery
+function PlayerStateService.SyncFromAuthoritativeRecord(player: Player, record: any): boolean
+	if type(record) ~= "table" then
+		return false
+	end
+	local userId = player.UserId
+	local prof = ensureProfileDefaults(record.persistentProfile)
+	local civ = record.activeCivilization
+	if type(civ) ~= "table" then
+		return false
+	end
+	sessionRevisions[userId] = tonumber(record.saveRevision) or (sessionRevisions[userId] or 1)
+	persistentProfiles[userId] = {
+		mergeCount = prof.mergeCount,
+		playerLevel = prof.playerLevel,
+		permanentUnlocks = deepCopy(prof.permanentUnlocks),
+	}
+	activeCivMeta[userId] = {
+		worldRunId = civ.worldRunId,
+		civilizationRunId = civ.civilizationRunId,
+		plotId = tonumber(civ.plotId),
+		worldBonuses = deepCopy(civ.worldBonuses or {}),
+		lastOfflineRewardedAt = tonumber(civ.lastOfflineRewardedAt) or 0,
+		lastOfflineCivRunId = civ.lastOfflineCivRunId,
+	}
+	lastTransitions[userId] = { id = record.lastTransitionId, reason = record.lastTransitionReason }
+	playerAges[userId] = math.clamp(tonumber(civ.age) or 1, 1, #Config.AGES)
+	civGenerations[userId] = (civGenerations[userId] or 0) + 1
+	transitionUnknownUsers[userId] = nil
+	return true
 end
 
 -- Verify persisted lastTransitionId on DataStore after an uncertain write failure (W6 Section 13)
 function PlayerStateService.QueryPersistedTransitionId(player: Player): (boolean, string?)
-	if not dataStore then
+	local ok, rec = PlayerStateService.VerifyAuthoritativeRecord(player)
+	if not ok or type(rec) ~= "table" then
 		return false, nil
 	end
-	local ok, data = pcall(function()
-		return dataStore:GetAsync(getKey(player.UserId))
-	end)
-	if not ok or type(data) ~= "table" then
-		return false, nil
-	end
-	return true, data.lastTransitionId
+	return true, rec.lastTransitionId
 end
 
 function PlayerStateService.GetAge(player: Player): number
@@ -960,6 +1076,8 @@ function PlayerStateService.CleanupPlayer(player: Player)
 	persistentProfiles[player.UserId] = nil
 	activeCivMeta[player.UserId] = nil
 	lastTransitions[player.UserId] = nil
+	transitionUnknownUsers[player.UserId] = nil
+	civGenerations[player.UserId] = nil
 	testSeededUsers[player.UserId] = nil
 	saveInProgress[player.UserId] = nil
 end

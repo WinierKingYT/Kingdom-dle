@@ -1627,7 +1627,8 @@ local function runW6VerifySuite(realPlayer: Player, ctx: any)
 	local afterRes = EconomyService.GetResources(mV6)
 	local afterRng = RNGService.GetSummary(mV6)
 	local afterProf = PlayerStateService.GetPersistentProfile(mV6)
-	out.T10_newWorldCreatesNewCivId = (nwOk and nwInfo ~= nil and afterCivMeta ~= nil and afterCivMeta.civilizationRunId ~= origCivId and afterCivMeta.worldRunId ~= origWorldId)
+	-- W6.3 Section 5: Same logical world preserves WorldRunId while rotating CivilizationRunId
+	out.T10_newWorldCreatesNewCivId = (nwOk and nwInfo ~= nil and afterCivMeta ~= nil and afterCivMeta.civilizationRunId ~= origCivId and afterCivMeta.worldRunId == origWorldId)
 	out.T11_newCivResetsResourcesAndSkills = (
 		afterRes.Wood == Config.STARTING_RESOURCES.Wood
 		and afterRes.Stone == Config.STARTING_RESOURCES.Stone

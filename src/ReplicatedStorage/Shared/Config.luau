@@ -159,6 +159,13 @@ Config.PROTOTYPE_ACCESS = {
 	ALLOW_ARCHER_TOWER = true,
 }
 
+-- W6 World Session & Safe Restart Policy (production NewWorld disabled until final user approval)
+Config.WORLD_SESSION = {
+	ALLOW_NEW_WORLD_IN_PROD = false,
+	MAP_DEFINITION_ID = "DefaultKingdoms",
+	MAP_VERSION = 1,
+}
+
 -- W5 Camp Threat & Recovery Rules (provisional values)
 Config.CAMP_THREAT = {
 	THREAT_RADIUS = 26,

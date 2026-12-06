@@ -380,3 +380,48 @@
 ### E. Client UI & Gerçekleştirilmeyen / Manuel Testler
 - **Client UI Doğrulananlar:** `PlayerGui.IdleKingdomsHUD` üzerinde `BuildArcherTowerButton`, `TowerPanel` ve `CampDefenseLabel` doğrulandı; `RequestState:InvokeServer()` canlı DTO'sunda `defenses` (`ArcherTower`, `range=24, damage=12, attackInterval=1.5`), `camps[].threatState = "UnderAttack"`, `productionBlockedByThreat = true`, `productionPauseReason = "Düşman tehdidi"`, `nearbyTowers = 1`, `buildingCounts.ArcherTower = 1 / ArcherTowerCap = 2` doğrulandı.
 - **Gerçekleştirilmeyen / Manuel Test Kalanlar:** Gerçek fare tıklamasıyla `BuildArcherTowerButton` seçip `24 stud` yarıçaplı menzil önizlemesiyle kule yerleştirme ve `TowerPanel` tıklama görsel kontrolü; kozmetik `TowerShot` ok ışını efektinin canlı görsel kontrolü; `40` gerçek oyuncu işçisiyle 4 gerçek istemcili yük testi, 2 istemcili Test Server ve mobil emülasyon.
+
+---
+
+## 24. W6 Persistent Profile & World Sessions Doğrulama Sonuçları (2026-12-06)
+
+### A. Alt Aşamalar, Rojo Derleme & Mükerrer Fonksiyon Taraması
+- **W6.0 (`0a7e90e`):** [W6_ARCHITECTURE_AND_POLICY.md](W6_ARCHITECTURE_AND_POLICY.md) & `DEC-024` (Schema v6 envanteri, kimlik ayrımı, `TeleportOptions.ReservedServerId`, `DataStore` vs `MemoryStore`, W5 denge notu, M1 Merge sözleşmesi).
+- **W6.1 (`d718e79`):** Schema v7 (`PersistentProfile` + `ActiveCivilization`), güvenli migration, `BuildingService.SetMergeCountProvider`; `rojo build` OK (`527.821` bayt, `DUP_COUNT=0`).
+- **W6.2:** `WorldSessionService`, `RequestNewWorld` / `RequestWorldSession` Remote'ları, `WorldPanel` + `ConfirmNewWorldModal` UI, `W6-T01..T26` + 10 hata enjeksiyonu; `rojo build` OK (`569.729` bayt), tüm **23 Luau dosyasında `DUP_COUNT=0`**, Edit senkronu doğrulandı.
+
+### B. W6 Kabul Testleri (`W6-T01..T26`) — Canlı Studio Play (İzole `IdleKingdoms_Studio_V1` DataStore)
+- **Servis & İzole DataStore Testleri (`RunW6VerifySuite` — 36/36 PASS, 0 Script Hatası):**
+  - `W6-T01 / T02` (Schema v6 → v7 kayıpsız migration & idempotent yeniden çalıştırma): **PASS** (Studio servis/DataStore testi).
+  - `W6-T03 / T04 / T05 / T22` (Wood/Stone/Food/Gold, Skill Tree, kamp/kule/asker/muhafız, Kral ekipmanı, RNG koleksiyonu & 85 Shard koruması): **PASS**.
+  - `W6-T06` (Yeni oyuncu `PersistentProfile`: `mergeCount=0, playerLevel=1`): **PASS**.
+  - `W6-T07 / T08 / T09` (Aynı dünyaya dönüş, `JobId`/sunucu değişimi ve bağlantı kopmasında medeniyet sıfırlanmaz): **PASS**.
+  - `W6-T10 / T11 / T12 / T13` (`RequestNewWorld` yeni `CivilizationRunId`/`WorldRunId` üretir; kaynak/Gold/Skill Tree/kamp/kule/asker sıfırlanır; `PersistentProfile` korunur; `MergeCount` artmaz; `"Merge"` nedeni W6'da reddedilir): **PASS**.
+  - `W6-T14 / T15 / T16 / T17` (İptal edilen işlem etkisiz; başarısız teleport adapter'ı mevcut medeniyeti korur; mükerrer `transitionId` reddedilir; geçiş ortasında eşzamanlı harcama ve Remote'lar engellenir): **PASS** (Studio adapter testi).
+  - `W6-T18 / T19 / T23 / T24` (Bayat sunucu düşük `saveRevision` yazamaz → `SessionLost`; başka oyuncu dünya/medeniyet sorgu & sıfırlaması reddedilir; Oyuncu A'nın Yeni Dünya işlemi Oyuncu B'yi etkilemez; `NoFreePlot` kaydı değiştirmez): **PASS**.
+  - `W6-T20 / T21` (Offline `Gold` üretilmez; eski medeniyet offline `Food` kazancı yeni medeniyete taşınmaz): **PASS**.
+  - `W6-T26` (Studio DataStore izolasyonu `IdleKingdoms_Studio_V1`): **PASS**.
+  - `W6_mergeCountUnlockHookOk` (`ALLOW_ARCHER_TOWER=false` iken `MergeCount=0` red, `MergeCount=2` izin): **PASS**.
+
+### C. Hata Enjeksiyonu Sonuçları (Bölüm 22 — 10/10 PASS, 0 Kalıcı Profil Kaybı)
+- `F01` DataStore geçici kayıt hatası (`SaveError`): **PASS** (85 Shard korundu).
+- `F02` Kayıt zaman aşımı (`SaveTimeout`): **PASS**.
+- `F03` Oturum kilidi çakışması (`LockConflict`): **PASS**.
+- `F04` Teleport başarısızlığı (`FailingTeleportAdapter`): **PASS** (mevcut medeniyet & `EconomyService` kilidi geri alındı).
+- `F05` Geçiş ortasında DataStore/kapanma hatası (`TransitionError`): **PASS** (eski medeniyet korundu, `QueryPersistedTransitionId` ile doğrulama hazır).
+- `F06` Mükerrer Yeni Dünya (`transitionId`): **PASS**.
+- `F07` Bayat sunucudan gecikmiş kayıt (`saveRevision` çakışması): **PASS** (`SessionLost`).
+- `F08` Başarısız migration (`MigrationError`) + gelecek sürüm (`schemaVersion = 99`): **PASS** (`LoadFailed`, kayıt hiç değiştirilmedi/düşürülmedi).
+- `F09` Boş plot yok (`NoFreePlot`): **PASS** (`ReleaseSessionLockOnly`).
+- `F10` Yarım kalmış initialization (`MarkInitialized` öncesi `SavePlayer`): **PASS** (reddedildi).
+
+### D. Önceki Regresyon Paketleri (`W6-T25`) & Client UI (Canlı Studio Play)
+- **P2 (`RunP2VerifySuite`):** **100% PASS**.
+- **W4 (`RunW4VerifySuite`):** **21/21 PASS** (`T17_guardsSavedAndReloaded = 2`).
+- **W5 (`RunW5VerifySuite`):** **22/22 PASS** (`T11_woodReward = 10`).
+- **Client UI & Remote Doğrulaması:** `PlayerGui.IdleKingdomsHUD` üzerinde `WorldButton`, `WorldPanel`, `ConfirmNewWorldModal` doğrulandı; canlı `RequestState` (`loadStatus = "Loaded"`, `persistentProfile`, `worldSession`) ve `RequestWorldSession` / `RequestNewWorld` yabancı `targetUserId` reddi (`wsForeignRejected = true`, `nwForeignRejected = true`) doğrulandı. Studio konsolunda **`0` script hatası**.
+
+### E. Bekleyen Gerçek Yayımlanmış Sunucu & Manuel Testler
+- **Gerçek Yayımlanmış Deneyim Doğrulaması (Yapılmadı — Beklemede):** Gerçek sunucular arası `TeleportService:TeleportAsync` + `TeleportOptions.ReservedServerId` yönlendirmesi ve canlı çok sunuculu bağlantı kurtarması yalnızca yayımlanmış bir test deneyiminde test edilebilir; Studio'daki `StudioLocalAdapter` testleri gerçek sunucular arası test olarak sayılmaz.
+- **Manuel Görsel Testler:** `[Dünya]` butonuna fareyle tıklayıp `WorldPanel` → `Yeni Dünya Başlat` → `ConfirmNewWorldModal` akışının görsel kontrolü; gerçek 2 istemcili Test Server ve mobil emülasyon.
+- **Üretim Politikası:** `Config.WORLD_SESSION.ALLOW_NEW_WORLD_IN_PROD = false` olarak bırakılmıştır; kullanıcı onayı olmadan üretimde yeni dünya sıfırlaması etkinleştirilmez.

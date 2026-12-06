@@ -2,9 +2,9 @@
 
 RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2.5D çok oyunculu köy kurma, açık dünya kaynak/kamp yönetimi, askeri otomasyon ve medeniyet geliştirme oyunu prototipi.
 
-- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-023`)
-- **Güncel Aşama:** **W4.1 (Savaş/Navigasyon/Footprint İyileştirmeleri) & W5 (World Threats & Defense Structures)** tamamlandı ve canlı Studio Play'de doğrulandı.
-- **Sıradaki Aşama:** **W6** (`WorldRunId` & Kalıcı Profil Ayrımı / Merge Altyapısı — kullanıcı onayıyla başlatılacak).
+- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-025`)
+- **Güncel Aşama:** **W6 — Persistent Profile & World Sessions** (`W6.0`, `W6.1`, `W6.2`) tamamlandı ve canlı Studio Play'de doğrulandı.
+- **Sıradaki Aşama:** **M1** (İlk Merge / Prestige Döngüsü — kullanıcı onayıyla başlatılacak).
 
 ## Temel Sistemler
 
@@ -16,7 +16,7 @@ RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2
 - **Dünya Tehditleri & Savunma Yapıları (W5):** Bölge yağmacıları (`CampRaiderForest`, `CampRaiderQuarry`), kamp tehdit durum makinesi (`Safe/Threatened/UnderAttack/Recovering`, işçi yükü korunarak üretim kesintisi & otomatik toparlanma), ilk savunma kulesi `ArcherTower` (`1×1`, `80W+60S`, `12` hasar, `1.5 sn`, `24 stud` menzil, maks `2`, merkezi PvE-only kule döngüsü), `24 stud` menzil önizlemesi ve `TowerPanel`.
 - **RNG & Koleksiyon:** Ana Kale varyantları (`KeepVariantBanner`) + Kral silah/zırh ekipmanları (`EquipmentBanner`), Shard ile doğrudan açma ve Slime ganimeti.
 - **Çift Kontrol & Playable King:** Basit + RTS kutu seçimi/sağ tık emir hattı (`UnitCommands`), 2.5D Playable King (`WASD`, `E`, `F`, `K`), Piyade & Okçu, Haydut Kampı PvE.
-- **Kalıcı Kayıt:** Schema v6 DataStore (`defenses` dahil, `v1–v5` geri uyumlu migration), `playerInitialized` koruması, `ReleaseSessionLockOnly`, atomik `UpdateAsync` oturum kilidi + `saveRevision` ve Studio izolasyonu (`IdleKingdoms_Studio_V1`).
+- **Kalıcı Profil & Dünya Oturumları (W6):** Schema v7 DataStore (`persistentProfile` vs `activeCivilization` mantıksal ayrımı, `v1–v6 → v7` kayıpsız & ileri-sürüm korumalı migration), mantıksal `WorldRunId`/`CivilizationRunId` kimlikleri, `WorldSessionService` ile idempotent (`transitionId`) güvenli Yeni Dünya akışı (`ALLOW_NEW_WORLD_IN_PROD = false`), `WorldPanel` + onay ekranı, `MergeCount` erişim kancası, `ReleaseSessionLockOnly` ve Studio izolasyonu (`IdleKingdoms_Studio_V1`).
 
 ## Geliştirme Ortamı ve Çalıştırma
 
@@ -32,7 +32,7 @@ RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2
    - **Mod & Paneller:** `Mod: Basit / RTS`, `[İnşa]`, `[İşçiler]`, `[Ordu]`, `[Yetenekler]`, `[RNG]`, `[Ekipman]`, `[Rekabet]`, kamp tıklayınca `CampPanel` (`+1/-1 İşçi`, `+1/-1 Muhafız`).
 3. **İki oyunculu & Mobil Test:** `Test → Clients and Servers → 2 Players` ve `Test → Device`.
 
-## Proje Yapısı (`src/` — 22 Script)
+## Proje Yapısı (`src/` — 23 Script)
 
 ```text
 src/
@@ -55,8 +55,9 @@ src/
       CombatService.luau       # Piyade/Okçu, W4 kamp muhafızları, çok hedefli moblar ve Haydut Kampı
       KingService.luau         # 2.5D Playable King hareketi, toplama ve savaş
       RNGService.luau          # Genel Roll tabloları, Shard açma ve ekipman kuşanma
-      PlayerStateService.luau  # Schema v5 DataStore, ReleaseSessionLockOnly ve Studio izolasyonu
-      StudioTestSuite.luau     # Studio-only izole P2.1/W4 kabul ve 60 sn performans test modülü
+      PlayerStateService.luau  # Schema v7 DataStore (PersistentProfile + ActiveCivilization), migration & Studio izolasyonu
+      WorldSessionService.luau # Mantıksal WorldRunId/CivilizationRunId, güvenli NewWorld geçişi & M1 Merge temeli
+      StudioTestSuite.luau     # Studio-only izole P2.1/W4/W4.1/W5/W6 kabul & hata enjeksiyonu test modülü
   StarterPlayer/StarterPlayerScripts/
     CameraController.client.luau
     InputController.client.luau
@@ -66,7 +67,8 @@ src/
 
 ## Dokümanlar
 
-- [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) — V0.3 Dünya, Kaynak, Skill Tree, Pasif Altın, W4 & W5 tasarımı
-- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-023`)
+- [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) — V0.3 Dünya, Kaynak, Skill Tree, Pasif Altın, W4, W5 & W6 tasarımı
+- [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) — W6.0 mimari analiz, dünya oturumu politikası & Roblox API araştırması
+- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-025`)
 - [PROJECT_STATUS.md](docs/PROJECT_STATUS.md) — Aşama durumu ve doğrulama kanıtları
 - [next.md](next.md) — Güncel dosya envanteri ve sıradaki aşamalar

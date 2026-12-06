@@ -39,6 +39,8 @@ local upgradeSkillFunc = Remotes:WaitForChild("UpgradeSkill") :: RemoteFunction
 local SkillTreeUI = require(script.Parent:WaitForChild("SkillTreeUI"))
 local requestLeaderboardFunc = Remotes:WaitForChild("RequestLeaderboard") :: RemoteFunction
 local leaderboardUpdatedEvent = Remotes:WaitForChild("LeaderboardUpdated") :: RemoteEvent
+local requestNewWorldFunc = Remotes:WaitForChild("RequestNewWorld") :: RemoteFunction
+local HttpService = game:GetService("HttpService")
 
 local focusEvent = script.Parent:WaitForChild("FocusPlotEvent") :: BindableEvent
 local cellSelectedEvent = script.Parent:WaitForChild("CellSelectedEvent") :: BindableEvent
@@ -1102,6 +1104,181 @@ ageBtn.Text = "Çağ Atla"
 ageBtn.Parent = screenGui
 addCorner(ageBtn, 10)
 
+-- W6.2 Minimal World Management Button, Panel & Explicit Confirmation Modal
+local worldBtn = Instance.new("TextButton")
+worldBtn.Name = "WorldButton"
+worldBtn.Size = UDim2.new(0, 96, 0, 46)
+worldBtn.Position = UDim2.new(1, -740, 1, -58)
+worldBtn.BackgroundColor3 = Color3.fromRGB(58, 108, 148)
+worldBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+worldBtn.Font = Enum.Font.GothamBold
+worldBtn.TextSize = 15
+worldBtn.Text = "Dünya"
+worldBtn.Parent = screenGui
+addCorner(worldBtn, 10)
+
+local worldPanel = Instance.new("Frame")
+worldPanel.Name = "WorldPanel"
+worldPanel.Size = UDim2.new(0, 320, 0, 214)
+worldPanel.Position = UDim2.new(0.5, -160, 0.5, -107)
+worldPanel.BackgroundColor3 = Color3.fromRGB(20, 26, 36)
+worldPanel.BackgroundTransparency = 0.08
+worldPanel.Visible = false
+worldPanel.Parent = screenGui
+addCorner(worldPanel, 12)
+
+local worldTitle = Instance.new("TextLabel")
+worldTitle.Size = UDim2.new(1, -20, 0, 28)
+worldTitle.Position = UDim2.new(0, 10, 0, 8)
+worldTitle.BackgroundTransparency = 1
+worldTitle.Font = Enum.Font.GothamBold
+worldTitle.TextSize = 16
+worldTitle.TextXAlignment = Enum.TextXAlignment.Left
+worldTitle.TextColor3 = Color3.fromRGB(240, 246, 255)
+worldTitle.Text = "Dünya & Medeniyet Oturumu"
+worldTitle.Parent = worldPanel
+
+local worldInfoLabel = Instance.new("TextLabel")
+worldInfoLabel.Name = "WorldInfoLabel"
+worldInfoLabel.Size = UDim2.new(1, -20, 0, 86)
+worldInfoLabel.Position = UDim2.new(0, 10, 0, 40)
+worldInfoLabel.BackgroundTransparency = 1
+worldInfoLabel.Font = Enum.Font.Gotham
+worldInfoLabel.TextSize = 13
+worldInfoLabel.TextWrapped = true
+worldInfoLabel.TextXAlignment = Enum.TextXAlignment.Left
+worldInfoLabel.TextYAlignment = Enum.TextYAlignment.Top
+worldInfoLabel.TextColor3 = Color3.fromRGB(214, 224, 238)
+worldInfoLabel.Text = "Kalıcı Merge: 0\nMedeniyet Çağı: 1\nDünya Durumu: Aktif"
+worldInfoLabel.Parent = worldPanel
+
+local resumeCivBtn = Instance.new("TextButton")
+resumeCivBtn.Name = "ResumeCivButton"
+resumeCivBtn.Size = UDim2.new(1, -20, 0, 34)
+resumeCivBtn.Position = UDim2.new(0, 10, 0, 130)
+resumeCivBtn.BackgroundColor3 = Color3.fromRGB(48, 146, 86)
+resumeCivBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+resumeCivBtn.Font = Enum.Font.GothamBold
+resumeCivBtn.TextSize = 13
+resumeCivBtn.Text = "Medeniyetime Devam Et"
+resumeCivBtn.Parent = worldPanel
+addCorner(resumeCivBtn, 8)
+
+local startNewWorldBtn = Instance.new("TextButton")
+startNewWorldBtn.Name = "StartNewWorldButton"
+startNewWorldBtn.Size = UDim2.new(1, -20, 0, 34)
+startNewWorldBtn.Position = UDim2.new(0, 10, 0, 170)
+startNewWorldBtn.BackgroundColor3 = Color3.fromRGB(178, 66, 56)
+startNewWorldBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+startNewWorldBtn.Font = Enum.Font.GothamBold
+startNewWorldBtn.TextSize = 13
+startNewWorldBtn.Text = "Yeni Dünya Başlat"
+startNewWorldBtn.Parent = worldPanel
+addCorner(startNewWorldBtn, 8)
+
+local confirmNewWorldModal = Instance.new("Frame")
+confirmNewWorldModal.Name = "ConfirmNewWorldModal"
+confirmNewWorldModal.Size = UDim2.new(0, 360, 0, 260)
+confirmNewWorldModal.Position = UDim2.new(0.5, -180, 0.5, -130)
+confirmNewWorldModal.BackgroundColor3 = Color3.fromRGB(24, 20, 28)
+confirmNewWorldModal.BackgroundTransparency = 0.04
+confirmNewWorldModal.Visible = false
+confirmNewWorldModal.ZIndex = 10
+confirmNewWorldModal.Parent = screenGui
+addCorner(confirmNewWorldModal, 12)
+
+local confirmTitle = Instance.new("TextLabel")
+confirmTitle.Size = UDim2.new(1, -20, 0, 28)
+confirmTitle.Position = UDim2.new(0, 10, 0, 10)
+confirmTitle.BackgroundTransparency = 1
+confirmTitle.Font = Enum.Font.GothamBold
+confirmTitle.TextSize = 15
+confirmTitle.TextColor3 = Color3.fromRGB(255, 204, 102)
+confirmTitle.Text = "Yeni Dünya Onayı (Merge Artmaz)"
+confirmTitle.ZIndex = 11
+confirmTitle.Parent = confirmNewWorldModal
+
+local confirmBody = Instance.new("TextLabel")
+confirmBody.Name = "ConfirmNewWorldBody"
+confirmBody.Size = UDim2.new(1, -20, 0, 156)
+confirmBody.Position = UDim2.new(0, 10, 0, 42)
+confirmBody.BackgroundTransparency = 1
+confirmBody.Font = Enum.Font.Gotham
+confirmBody.TextSize = 12
+confirmBody.TextWrapped = true
+confirmBody.TextXAlignment = Enum.TextXAlignment.Left
+confirmBody.TextYAlignment = Enum.TextYAlignment.Top
+confirmBody.TextColor3 = Color3.fromRGB(232, 236, 244)
+confirmBody.Text = "KORUNACAK (Kalıcı Profil):\n• Merge Sayısı, RNG Koleksiyonu, Ekipmanlar, Parça (Shard)\n\nSIFIRLANACAK (Geçici Medeniyet):\n• Binalar, Kaynaklar (Odun/Taş/Gıda/Altın), Askerler, İşçiler\n• Medeniyet Skill Tree, Çağ, Üretim Kampları, Savunma Kuleleri, Fetihler\n\nNot: Yeni Dünya başlatmak Merge sayısını artırmaz."
+confirmBody.ZIndex = 11
+confirmBody.Parent = confirmNewWorldModal
+
+local confirmNewWorldBtn = Instance.new("TextButton")
+confirmNewWorldBtn.Name = "ConfirmNewWorldButton"
+confirmNewWorldBtn.Size = UDim2.new(0.48, -12, 0, 38)
+confirmNewWorldBtn.Position = UDim2.new(0, 10, 1, -48)
+confirmNewWorldBtn.BackgroundColor3 = Color3.fromRGB(194, 58, 52)
+confirmNewWorldBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+confirmNewWorldBtn.Font = Enum.Font.GothamBold
+confirmNewWorldBtn.TextSize = 13
+confirmNewWorldBtn.Text = "Onayla (Yeni Dünya)"
+confirmNewWorldBtn.ZIndex = 11
+confirmNewWorldBtn.Parent = confirmNewWorldModal
+addCorner(confirmNewWorldBtn, 8)
+
+local cancelNewWorldBtn = Instance.new("TextButton")
+cancelNewWorldBtn.Name = "CancelNewWorldButton"
+cancelNewWorldBtn.Size = UDim2.new(0.48, -12, 0, 38)
+cancelNewWorldBtn.Position = UDim2.new(0.52, 2, 1, -48)
+cancelNewWorldBtn.BackgroundColor3 = Color3.fromRGB(64, 74, 92)
+cancelNewWorldBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+cancelNewWorldBtn.Font = Enum.Font.GothamBold
+cancelNewWorldBtn.TextSize = 13
+cancelNewWorldBtn.Text = "İptal"
+cancelNewWorldBtn.ZIndex = 11
+cancelNewWorldBtn.Parent = confirmNewWorldModal
+addCorner(cancelNewWorldBtn, 8)
+
+worldBtn.Activated:Connect(function()
+	worldPanel.Visible = not worldPanel.Visible
+	if not worldPanel.Visible then
+		confirmNewWorldModal.Visible = false
+	end
+end)
+
+resumeCivBtn.Activated:Connect(function()
+	worldPanel.Visible = false
+	confirmNewWorldModal.Visible = false
+	feedbackEvent:Fire({ ok = true, text = "Mevcut medeniyetine devam ediyorsun." })
+end)
+
+startNewWorldBtn.Activated:Connect(function()
+	confirmNewWorldModal.Visible = true
+end)
+
+cancelNewWorldBtn.Activated:Connect(function()
+	confirmNewWorldModal.Visible = false
+	feedbackEvent:Fire({ ok = true, text = "Yeni dünya işlemi iptal edildi." })
+end)
+
+local newWorldBusy = false
+confirmNewWorldBtn.Activated:Connect(function()
+	if newWorldBusy then return end
+	newWorldBusy = true
+	local trId = "NW_" .. HttpService:GenerateGUID(false)
+	local ok, res = pcall(function()
+		return requestNewWorldFunc:InvokeServer(trId, true)
+	end)
+	newWorldBusy = false
+	confirmNewWorldModal.Visible = false
+	if ok and res and res.ok then
+		worldPanel.Visible = false
+		feedbackEvent:Fire({ ok = true, text = "Yeni dünya başlatıldı! Kalıcı profilin (Merge, Koleksiyon, Ekipman, Parça) korundu." })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Yeni dünya başlatılamadı" })
+	end
+end)
+
 local armyBtn = Instance.new("TextButton")
 armyBtn.Name = "ArmyToggleButton"
 armyBtn.Size = UDim2.new(0, 108, 0, 46)
@@ -1631,6 +1808,28 @@ local function applyState(st: any)
 				campStr
 			)
 			attackBtn.Text = if st.combat.campConquered then "Kamp Fethedildi" else "Haydut Kampına Saldır"
+		end
+		if st.worldSession or st.persistentProfile then
+			local ws = st.worldSession or {}
+			local prof = st.persistentProfile or {}
+			local mergeCnt = prof.mergeCount or ws.mergeCount or 0
+			local civShort = if type(ws.civilizationRunId) == "string" then string.sub(ws.civilizationRunId, 1, 14) else "--"
+			local worldShort = if type(ws.worldRunId) == "string" then string.sub(ws.worldRunId, 1, 14) else "--"
+			local statusTxt = if ws.status == "Transitioning" then "Geçiş Yapılıyor" else "Aktif (Devam Ediyor)"
+			worldInfoLabel.Text = string.format(
+				"Kalıcı Merge: %d · Oyuncu Seviyesi: %d\nMedeniyet Çağı: %d (%s)\nAktif Dünya: %s · Medeniyet: %s\nDurum: %s",
+				mergeCnt,
+				prof.playerLevel or 1,
+				st.age or 1,
+				st.ageName or "Yerleşim Çağı",
+				worldShort,
+				civShort,
+				statusTxt
+			)
+			local allowed = ws.allowNewWorld ~= false
+			startNewWorldBtn.Active = allowed
+			startNewWorldBtn.BackgroundColor3 = if allowed then Color3.fromRGB(178, 66, 56) else Color3.fromRGB(72, 76, 86)
+			startNewWorldBtn.Text = if allowed then "Yeni Dünya Başlat" else "Yeni Dünya (Kapalı)"
 		end
 		if st.offlineGain and (st.offlineGain.Wood > 0 or st.offlineGain.Stone > 0 or st.offlineGain.Food > 0) then
 			feedbackEvent:Fire({

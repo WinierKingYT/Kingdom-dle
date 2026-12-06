@@ -80,6 +80,10 @@ function EconomyService.LockPlayer(player: Player)
 	lockedUsers[player.UserId] = true
 end
 
+function EconomyService.UnlockPlayer(player: Player)
+	lockedUsers[player.UserId] = nil
+end
+
 function EconomyService.IsLocked(player: Player): boolean
 	return lockedUsers[player.UserId] == true
 end

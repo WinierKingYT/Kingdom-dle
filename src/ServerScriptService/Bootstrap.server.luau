@@ -62,6 +62,8 @@ local toggleCampActiveFunc = ensureRemote("RemoteFunction", "ToggleCampActive") 
 local upgradeSkillFunc = ensureRemote("RemoteFunction", "UpgradeSkill") :: RemoteFunction
 local requestLeaderboardFunc = ensureRemote("RemoteFunction", "RequestLeaderboard") :: RemoteFunction
 local leaderboardUpdatedEvent = ensureRemote("RemoteEvent", "LeaderboardUpdated") :: RemoteEvent
+local requestWorldSessionFunc = ensureRemote("RemoteFunction", "RequestWorldSession") :: RemoteFunction
+local requestNewWorldFunc = ensureRemote("RemoteFunction", "RequestNewWorld") :: RemoteFunction
 
 local PlotService = require(script.Parent.Services.PlotService)
 local EconomyService = require(script.Parent.Services.EconomyService)
@@ -76,6 +78,7 @@ local SkillService = require(script.Parent.Services.SkillService)
 local ModifierService = require(script.Parent.Services.ModifierService)
 local PassiveIncomeService = require(script.Parent.Services.PassiveIncomeService)
 local NavigationService = require(script.Parent.Services.NavigationService)
+local WorldSessionService = require(script.Parent.Services.WorldSessionService)
 local RunService = game:GetService("RunService")
 
 PlotService.Init()
@@ -83,11 +86,15 @@ ResourceService.InitAllPlots()
 ResourceService.InitSharedRegions()
 CombatService.Init()
 BuildingService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
+PlayerStateService.SetServerWorldRunId(WorldSessionService.GetServerWorldRunId())
 
 local function requireSession(player: Player): (boolean, string?)
 	if not PlayerStateService.IsSessionActive(player) or not PlayerStateService.IsInitialized(player) then
 		local status, err = PlayerStateService.GetLoadStatus(player)
 		return false, err or ("Oturum hazır değil (" .. tostring(status) .. ")")
+	end
+	if WorldSessionService.IsTransitionInProgress(player) then
+		return false, "Dünya geçişi devam ediyor"
 	end
 	return true, nil
 end
@@ -190,14 +197,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		king = { hp = kingHp, maxHp = kingMaxHp, damage = mods.kingDamage, defense = mods.kingDefense },
 		rng = RNGService.GetSummary(player),
 		persistentProfile = PlayerStateService.GetPersistentProfile(player),
-		worldSession = (function()
-			local meta = PlayerStateService.GetActiveCivilizationMeta(player)
-			return {
-				worldRunId = meta and meta.worldRunId or PlayerStateService.GetServerWorldRunId(),
-				civilizationRunId = meta and meta.civilizationRunId or nil,
-				serverWorldRunId = PlayerStateService.GetServerWorldRunId(),
-			}
-		end)(),
+		worldSession = WorldSessionService.GetSummary(player),
 		plotId = myPlot and myPlot.plotId or nil,
 		occupiedCells = myPlot and myPlot.occupiedCells or {},
 		offlineGain = offlineGain,
@@ -288,6 +288,7 @@ PlayerStateService.SetOnSessionLost(function(player: Player, reason: string)
 end)
 
 local function cleanupAllPlayerServices(player: Player)
+	WorldSessionService.CleanupPlayer(player)
 	PassiveIncomeService.CleanupPlayer(player)
 	KingService.CleanupPlayer(player)
 	RNGService.CleanupPlayer(player)
@@ -439,15 +440,53 @@ game:BindToClose(function()
 	end
 end)
 
--- Periodic autosave every 120s (DataStore budget friendly)
+-- Periodic autosave every 120s (DataStore budget friendly; skipped during active world transitions — W6)
 task.spawn(function()
 	while true do
 		task.wait(120)
 		for _, player in ipairs(Players:GetPlayers()) do
-			PlayerStateService.SavePlayer(player, false)
+			if not WorldSessionService.IsTransitionInProgress(player) then
+				PlayerStateService.SavePlayer(player, false)
+			end
 		end
 	end
 end)
+
+requestWorldSessionFunc.OnServerInvoke = function(player: Player, targetUserId: any?)
+	-- Cross-player protection (W6-T19): never allow querying another player's session/world data
+	if targetUserId ~= nil and targetUserId ~= player.UserId then
+		return { ok = false, reason = "Başka oyuncunun dünya oturumu sorgulanamaz" }
+	end
+	local sOk, sErr = requireSession(player)
+	if not sOk then
+		return { ok = false, reason = sErr }
+	end
+	return { ok = true, worldSession = WorldSessionService.GetSummary(player) }
+end
+
+requestNewWorldFunc.OnServerInvoke = function(player: Player, transitionId: any, confirmed: any, targetUserId: any?)
+	-- Cross-player protection (W6-T19): never allow resetting another player's civilization
+	if targetUserId ~= nil and targetUserId ~= player.UserId then
+		return { ok = false, reason = "Başka oyuncunun medeniyeti üzerinde işlem yapılamaz" }
+	end
+	local sOk, sErr = requireSession(player)
+	if not sOk then
+		return { ok = false, reason = sErr }
+	end
+	local ok, reason, info = WorldSessionService.RequestNewWorld(player, transitionId, confirmed, "NewWorld")
+	local st = buildStatePayload(player, nil)
+	if ok then
+		local updatedPlot = PlotService.GetPlotForPlayer(player)
+		if updatedPlot and typeof(player) == "Instance" and player:IsA("Player") then
+			plotAssignedEvent:FireClient(player, updatedPlot)
+		end
+		if typeof(player) == "Instance" and player:IsA("Player") then
+			stateUpdatedEvent:FireClient(player, st)
+		end
+		broadcastLeaderboard()
+	end
+	return { ok = ok, reason = reason, info = info, state = st }
+end
 
 requestPlotInfoFunc.OnServerInvoke = function(player: Player)
 	if not playerInitStarted[player.UserId] then

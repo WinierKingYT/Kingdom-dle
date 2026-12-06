@@ -78,7 +78,14 @@
 - **Savunma Yapıları & İlk Kule (`ArcherTower`):** Üretim kamplarından ayrı `DefenseStructure` kaydı olarak yönetilir (`1×1` footprint, maliyet `80 Odun + 60 Taş`, hasar `12`, atış aralığı `1.5 sn`, menzil `24 stud`, maks `2`, kendi kampına maks `42 stud`). Kule savaşı merkezi `CombatService` döngüsünde tekil hedef/ödül atomikliğiyle (yalnızca PvE moblar, sıfır dost ateşi) çalışır; kule başına ayrı `Heartbeat` açılmaz.
 - **Erişim Politikası:** Uzun vadeli kilit `unlockRequirements = { minMerge = 2 }` veri olarak tanımlıdır; mevcut prototipte sunucu kontrollü `Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER = true` bayrağı ile erken test erişimi sağlanır.
 
-## 12. Onaylanan Geliştirme Sıralaması (W5 Sonrası)
-1. ~~**P1.1, P2, P2.1, W4, W4.1 & W5 (World Threats & Defense Structures):**~~ Tamamlandı ve doğrulandı.
-2. **W6 — `WorldRunId` & Kalıcı Profil Ayrımı / Merge Altyapısı** *(kullanıcı onayıyla başlatılacak)*.
-3. **M1 — İlk Merge / Prestige Döngüsü & Kule/Yetenek Kilit Entegrasyonu.**
+## 12. W6 — Kalıcı Oyuncu Profili & Dünya Oturumları (Uygulandı)
+- **Veri Ayrımı (Schema v7):** Tek `player_<userId>` DataStore anahtarı içinde mantıksal ayrım:
+  - **`PersistentProfile`:** `mergeCount` (başlangıç `0`), `playerLevel` (başlangıç `1`, henüz yeni XP sistemi yok), `rng` (koleksiyon sahipliği, aktif Kale varyantı, ekipmanlar, `shards`), `permanentUnlocks`.
+  - **`ActiveCivilization`:** `worldRunId`, `civilizationRunId`, `plotId`, `age`, `resources` (`Wood/Stone/Food/Gold`), `passiveIncome`, `buildings`, `camps`, `defenses`, `civilizationSkills`, `workers`, `combat` (fetih + asker/muhafızlar), `worldBonuses`, `lastSavedAt`, `lastOfflineRewardedAt`, `lastOfflineCivRunId`.
+- **Dünya Kimlikleri & Oturum Politikası:** `UserId`, `WorldRunId`, `CivilizationRunId` ve geçici `JobId` ayrıldı (`docs/W6_ARCHITECTURE_AND_POLICY.md`). `JobId` değişimi veya bağlantı kopması medeniyeti sıfırlamaz. Yeni Dünya işlemi açık onay (`ConfirmNewWorldModal`) + benzersiz `transitionId` ile atomik tek `UpdateAsync` üzerinden çalışır, kalıcı profili korur ve **`MergeCount` değerini artırmaz**. Üretimde `Config.WORLD_SESSION.ALLOW_NEW_WORLD_IN_PROD = false` ile varsayılan kapalıdır.
+- **M1 Merge Hazırlığı & Erişim Altyapısı:** `BuildingService.CheckUnlockAccess` kalıcı `MergeCount` değerini okuyarak kilit kontrolü yapar (`ALLOW_ARCHER_TOWER` prototip erişimi sunucu kontrollü korunur). `CommitCivilizationTransition` gelecekteki `"Merge"` nedeni için tek atomik geçiş kontratına hazırdır.
+
+## 13. Onaylanan Geliştirme Sıralaması (W6 Sonrası)
+1. ~~**P1.1, P2, P2.1, W4, W4.1, W5 & W6 (Persistent Profile & World Sessions):**~~ Tamamlandı ve Studio'da doğrulandı.
+2. **M1 — İlk Merge / Prestige Döngüsü & Kalıcı Kilit Entegrasyonu** *(kullanıcı onayıyla başlatılacak)*.
+3. **Çok Sunuculu Yayımlanmış Deneyim Doğrulaması (`TeleportOptions.ReservedServerId`) & W5/W6 Denge Geçişi.**

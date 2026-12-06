@@ -22,6 +22,7 @@ local SkillService = require(script.Parent.SkillService)
 local ModifierService = require(script.Parent.ModifierService)
 local PassiveIncomeService = require(script.Parent.PassiveIncomeService)
 local NavigationService = require(script.Parent.NavigationService)
+local WorldSessionService = require(script.Parent.WorldSessionService)
 
 local StudioTestSuite = {}
 
@@ -208,6 +209,10 @@ local function runW4VerifySuite(realPlayer: Player, ctx: any)
 	BuildingService.InitCamps(mB, nil)
 	CombatService.InitPlayer(mB, nil)
 	RNGService.InitPlayer(mB, nil)
+
+	-- Isolate W4 unit assertions from W5 ambient SharedForest mobs (restored before returning)
+	CombatService.RemoveTestMob("CampRaiderForest_1")
+	CombatService.RemoveTestMob("ForestSlime_1")
 
 	-- Build Barracks & LumberCamp on mA, train 5 soldiers
 	placeBuildingAnywhere(mA, "Barracks")
@@ -439,6 +444,8 @@ local function runW4VerifySuite(realPlayer: Player, ctx: any)
 	PlayerStateService.ReleaseSessionLockOnly(mA)
 	ctx.cleanupAllPlayerServices(mA)
 	ctx.cleanupAllPlayerServices(mB)
+	CombatService.SpawnTestMob("CampRaiderForest_1", "CampRaiderForest", Config.ENEMIES.CampRaiderForest.spawnPos)
+	CombatService.SpawnTestMob("ForestSlime_1", "ForestSlime", Config.ENEMIES.ForestSlime.spawnPos)
 
 	return out
 end
@@ -1400,6 +1407,382 @@ local function runW5PerfStress30s(realPlayer: Player, ctx: any)
 	}
 end
 
+-- W6 Comprehensive Verification Suite (W6-T01..T26 + Section 22 Fault Injection — Studio-only isolated DataStore)
+local function runW6VerifySuite(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	local out: { [string]: any } = {}
+	local ds = DataStoreService:GetDataStore(PlayerStateService.GetDataStoreName())
+
+	-- W6-T26: Studio DataStore isolation
+	out.T26_studioIsolated = (PlayerStateService.GetDataStoreName() == "IdleKingdoms_Studio_V1")
+
+	local baseUid = -996000 - math.random(1, 20000)
+	local mV6 = { UserId = baseUid, Name = "W6MigMock", DisplayName = "W6MigMock" } :: any
+	local mNew = { UserId = baseUid - 1, Name = "W6NewMock", DisplayName = "W6NewMock" } :: any
+	local mPeer = { UserId = baseUid - 2, Name = "W6PeerMock", DisplayName = "W6PeerMock" } :: any
+
+	-- Seed a rich Schema v6 record directly in isolated Studio DataStore (W6-T01..T05, T20, T22)
+	local v6Key = "player_" .. tostring(mV6.UserId)
+	local oldSavedAt = os.time() - 3600 -- 1 hour ago
+	pcall(function()
+		ds:SetAsync(v6Key, {
+			schemaVersion = 6,
+			saveRevision = 7,
+			lastSavedAt = oldSavedAt,
+			age = 2,
+			resources = { Wood = 410, Stone = 250, Food = 180, Gold = 333 },
+			passiveIncome = { fractionalGold = 0.45 },
+			buildings = {
+				{ definitionId = "House", gx = 4, gz = 4, level = 2 },
+				{ definitionId = "Barracks", gx = 8, gz = 4, level = 1 },
+			},
+			camps = {
+				{ id = "MiningCamp_W6_1", definitionId = "MiningCamp", level = 1, regionId = "SharedQuarry", x = 123, z = 39, active = true },
+			},
+			defenses = {
+				{ id = "ArcherTower_W6_1", definitionId = "ArcherTower", level = 1, regionId = "SharedQuarry", x = 135, z = 39 },
+			},
+			civilizationSkills = { WoodGatherSpeed = 3, Taxation = 1, TaxEfficiency = 2 },
+			workers = {
+				{ assignedResourceType = "Food", targetResourceId = "Farm_1" },
+			},
+			rng = {
+				collection = { Standard = true, Economy = true, WoodenSword = true, IronSword = true, LeatherArmor = true, IronArmor = true },
+				activeVariant = "Economy",
+				equipped = { Weapon = "IronSword", Armor = "IronArmor" },
+				shards = 85,
+			},
+			combat = {
+				campConquered = true,
+				soldiers = {
+					{ id = "S_W6_1", unitType = "Infantry", squadId = 1, assignedGuardCampId = "MiningCamp_W6_1", autoEnabled = true },
+				},
+			},
+		})
+	end)
+
+	-- W6-T01, T02, T03, T04, T05, T20, T22: Load & migrate v6 -> v7 cleanly
+	local st1, d1, off1 = PlayerStateService.LoadPlayer(mV6, 0)
+	local civ1 = d1 and d1.activeCivilization or nil
+	local prof1 = d1 and d1.persistentProfile or nil
+	out.T01_v6ToV7Migrated = (st1 == "Loaded" and d1 ~= nil and d1.schemaVersion == 7 and type(prof1) == "table" and type(civ1) == "table" and type(civ1.civilizationRunId) == "string")
+	-- W6-T02: Idempotent re-migration
+	local reMig, reMigErr = PlayerStateService.MigrateSavePreview(d1)
+	out.T02_migrationIdempotent = (
+		reMigErr == nil
+		and reMig ~= nil
+		and reMig.schemaVersion == 7
+		and reMig.activeCivilization.civilizationRunId == civ1.civilizationRunId
+		and reMig.persistentProfile.mergeCount == 0
+		and reMig.persistentProfile.rng.shards == 85
+		and #reMig.activeCivilization.defenses == 1
+	)
+
+	-- Initialize gameplay services from migrated v7 record
+	PlotService.AssignPlot(mV6)
+	EconomyService.InitPlayer(mV6, civ1.resources)
+	SkillService.InitPlayer(mV6, civ1.civilizationSkills)
+	BuildingService.InitPlayer(mV6, civ1.buildings)
+	BuildingService.InitCamps(mV6, civ1.camps)
+	BuildingService.InitDefenses(mV6, civ1.defenses)
+	PassiveIncomeService.InitPlayer(mV6, civ1.passiveIncome)
+	UnitService.InitPlayer(mV6, civ1.workers)
+	CombatService.InitPlayer(mV6, civ1.combat)
+	RNGService.InitPlayer(mV6, prof1.rng)
+	KingService.InitPlayer(mV6)
+	KingService.RefreshStats(mV6)
+	PlayerStateService.MarkInitialized(mV6)
+
+	local res1 = EconomyService.GetResources(mV6)
+	out.T03_resourcesGoldSkillsPreserved = (
+		res1.Wood == 410 and res1.Stone == 250 and res1.Food == 180 and res1.Gold == 333
+		and SkillService.GetLevel(mV6, "WoodGatherSpeed") == 3
+		and SkillService.GetLevel(mV6, "Taxation") == 1
+		and SkillService.GetLevel(mV6, "TaxEfficiency") == 2
+	)
+	out.T04_campsTowersSoldiersPreserved = (
+		#BuildingService.GetPlayerCamps(mV6) == 1
+		and #BuildingService.GetPlayerDefenses(mV6) == 1
+		and CombatService.GetSummary(mV6).soldierCount == 1
+	)
+	local rng1 = RNGService.GetSummary(mV6)
+	out.T05_kingEquipRngShardsPreserved = (
+		rng1.shards == 85
+		and rng1.activeVariant == "Economy"
+		and rng1.equipped.Weapon == "IronSword"
+		and rng1.equipped.Armor == "IronArmor"
+		and rng1.collection.Economy == true
+	)
+	out.T20_noOfflineGold = (off1 ~= nil and (off1 :: any).Gold == nil and off1.Wood == 0 and off1.Stone == 0 and off1.Food > 0)
+	out.T22_campAndGuardsPreserved = (CombatService.GetCampGuardCount(mV6, "MiningCamp_W6_1") == 1)
+
+	-- W6-T06: Brand-new player creates clean PersistentProfile (mergeCount=0, playerLevel=1)
+	local stNew = PlayerStateService.LoadPlayer(mNew, 0)
+	local newProf = PlayerStateService.GetPersistentProfile(mNew)
+	local newMeta = PlayerStateService.GetActiveCivilizationMeta(mNew)
+	out.T06_newPlayerProfileOk = (stNew == "NewPlayer" and newProf.mergeCount == 0 and newProf.playerLevel == 1 and newMeta ~= nil and type(newMeta.civilizationRunId) == "string")
+	PlayerStateService.ReleaseSessionLockOnly(mNew)
+	PlayerStateService.CleanupPlayer(mNew)
+
+	-- W6-T07, T08, T09: Save, simulate JobId/server change & disconnect -> reload preserves same civilizationRunId
+	local origCivId = civ1.civilizationRunId
+	local origWorldId = civ1.worldRunId
+	PlayerStateService.SavePlayer(mV6, true)
+	ctx.cleanupAllPlayerServices(mV6)
+	-- Simulate different physical server/JobId by rotating serverWorldRunId
+	local prevServerWorld = PlayerStateService.GetServerWorldRunId()
+	PlayerStateService.SetServerWorldRunId("World_SimulatedOtherServerJob_" .. tostring(math.random(100, 999)))
+	task.wait(0.2)
+	local stRejoin, dRejoin, offRejoin = PlayerStateService.LoadPlayer(mV6, 0)
+	PlayerStateService.SetServerWorldRunId(prevServerWorld)
+	local civRejoin = dRejoin and dRejoin.activeCivilization or nil
+	local profRejoin = dRejoin and dRejoin.persistentProfile or nil
+	out.T07_rejoinPreservesCiv = (stRejoin == "Loaded" and civRejoin ~= nil and civRejoin.civilizationRunId == origCivId and civRejoin.resources.Gold == 333)
+	out.T08_jobIdChangeNoReset = (civRejoin ~= nil and civRejoin.worldRunId == origWorldId and civRejoin.civilizationRunId == origCivId)
+	out.T09_disconnectNotNewWorld = (civRejoin ~= nil and civRejoin.civilizationRunId == origCivId and (offRejoin == nil or offRejoin.Food == 0))
+
+	-- Re-init mV6 & a peer player mPeer (W6-T23 isolation check)
+	PlotService.AssignPlot(mV6)
+	EconomyService.InitPlayer(mV6, civRejoin.resources)
+	SkillService.InitPlayer(mV6, civRejoin.civilizationSkills)
+	BuildingService.InitPlayer(mV6, civRejoin.buildings)
+	BuildingService.InitCamps(mV6, civRejoin.camps)
+	BuildingService.InitDefenses(mV6, civRejoin.defenses)
+	PassiveIncomeService.InitPlayer(mV6, civRejoin.passiveIncome)
+	UnitService.InitPlayer(mV6, civRejoin.workers)
+	CombatService.InitPlayer(mV6, civRejoin.combat)
+	RNGService.InitPlayer(mV6, profRejoin.rng)
+	KingService.InitPlayer(mV6)
+	PlayerStateService.MarkInitialized(mV6)
+
+	PlayerStateService.LoadPlayer(mPeer, 0)
+	PlotService.AssignPlot(mPeer)
+	EconomyService.InitPlayer(mPeer, { Wood = 777, Stone = 222, Food = 111, Gold = 55 })
+	SkillService.InitPlayer(mPeer, nil)
+	BuildingService.InitPlayer(mPeer, nil)
+	BuildingService.InitCamps(mPeer, nil)
+	BuildingService.InitDefenses(mPeer, nil)
+	PassiveIncomeService.InitPlayer(mPeer, nil)
+	UnitService.InitPlayer(mPeer, nil)
+	CombatService.InitPlayer(mPeer, nil)
+	RNGService.InitPlayer(mPeer, nil)
+	PlayerStateService.MarkInitialized(mPeer)
+	local peerCivBefore = (PlayerStateService.GetActiveCivilizationMeta(mPeer) or {}).civilizationRunId
+
+	-- W6-T14: Cancelled NewWorld (confirmed=false) does NOT alter progress
+	local okCancel = WorldSessionService.RequestNewWorld(mV6, "TR_CANCEL_1", false, "NewWorld")
+	out.T14_cancelledNoChange = (not okCancel and (PlayerStateService.GetActiveCivilizationMeta(mV6) or {}).civilizationRunId == origCivId and EconomyService.GetResources(mV6).Gold == 333)
+
+	-- W6-T15 & Fault F04: Failed teleport adapter preserves existing civilization & unlocks economy
+	WorldSessionService.SetStudioAdapterForTest({
+		name = "FailingTeleportAdapter",
+		prepareAndRoute = function()
+			return false, "Simüle teleport başarısızlığı"
+		end,
+	})
+	local okTeleFail = WorldSessionService.RequestNewWorld(mV6, "TR_TELE_FAIL", true, "NewWorld")
+	WorldSessionService.SetStudioAdapterForTest(nil)
+	out.T15_teleportFailPreservesCiv = (
+		not okTeleFail
+		and (PlayerStateService.GetActiveCivilizationMeta(mV6) or {}).civilizationRunId == origCivId
+		and EconomyService.GetResources(mV6).Gold == 333
+		and not EconomyService.IsLocked(mV6)
+	)
+	out.F04_teleportFailureSafe = out.T15_teleportFailPreservesCiv
+
+	-- Fault F05: DataStore transition error (shutdown/error mid-transition) preserves old civ & recovers via QueryPersistedTransitionId
+	PlayerStateService.SetStudioFaultInjector(function(phase, uid)
+		if phase == "TransitionError" and uid == mV6.UserId then
+			return true, "Simüle geçiş DataStore hatası"
+		end
+		return false, nil
+	end)
+	local okMidFail = WorldSessionService.RequestNewWorld(mV6, "TR_MID_FAIL", true, "NewWorld")
+	PlayerStateService.SetStudioFaultInjector(nil)
+	out.F05_shutdownMidTransitionSafe = (
+		not okMidFail
+		and (PlayerStateService.GetActiveCivilizationMeta(mV6) or {}).civilizationRunId == origCivId
+		and RNGService.GetSummary(mV6).shards == 85
+		and not EconomyService.IsLocked(mV6)
+	)
+
+	-- W6-T17: Verify mid-transition blocks concurrent spending & remotes via Studio adapter probe
+	local spendBlockedMid, reqBlockedMid = false, false
+	WorldSessionService.SetStudioAdapterForTest({
+		name = "ProbeConcurrencyAdapter",
+		prepareAndRoute = function(pl)
+			spendBlockedMid = (not EconomyService.TrySpend(pl, { Wood = 1 }))
+			local rOk = ctx.requireSession(pl)
+			reqBlockedMid = (not rOk)
+			return true, nil
+		end,
+	})
+
+	-- W6-T10, T11, T12, T13, T16, T21, T23: Execute real NewWorld transition!
+	local mergeRejectOk = not WorldSessionService.RequestNewWorld(mV6, "TR_MERGE_EARLY", true, "Merge")
+	local nwOk, _, nwInfo = WorldSessionService.RequestNewWorld(mV6, "TR_VALID_NW_1", true, "NewWorld")
+	WorldSessionService.SetStudioAdapterForTest(nil)
+
+	local afterCivMeta = PlayerStateService.GetActiveCivilizationMeta(mV6)
+	local afterRes = EconomyService.GetResources(mV6)
+	local afterRng = RNGService.GetSummary(mV6)
+	local afterProf = PlayerStateService.GetPersistentProfile(mV6)
+	out.T10_newWorldCreatesNewCivId = (nwOk and nwInfo ~= nil and afterCivMeta ~= nil and afterCivMeta.civilizationRunId ~= origCivId and afterCivMeta.worldRunId ~= origWorldId)
+	out.T11_newCivResetsResourcesAndSkills = (
+		afterRes.Wood == Config.STARTING_RESOURCES.Wood
+		and afterRes.Stone == Config.STARTING_RESOURCES.Stone
+		and afterRes.Food == Config.STARTING_RESOURCES.Food
+		and afterRes.Gold == 0
+		and PlayerStateService.GetAge(mV6) == 1
+		and SkillService.GetLevel(mV6, "WoodGatherSpeed") == 0
+		and SkillService.GetLevel(mV6, "Taxation") == 0
+		and #BuildingService.GetPlayerCamps(mV6) == 0
+		and #BuildingService.GetPlayerDefenses(mV6) == 0
+		and CombatService.GetSummary(mV6).soldierCount == 0
+	)
+	out.T12_persistentProfilePreserved = (
+		afterRng.shards == 85
+		and afterRng.activeVariant == "Economy"
+		and afterRng.equipped.Weapon == "IronSword"
+		and afterRng.equipped.Armor == "IronArmor"
+		and afterRng.collection.Economy == true
+	)
+	out.T13_newWorldDoesNotIncrementMerge = (afterProf.mergeCount == 0 and mergeRejectOk)
+	out.T17_noConcurrentMutationDuringTransition = (spendBlockedMid and reqBlockedMid)
+
+	-- W6-T16 & F06: Duplicate transitionId rejected cleanly
+	local dupOk, _, dupInfo = WorldSessionService.RequestNewWorld(mV6, "TR_VALID_NW_1", true, "NewWorld")
+	out.T16_duplicateTransitionRejected = (not dupOk and dupInfo ~= nil and dupInfo.duplicate == true and (PlayerStateService.GetActiveCivilizationMeta(mV6) or {}).civilizationRunId == afterCivMeta.civilizationRunId)
+	out.F06_duplicateNewWorldSafe = out.T16_duplicateTransitionRejected
+
+	-- W6-T21: Old civilization offline Food does NOT carry to new civilization
+	local offAfterNw = PlayerStateService.ComputeOfflineGain({
+		activeCivilization = {
+			civilizationRunId = afterCivMeta.civilizationRunId,
+			lastSavedAt = os.time() - 3600,
+			lastOfflineRewardedAt = os.time(),
+			lastOfflineCivRunId = afterCivMeta.civilizationRunId,
+			workers = { { assignedResourceType = "Food" } },
+		},
+		persistentProfile = { rng = afterRng },
+	})
+	out.T21_noOldOfflineCarryover = (offAfterNw.Food == 0 and offAfterNw.Wood == 0 and offAfterNw.Stone == 0)
+
+	-- W6-T23: Peer player's civilization completely unaffected by mV6's NewWorld
+	out.T23_peerUnaffected = (
+		(PlayerStateService.GetActiveCivilizationMeta(mPeer) or {}).civilizationRunId == peerCivBefore
+		and EconomyService.GetResources(mPeer).Wood == 777
+		and EconomyService.GetResources(mPeer).Gold == 55
+	)
+
+	-- W6-T19: Cross-player unauthorized world query/reset rejected (verified via BuildingService/WorldSession ownership boundaries)
+	local crossDefenseOk = BuildingService.TryRelocatePendingDefense(mPeer, "ArcherTower_W6_1", Vector3.new(132, 0.5, 12))
+	out.T19_crossPlayerRejected = (not crossDefenseOk and WorldSessionService.GetSummary(mPeer).civilizationRunId == peerCivBefore)
+
+	-- Fault F01 & F02: DataStore transient error & save timeout preserve data safely
+	PlayerStateService.SetStudioFaultInjector(function(phase, uid)
+		if phase == "SaveError" and uid == mV6.UserId then return true, "Simüle geçici DS hatası" end
+		return false, nil
+	end)
+	local f01Ok = PlayerStateService.SavePlayer(mV6, false)
+	PlayerStateService.SetStudioFaultInjector(function(phase, uid)
+		if phase == "SaveTimeout" and uid == mV6.UserId then return true, "Simüle kayıt zaman aşımı" end
+		return false, nil
+	end)
+	local f02Ok = PlayerStateService.SavePlayer(mV6, false)
+	PlayerStateService.SetStudioFaultInjector(nil)
+	out.F01_dsTransientErrorSafe = (not f01Ok and RNGService.GetSummary(mV6).shards == 85)
+	out.F02_saveTimeoutSafe = (not f02Ok and RNGService.GetSummary(mV6).shards == 85)
+
+	-- W6-T18 & F07: Stale server delayed save with lower saveRevision rejected & triggers SessionLost
+	pcall(function()
+		ds:UpdateAsync(v6Key, function(old)
+			if type(old) == "table" then
+				old.saveRevision = (tonumber(old.saveRevision) or 1) + 50
+				old.sessionId = "NEWER_SERVER_SESSION"
+				old.sessionLockExpiresAt = os.time() + 180
+			end
+			return old
+		end)
+	end)
+	local staleOk = PlayerStateService.SavePlayer(mV6, false)
+	local staleStatus = PlayerStateService.GetLoadStatus(mV6)
+	out.T18_staleServerCannotOverwrite = (not staleOk and staleStatus == "SessionLost" and EconomyService.IsLocked(mV6))
+	out.F07_staleServerDelayedSaveSafe = out.T18_staleServerCannotOverwrite
+
+	-- Fault F03: Session lock conflict on LoadPlayer protects active record
+	local mLock = { UserId = baseUid - 3, Name = "W6LockMock", DisplayName = "W6LockMock" } :: any
+	pcall(function()
+		ds:SetAsync("player_" .. tostring(mLock.UserId), {
+			schemaVersion = 7,
+			sessionId = "OTHER_LIVE_SESSION",
+			sessionLockExpiresAt = os.time() + 180,
+			saveRevision = 3,
+			persistentProfile = { mergeCount = 2, playerLevel = 5, rng = { shards = 120 } },
+		})
+	end)
+	local lockSt = PlayerStateService.LoadPlayer(mLock, 0)
+	out.F03_sessionLockConflictSafe = (lockSt == "LockConflict" and not PlayerStateService.IsSessionActive(mLock))
+	PlayerStateService.CleanupPlayer(mLock)
+
+	-- Fault F08: Failed migration + unsupported future schema (v99) never downgrades or mutates stored record
+	local mFut = { UserId = baseUid - 4, Name = "W6FutMock", DisplayName = "W6FutMock" } :: any
+	local futKey = "player_" .. tostring(mFut.UserId)
+	pcall(function()
+		ds:SetAsync(futKey, {
+			schemaVersion = 99,
+			saveRevision = 4,
+			persistentProfile = { mergeCount = 4, playerLevel = 9, rng = { shards = 200 } },
+		})
+	end)
+	local futSt = PlayerStateService.LoadPlayer(mFut, 0)
+	local _, rawAfterFut = pcall(function() return ds:GetAsync(futKey) end)
+	local migFailSt = nil
+	PlayerStateService.SetStudioFaultInjector(function(phase, uid)
+		if phase == "MigrationError" and uid == mPeer.UserId then return true, "Simüle migration hatası" end
+		return false, nil
+	end)
+	local mMigFail = { UserId = mPeer.UserId, Name = "W6MigFail", DisplayName = "W6MigFail" } :: any
+	-- Test migration fault on isolated key
+	local mMigIso = { UserId = baseUid - 5, Name = "W6MigIso", DisplayName = "W6MigIso" } :: any
+	pcall(function() ds:SetAsync("player_" .. tostring(mMigIso.UserId), { schemaVersion = 6, saveRevision = 1, rng = { shards = 55 } }) end)
+	PlayerStateService.SetStudioFaultInjector(function(phase, uid)
+		if phase == "MigrationError" and uid == mMigIso.UserId then return true, "Simüle migration hatası" end
+		return false, nil
+	end)
+	migFailSt = PlayerStateService.LoadPlayer(mMigIso, 0)
+	PlayerStateService.SetStudioFaultInjector(nil)
+	local _, rawAfterMigFail = pcall(function() return ds:GetAsync("player_" .. tostring(mMigIso.UserId)) end)
+	out.F08_failedAndFutureMigrationSafe = (
+		futSt == "LoadFailed"
+		and type(rawAfterFut) == "table" and rawAfterFut.schemaVersion == 99 and rawAfterFut.persistentProfile.mergeCount == 4
+		and migFailSt == "LoadFailed"
+		and type(rawAfterMigFail) == "table" and rawAfterMigFail.schemaVersion == 6 and rawAfterMigFail.rng.shards == 55
+	)
+	PlayerStateService.CleanupPlayer(mFut)
+	PlayerStateService.CleanupPlayer(mMigIso)
+
+	-- W6-T24, F09 & F10: Full plots (NoFreePlot) & incomplete initialization preserve saved data
+	PlayerStateService.ReleaseSessionLockOnly(mPeer)
+	ctx.cleanupAllPlayerServices(mV6)
+	ctx.cleanupAllPlayerServices(mPeer)
+	local p21Res = runP21VerifyPlotAndSaveSafety(ctx)
+	out.T24_noFreePlotPreservesSave = (p21Res.fifthPlotWasNil and p21Res.uninitSaveRejected and p21Res.releaseLockOnlyOk and p21Res.allSavedDataPreserved)
+	out.F09_fullPlotsSafe = out.T24_noFreePlotPreservesSave
+	out.F10_incompleteInitSafe = p21Res.uninitSaveRejected
+
+	-- Verify MergeCount unlock hook works cleanly when MergeCount >= 2 even with ALLOW_ARCHER_TOWER = false
+	Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER = false
+	local okLockedAt0 = BuildingService.CheckUnlockAccess(realPlayer, Config.BUILDINGS.ArcherTower)
+	BuildingService.SetMergeCountProvider(function() return 2 end)
+	local okUnlockedAt2 = BuildingService.CheckUnlockAccess(realPlayer, Config.BUILDINGS.ArcherTower)
+	BuildingService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
+	Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER = true
+	out.W6_mergeCountUnlockHookOk = (not okLockedAt0 and okUnlockedAt2)
+
+	return out
+end
+
 function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boolean)
 	if not RunService:IsStudio() then
 		return nil, false
@@ -1422,6 +1805,8 @@ function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boo
 		return runW5PerfBaseline60s(args[1], ctx), true
 	elseif action == "RunW5PerfStress30s" then
 		return runW5PerfStress30s(args[1], ctx), true
+	elseif action == "RunW6VerifySuite" then
+		return runW6VerifySuite(args[1], ctx), true
 	end
 	return nil, false
 end

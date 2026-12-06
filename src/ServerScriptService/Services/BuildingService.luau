@@ -213,6 +213,18 @@ function BuildingService.HasBuilding(player: Player, definitionId: string): bool
 	return false
 end
 
+function BuildingService.GetArmyCapacity(player: Player): number
+	local cap = 0
+	local list = playerBuildings[player.UserId] or {}
+	for _, rec in ipairs(list) do
+		local def = Config.BUILDINGS[rec.definitionId]
+		if def and def.armyCapacityBonus then
+			cap += def.armyCapacityBonus
+		end
+	end
+	return cap
+end
+
 function BuildingService.CleanupPlayer(player: Player)
 	playerBuildings[player.UserId] = nil
 end

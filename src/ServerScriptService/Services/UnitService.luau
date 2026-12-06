@@ -441,8 +441,8 @@ function UnitService.IssueCommand(
 		return true, nil
 	elseif commandType == UnitCommands.Type.Move then
 		local pos = payload and payload.position
-		if typeof(pos) ~= "Vector3" then
-			return false, "Geçersiz hedef konum"
+		if not UnitCommands.isValidWorldPos(pos) then
+			return false, "Geçersiz veya sınır dışı hedef konum"
 		end
 		worker.carryAmount = 0
 		worker.gatherTimer = 0

@@ -26,6 +26,7 @@ local kingModeEvent = kingModeEventInst :: BindableEvent
 
 local kingModeActive = false
 local lastSentDir = Vector3.zero
+local lastSentAt = 0
 kingModeEvent.Event:Connect(function(active: boolean)
 	kingModeActive = active
 	if not active and lastSentDir.Magnitude > 0 then
@@ -214,10 +215,12 @@ RunService:BindToRenderStep("IdleKingdomsCamera", Enum.RenderPriority.Camera.Val
 	end
 
 	if kingModeActive then
-		-- WASD moves Playable King; camera smoothly follows King
+		-- WASD moves Playable King; camera smoothly follows King (refresh heartbeat every 0.5s for G0.3 timeout)
 		local dir = if (moveX ~= 0 or moveZ ~= 0) then (flatRight * moveX + flatForward * moveZ).Unit else Vector3.zero
-		if (dir - lastSentDir).Magnitude > 0.05 then
+		local now = os.clock()
+		if (dir - lastSentDir).Magnitude > 0.05 or (dir.Magnitude > 0.05 and (now - lastSentAt) > 0.5) then
 			lastSentDir = dir
+			lastSentAt = now
 			kingMoveEvent:FireServer(dir.X, dir.Z)
 		end
 		local world = workspace:FindFirstChild("World")

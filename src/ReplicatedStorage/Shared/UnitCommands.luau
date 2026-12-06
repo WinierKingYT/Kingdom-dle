@@ -28,8 +28,23 @@ local VALID_SET = {
 	ResumeAuto = true,
 }
 
+local Config = require(script.Parent.Config)
+
 function UnitCommands.isValid(commandType: any): boolean
 	return type(commandType) == "string" and VALID_SET[commandType] == true
+end
+
+function UnitCommands.isValidWorldPos(pos: any): boolean
+	if typeof(pos) ~= "Vector3" then
+		return false
+	end
+	local x, z = pos.X, pos.Z
+	-- Reject NaN (x ~= x) and +/-math.huge
+	if x ~= x or z ~= z or math.abs(x) == math.huge or math.abs(z) == math.huge then
+		return false
+	end
+	local b = Config.CAMERA.PAN_BOUNDS
+	return x >= b.MinX and x <= b.MaxX and z >= b.MinZ and z <= b.MaxZ
 end
 
 return UnitCommands

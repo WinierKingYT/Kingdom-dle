@@ -930,7 +930,14 @@ local function applyState(st: any)
 			local campStr = if st.combat.campConquered
 				then "Fethedildi! (+80 Odun, +50 Taş, +50 Gıda)"
 				else string.format("Can: %d/%d", st.combat.campHp, st.combat.campMaxHp)
-			armyStatusLabel.Text = string.format("Piyade: %d · Okçu: %d | Kamp: %s", st.combat.infantryCount or 0, st.combat.archerCount or 0, campStr)
+			armyStatusLabel.Text = string.format(
+				"Piyade: %d · Okçu: %d (%d/%d) | Kamp: %s",
+				st.combat.infantryCount or 0,
+				st.combat.archerCount or 0,
+				st.combat.soldierCount or 0,
+				st.combat.armyCap or 0,
+				campStr
+			)
 			attackBtn.Text = if st.combat.campConquered then "Kamp Fethedildi" else "Haydut Kampına Saldır"
 		end
 		if st.offlineGain and (st.offlineGain.Wood > 0 or st.offlineGain.Stone > 0 or st.offlineGain.Food > 0) then

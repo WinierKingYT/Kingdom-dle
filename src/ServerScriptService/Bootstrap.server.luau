@@ -157,7 +157,7 @@ local function onPlayerAdded(player: Player)
 
 	BuildingService.InitPlayer(player, savedData and savedData.buildings or nil)
 	UnitService.InitPlayer(player, savedData and savedData.workers or nil)
-	CombatService.InitPlayer(player)
+	CombatService.InitPlayer(player, savedData and savedData.combat or nil)
 	RNGService.InitPlayer(player, savedData and savedData.rng or nil)
 	KingService.InitPlayer(player)
 	PlotService.ApplyKeepAgeVisual(plotData.plotId, PlayerStateService.GetAge(player))
@@ -167,7 +167,10 @@ local function onPlayerAdded(player: Player)
 	pushState(player, offlineGain)
 end
 
+local lastCommandAt: { [number]: number } = {}
+
 local function onPlayerRemoving(player: Player)
+	lastCommandAt[player.UserId] = nil
 	PlayerStateService.SavePlayer(player)
 	PlayerStateService.CleanupPlayer(player)
 	KingService.CleanupPlayer(player)
@@ -292,8 +295,8 @@ simpleAutoBalanceFunc.OnServerInvoke = function(player: Player)
 	return { ok = ok, reason = reason, state = st }
 end
 
-rollKeepVariantFunc.OnServerInvoke = function(player: Player)
-	local ok, reason, rollResult = RNGService.RollKeepVariant(player)
+rollKeepVariantFunc.OnServerInvoke = function(player: Player, requestId: any)
+	local ok, reason, rollResult = RNGService.RollKeepVariant(player, requestId)
 	local st = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, st)
@@ -319,7 +322,6 @@ kingGatherFunc.OnServerInvoke = function(player: Player)
 	return { ok = ok, reason = reason, gained = gained, state = buildStatePayload(player, nil) }
 end
 
-local lastCommandAt: { [number]: number } = {}
 issueUnitCommandFunc.OnServerInvoke = function(player: Player, unitIds: any, commandType: any, payload: any)
 	local now = os.clock()
 	if lastCommandAt[player.UserId] and (now - lastCommandAt[player.UserId]) < 0.05 then
@@ -376,6 +378,7 @@ if game:GetService("RunService"):IsStudio() then
 		local args = { ... }
 		if action == "AddResources" then
 			local p, w, s, f = args[1], args[2], args[3], args[4]
+			PlayerStateService.MarkTestSession(p)
 			EconomyService.AddResources(p, w, s, f)
 			pushState(p, nil)
 			return EconomyService.GetResources(p)

@@ -143,3 +143,16 @@
   3. **RNG & Koleksiyon (F3):** `RollKeepVariant()` → `ok=true, var=Standard, shards=30`.
   4. **Ordu Türleri (F5):** `TrainSoldier("Infantry")` (`ok=true`) + `TrainSoldier("Archer")` (`ok=true`), `Total=2`.
   5. **PvE Fetih → RNG Ödül Bağlantısı (F5):** `AttackCamp()` → **`9 sn`** sonra `CampHP=0`, `ShardsDelta = +25`.
+
+---
+
+## 11. G0 Foundation Improvement Doğrulama Sonuçları (2026-12-06)
+
+- **Rojo Derleme:** `rojo build default.project.json` OK (`171.328` bayt).
+- **Studio Play Kabul Testleri (0 Script Hatası):**
+  - **G0.2 (Asker Kapasitesi):** `cap=5`, `5` Piyade eğitildi, 6. istek reddedildi (`Asker kapasitesi dolu (5/5 — Yeni Kışla inşa et)`).
+  - **G0.3 (Move Güvenliği):** `NaN=false`, `Inf=false`, `OOB=false` — hepsi reddedildi.
+  - **G0.3 (Roll Mükerrer Koruması):** `requestId="req_g0_test_1"` → 1. `ok=true`, 2. `ok=false ("Mükerrer Roll isteği reddedildi")`.
+  - **G0.3 (Kral Girdi Kesintisi):** `1.5 sn` sonra otomatik durma doğrulandı (`driftAfterTimeout=0.000`).
+- **G0.4 (Ekonomi Notu):** Çevrim dışı üretim aktif varyant `productionMult` çarpanını kullanır; `3 * 1.25 = 3.75 → 4` ve `4 * 1.25 = 5` yuvarlama kaybı yok; Shard harcama henüz uygulanmadı.
+- **G0.5:** [docs/ARCHITECTURE_PLAN_G0.md](ARCHITECTURE_PLAN_G0.md) oluşturuldu.

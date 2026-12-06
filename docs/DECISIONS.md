@@ -42,3 +42,11 @@
 ## DEC-003 (Güncelleme — V0.2): Özel 2.5D Playable King
 - **Tarih:** 2026-12-06
 - **Güncelleme:** `Players.CharacterAutoLoads = false` ve `Scriptable` kamera kararları korunur; ancak F4 aşamasında klasik Roblox avatarı yerine NPC'lerle aynı ölçekte özel bir 2.5D hükümdar karakteri eklenecektir.
+
+## DEC-008: G0 Temel İyileştirme Kararları (Schema v2, Ordu Kapasitesi & Komut Güvenliği)
+- **Tarih:** 2026-12-06
+- **Kararlar:**
+  1. `PlayerStateService` şeması `v2`'ye yükseltildi (`combat.soldiers`, `combat.campConquered`, `rng` kaydedilir; `v1 → v2` migration güvenli). `UpdateAsync` + `sessionId` ile eş zamanlı oturum çakışması engellenir; `StudioTestHook` ile kaynak eklenen test oturumları `MarkTestSession` ile gerçek DataStore'a yazılmaz.
+  2. İşçi kapasitesi (`Ev +2`, `Kale +2`) ile asker kapasitesi (`Kışla +5`) ayrıldı (`BuildingService.GetArmyCapacity`).
+  3. `UnitCommands.isValidWorldPos` tüm `Move` emirlerinde `NaN`, `±Inf` ve `PAN_BOUNDS` kontrolü yapar; `RNGService` `requestId` ile mükerrer Roll isteklerini ayırır; `KingService` `1.5 sn` girdi kesintisinde Kralı otomatik durdurur.
+  4. Çevrim dışı üretim artık aktif Ana Bina varyantının `productionMult` bonusunu hesaba katar. Shard harcama sistemi henüz uygulanmadı (G1'de planlı).

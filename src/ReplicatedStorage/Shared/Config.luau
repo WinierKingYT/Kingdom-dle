@@ -66,6 +66,7 @@ Config.BUILDINGS = {
 		sizeX = 1,
 		sizeZ = 1,
 		populationBonus = 0,
+		armyCapacityBonus = 5,
 		cost = { Wood = 50, Stone = 30, Food = 0 },
 		buildable = true,
 	},

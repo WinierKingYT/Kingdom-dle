@@ -17,6 +17,7 @@ type PlayerRNGState = {
 
 local playerStates: { [number]: PlayerRNGState } = {}
 local rollLocks: { [number]: boolean } = {}
+local recentRequestIds: { [number]: { [string]: boolean } } = {}
 
 local VARIANT_ORDER = { "Standard", "Economy", "Military" }
 
@@ -57,6 +58,7 @@ end
 function RNGService.CleanupPlayer(player: Player)
 	playerStates[player.UserId] = nil
 	rollLocks[player.UserId] = nil
+	recentRequestIds[player.UserId] = nil
 end
 
 function RNGService.Serialize(player: Player)
@@ -97,10 +99,16 @@ function RNGService.AddShards(player: Player, amount: number)
 	end
 end
 
-function RNGService.RollKeepVariant(player: Player)
+function RNGService.RollKeepVariant(player: Player, requestId: any?)
 	local userId = player.UserId
 	if rollLocks[userId] then
 		return false, "Roll işlemi devam ediyor", nil
+	end
+	if type(requestId) == "string" and requestId ~= "" then
+		local seen = recentRequestIds[userId]
+		if seen and seen[requestId] then
+			return false, "Mükerrer Roll isteği reddedildi", nil
+		end
 	end
 	local st = playerStates[userId]
 	if not st then
@@ -111,6 +119,12 @@ function RNGService.RollKeepVariant(player: Player)
 	if not EconomyService.TrySpend(player, Config.RNG.ROLL_COST) then
 		rollLocks[userId] = nil
 		return false, "Yetersiz kaynak (30 Odun, 15 Taş)", nil
+	end
+
+	if type(requestId) == "string" and requestId ~= "" then
+		local seen = recentRequestIds[userId] or {}
+		seen[requestId] = true
+		recentRequestIds[userId] = seen
 	end
 
 	local totalWeight = 0

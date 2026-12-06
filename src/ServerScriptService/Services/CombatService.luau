@@ -260,11 +260,69 @@ function CombatService.Start(onStateChanged: (Player) -> ())
 	end
 end
 
-function CombatService.InitPlayer(player: Player)
+function CombatService.InitPlayer(player: Player, savedCombat: any?)
 	playerSoldiers[player.UserId] = {}
 	campHpByUser[player.UserId] = Config.ENEMY_CAMP.MAX_HP
 	campConqueredByUser[player.UserId] = false
 	campAttackTimerByUser[player.UserId] = Config.ENEMY_CAMP.ATTACK_INTERVAL
+
+	if type(savedCombat) == "table" then
+		if savedCombat.campConquered == true then
+			campConqueredByUser[player.UserId] = true
+			campHpByUser[player.UserId] = 0
+		end
+		if type(savedCombat.soldiers) == "table" then
+			local plot = PlotService.GetPlotForPlayer(player)
+			if plot then
+				for _, sData in ipairs(savedCombat.soldiers) do
+					local typeKey = if type(sData.unitType) == "string" and Config.SOLDIER_TYPES[sData.unitType] then sData.unitType else "Infantry"
+					local def = Config.SOLDIER_TYPES[typeKey]
+					local list = playerSoldiers[player.UserId]
+					nextSoldierSeq += 1
+					local sid = "Soldier_" .. tostring(nextSoldierSeq)
+					local angle = (#list) * 0.8
+					local homePos = plot.origin + Vector3.new(math.cos(angle) * 5, 0.5, -10 + math.sin(angle) * 3)
+					local model = spawnSoldierModel(player.UserId, sid, homePos, def.armorColor)
+					table.insert(list, {
+						id = sid,
+						unitType = def.id,
+						squadId = tonumber(sData.squadId) or def.defaultSquad,
+						ownerUserId = player.UserId,
+						hp = def.maxHp,
+						maxHp = def.maxHp,
+						damage = def.damage,
+						range = def.range,
+						moveSpeed = def.moveSpeed,
+						attackInterval = def.attackInterval,
+						state = "Idle",
+						activeOrder = "Stop",
+						orderSource = UnitCommands.Source.Auto,
+						autoEnabled = true,
+						moveTargetPos = nil,
+						attackTimer = 0,
+						pos = homePos,
+						homePos = homePos,
+						model = model,
+					})
+				end
+			end
+		end
+	end
+end
+
+function CombatService.Serialize(player: Player)
+	local list = playerSoldiers[player.UserId] or {}
+	local savedSoldiers = {}
+	for _, s in ipairs(list) do
+		table.insert(savedSoldiers, {
+			unitType = s.unitType,
+			squadId = s.squadId,
+		})
+	end
+	return {
+		campConquered = campConqueredByUser[player.UserId] == true,
+		soldiers = savedSoldiers,
+	}
 end
 
 function CombatService.CleanupPlayer(player: Player)
@@ -302,6 +360,7 @@ function CombatService.GetSummary(player: Player)
 	end
 	return {
 		soldierCount = #list,
+		armyCap = BuildingService.GetArmyCapacity(player),
 		infantryCount = infCount,
 		archerCount = archCount,
 		soldiers = soldiers,
@@ -314,6 +373,11 @@ end
 function CombatService.TrainSoldier(player: Player, unitType: any?): (boolean, string?)
 	if not BuildingService.HasBuilding(player, "Barracks") then
 		return false, "Önce Kışla inşa etmelisin"
+	end
+	local list = playerSoldiers[player.UserId] or {}
+	local armyCap = BuildingService.GetArmyCapacity(player)
+	if #list >= armyCap then
+		return false, string.format("Asker kapasitesi dolu (%d/%d — Yeni Kışla inşa et)", #list, armyCap)
 	end
 	local typeKey = if type(unitType) == "string" and Config.SOLDIER_TYPES[unitType] then unitType else "Infantry"
 	local def = Config.SOLDIER_TYPES[typeKey]
@@ -438,8 +502,8 @@ function CombatService.IssueCommand(
 		return true, nil
 	elseif commandType == UnitCommands.Type.Move then
 		local pos = payload and payload.position
-		if typeof(pos) ~= "Vector3" then
-			return false, "Geçersiz hedef konum"
+		if not UnitCommands.isValidWorldPos(pos) then
+			return false, "Geçersiz veya sınır dışı hedef konum"
 		end
 		soldier.moveTargetPos = Vector3.new(pos.X, 0.5, pos.Z)
 		soldier.activeOrder = commandType

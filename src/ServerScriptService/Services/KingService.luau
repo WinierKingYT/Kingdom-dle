@@ -21,6 +21,7 @@ type KingRecord = {
 	plotOrigin: Vector3,
 	pos: Vector3,
 	moveDir: Vector3,
+	lastInputAt: number,
 	lastGatherAt: number,
 	model: Model,
 }
@@ -30,6 +31,7 @@ local onStateChangedCallback: ((Player) -> ())? = nil
 local loopStarted = false
 
 local KING_SPEED = 18
+local INPUT_TIMEOUT = 1.5
 local GATHER_RANGE = 11
 local GATHER_COOLDOWN = 1.5
 local GATHER_AMOUNTS = { Wood = 5, Stone = 4, Food = 5 }
@@ -113,8 +115,14 @@ end
 
 local function stepKings(dt: number)
 	local b = Config.CAMERA.PAN_BOUNDS
+	local now = os.clock()
 	for _, k in pairs(kings) do
 		if k.moveDir.Magnitude > 0.05 then
+			-- Auto-stop King if client movement input times out (G0.3)
+			if (now - k.lastInputAt) > INPUT_TIMEOUT then
+				k.moveDir = Vector3.zero
+				continue
+			end
 			local nextPos = k.pos + k.moveDir * (KING_SPEED * dt)
 			k.pos = Vector3.new(
 				math.clamp(nextPos.X, b.MinX, b.MaxX),
@@ -149,6 +157,7 @@ function KingService.InitPlayer(player: Player)
 		plotOrigin = plot.origin,
 		pos = spawnPos,
 		moveDir = Vector3.zero,
+		lastInputAt = 0,
 		lastGatherAt = 0,
 		model = model,
 	}
@@ -167,6 +176,11 @@ function KingService.SetMoveInput(player: Player, dirX: any, dirZ: any)
 	if not k or type(dirX) ~= "number" or type(dirZ) ~= "number" then
 		return
 	end
+	if dirX ~= dirX or dirZ ~= dirZ or math.abs(dirX) == math.huge or math.abs(dirZ) == math.huge then
+		k.moveDir = Vector3.zero
+		return
+	end
+	k.lastInputAt = os.clock()
 	local v = Vector3.new(math.clamp(dirX, -1, 1), 0, math.clamp(dirZ, -1, 1))
 	k.moveDir = if v.Magnitude > 1 then v.Unit else v
 end

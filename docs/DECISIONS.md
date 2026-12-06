@@ -103,3 +103,12 @@
   2. **W3 Üretim Kampları (`BuildingService`):** `LumberCamp` (`SharedForest`, `40 Odun + 15 Taş`, `3` işçi, `30` stud yarıçap, sınır `1`) ve `MiningCamp` (`SharedQuarry`, `50 Odun + 20 Taş`, `3` işçi, `30` stud yarıçap, sınır `1`) veri odaklı `Config.BUILDINGS` + `GetBuildingLimit` ile tanımlandı. Kamp kurmak çevredeki kaynakları özel mülkiyete çevirmez; kaynaklar ortak kalır.
   3. **Kamp Kayıt & Çakışma Politikası (`W3-T22`):** Kamplar mantıksal kimlik (`id`), `definitionId`, `level`, `regionId`, `(x, z)` ve `active` durumuyla kaydedilir. Yeniden girişte eski konum doluysa kamp silinmez ve başkasının binası kaldırılmaz; aynı bölge içinde güvenli boş alternatif nokta seçilir.
   4. **Manuel Emir & Kapasite Kuralı:** Manuel RTS emri alan kamp işçisinin `autoEnabled = false` olur (otomasyon ezmez); kamp üyeliği ve kapasite sayımı işçi kamptan çıkarılana kadar korunur (`ResumeAuto` ile otomasyona döner).
+
+## DEC-017: W3.1 Temizliği & P1 Civilization Progression (SkillService + ModifierService)
+- **Tarih:** 2026-12-06
+- **Kararlar:**
+  1. **W3.1:** `UnitService` içindeki mükerrer kamp fonksiyonları (`-466` satır) temizlendi; `SimpleAutoBalance` kamp üyeliklerini korumaya alındı; `BuildingService.InitCamps` tüm alternatif noktalar doluysa kampı silmek yerine `pendingPlacement = true` olarak korur ve `nextCampSeq` çakışmasını önler.
+  2. **P1 Skill Tree (`SkillService`):** İlk 3 yetenek (`WoodGatherSpeed` Lv.5, `WorkerCarryCapacity` Lv.5, `HouseCapacity` Lv.3 → `3/5/8/12`) sunucu otoriteli atomik `TryUpgrade` ile eklendi; `PlayerStateService` `SCHEMA_VERSION = 4` (`civilizationSkills`) ile geriye dönük uyumlu kaydedilir.
+  3. **Ortak Modifier Çekirdeği (`ModifierService`):** `WoodGatherSpeed` (`base / (1 + bonus)`, min `0.8 sn`), `WorkerCarryCapacity` (`base + lv`), `HouseCapacity` (tablo) ve mevcut RNG çarpanları tek merkezde birleştirildi; döngüsel bağımlılık yoktur.
+  4. **Bina Sınırları:** `House: 3`, `Barracks: 1`, `LumberCamp: 1`, `MiningCamp: 1` (geçici). Eski kayıtlardaki sınır üstü binalar silinmez; yükseltme yeni bina sayılmaz.
+  5. **İstemci Modülerliği:** Skill Tree kart arayüzü bağımsız `SkillTreeUI.luau` modülünde tutuldu.

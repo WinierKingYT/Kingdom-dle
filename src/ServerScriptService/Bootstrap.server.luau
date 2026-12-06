@@ -53,6 +53,7 @@ local kingAttackFunc = ensureRemote("RemoteFunction", "KingAttack") :: RemoteFun
 local placeWorldCampFunc = ensureRemote("RemoteFunction", "PlaceWorldCamp") :: RemoteFunction
 local campAdjustWorkerFunc = ensureRemote("RemoteFunction", "CampAdjustWorker") :: RemoteFunction
 local toggleCampActiveFunc = ensureRemote("RemoteFunction", "ToggleCampActive") :: RemoteFunction
+local upgradeSkillFunc = ensureRemote("RemoteFunction", "UpgradeSkill") :: RemoteFunction
 local requestLeaderboardFunc = ensureRemote("RemoteFunction", "RequestLeaderboard") :: RemoteFunction
 local leaderboardUpdatedEvent = ensureRemote("RemoteEvent", "LeaderboardUpdated") :: RemoteEvent
 
@@ -65,6 +66,7 @@ local CombatService = require(script.Parent.Services.CombatService)
 local RNGService = require(script.Parent.Services.RNGService)
 local KingService = require(script.Parent.Services.KingService)
 local ResourceService = require(script.Parent.Services.ResourceService)
+local SkillService = require(script.Parent.Services.SkillService)
 
 PlotService.Init()
 ResourceService.InitAllPlots()
@@ -106,6 +108,13 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		ageName = ageDef.name,
 		workers = workers,
 		camps = campList,
+		skills = SkillService.GetSummary(player),
+		buildingCounts = {
+			House = BuildingService.GetBuildingCount(player, "House"),
+			HouseCap = BuildingService.GetBuildingLimit(player, "House") or 3,
+			Barracks = BuildingService.GetBuildingCount(player, "Barracks"),
+			BarracksCap = BuildingService.GetBuildingLimit(player, "Barracks") or 1,
+		},
 		pendingRecruits = pending,
 		hasBarracks = BuildingService.HasBuilding(player, "Barracks"),
 		combat = combat,
@@ -190,6 +199,7 @@ local function onPlayerAdded(player: Player)
 		EconomyService.AddResources(player, offlineGain.Wood, offlineGain.Stone, offlineGain.Food)
 	end
 
+	SkillService.InitPlayer(player, savedData and savedData.civilizationSkills or nil)
 	BuildingService.InitPlayer(player, savedData and savedData.buildings or nil)
 	BuildingService.InitCamps(player, savedData and savedData.camps or nil)
 	UnitService.InitPlayer(player, savedData and savedData.workers or nil)
@@ -212,6 +222,7 @@ local function onPlayerRemoving(player: Player)
 	PlayerStateService.CleanupPlayer(player)
 	KingService.CleanupPlayer(player)
 	RNGService.CleanupPlayer(player)
+	SkillService.CleanupPlayer(player)
 	CombatService.CleanupPlayer(player)
 	UnitService.CleanupPlayer(player)
 	BuildingService.CleanupPlayer(player)
@@ -429,6 +440,15 @@ toggleCampActiveFunc.OnServerInvoke = function(player: Player, campId: any)
 		stateUpdatedEvent:FireClient(player, st)
 	end
 	return { ok = ok, reason = reason, active = active, state = st }
+end
+
+upgradeSkillFunc.OnServerInvoke = function(player: Player, skillId: any)
+	local ok, reason, newLevel = SkillService.TryUpgrade(player, skillId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, level = newLevel, state = st }
 end
 
 issueUnitCommandFunc.OnServerInvoke = function(player: Player, unitIds: any, commandType: any, payload: any)

@@ -16,6 +16,7 @@ local BuildingService = require(script.Parent.BuildingService)
 local RNGService = require(script.Parent.RNGService)
 local NavigationService = require(script.Parent.NavigationService)
 local ResourceService = require(script.Parent.ResourceService)
+local ModifierService = require(script.Parent.ModifierService)
 
 local UnitService = {}
 
@@ -270,27 +271,17 @@ end
 
 local WAITING_RETRY_INTERVAL = 2.0
 
--- Skill Tree readiness hooks (P1 will inject dynamic modifiers here)
-local function getWorkerMoveSpeed(_player: Player): number
-	return Config.WORKER.MOVE_SPEED
+-- P1 dynamic stat hooks via unified ModifierService
+local function getWorkerMoveSpeed(player: Player): number
+	return ModifierService.GetWorkerMoveSpeed(player)
 end
 
-local function getWorkerGatherTime(_player: Player, resType: string?): number
-	if resType == "Wood" then
-		return Config.WORKER.WOOD_GATHER_TIME
-	elseif resType == "Stone" then
-		return Config.WORKER.STONE_GATHER_TIME
-	end
-	return Config.WORKER.FOOD_GATHER_TIME
+local function getWorkerGatherTime(player: Player, resType: string?): number
+	return ModifierService.GetWorkerGatherTime(player, resType)
 end
 
-local function getWorkerCarryCapacity(_player: Player, resType: string?): number
-	if resType == "Wood" then
-		return Config.WORKER.WOOD_CARRY_AMOUNT
-	elseif resType == "Stone" then
-		return Config.WORKER.STONE_CARRY_AMOUNT
-	end
-	return Config.WORKER.FOOD_CARRY_AMOUNT
+local function getWorkerCarryCapacity(player: Player, resType: string?): number
+	return ModifierService.GetWorkerCarryCapacity(player, resType)
 end
 
 local function retargetOrWait(w: WorkerRecord)

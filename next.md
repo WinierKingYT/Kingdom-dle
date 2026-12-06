@@ -1,9 +1,9 @@
 # Idle Kingdoms — Proje Raporu ve Sonraki Adımlar (`next.md`)
 
 **Son Güncelleme:** 2026-12-06  
-**Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1` (`282.811` bayt derleme OK)  
+**Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1` (`288.597` bayt derleme OK)  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **W2.1 (`1aef304`) ve W3 (Üretim Kampları: `LumberCamp` & `MiningCamp`, Dünya İnşaat Doğrulaması, Bina Sınırı Çekirdeği, Kamp-İşçi Otomasyonu, Kalıcı Kamp Kaydı & `CampPanel` UI) tamamlandı, canlı Studio Play'de doğrulandı ve GitHub'a push edildi.** P1'e (Civilization Progression) geçmeden önce kullanıcı incelemesi bekleniyor.
+**Genel Durum:** **W3.1 (`b3c0595`) ve P1 (Civilization Progression: `SkillService`, `ModifierService`, `SkillTreeUI`, `WoodGatherSpeed`, `WorkerCarryCapacity`, `HouseCapacity`, Veri Odaklı Bina Sınırları & Schema v4) tamamlandı, canlı Studio Play'de doğrulandı ve GitHub'a push edildi.** P2'ye (Passive Gold Economy) geçmeden önce kullanıcı incelemesi bekleniyor.
 
 ---
 

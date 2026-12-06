@@ -10,6 +10,7 @@ local PlotService = require(script.Parent.PlotService)
 local EconomyService = require(script.Parent.EconomyService)
 local NavigationService = require(script.Parent.NavigationService)
 local ResourceService = require(script.Parent.ResourceService)
+local ModifierService = require(script.Parent.ModifierService)
 local UnitCommands = require(Shared:WaitForChild("UnitCommands"))
 
 local BuildingService = {}
@@ -266,13 +267,24 @@ function BuildingService.CleanupPlayer(player: Player)
 	playerCamps[player.UserId] = nil
 end
 
--- Data-driven building limit check (ready for P1 Skill Tree HouseCapacity / CampCapacity)
-function BuildingService.GetBuildingLimit(_player: Player, definitionId: string): number?
-	local def = Config.BUILDINGS[definitionId]
-	if not def then
-		return nil
+-- Data-driven building limit check via unified ModifierService (P1)
+function BuildingService.GetBuildingLimit(player: Player, definitionId: string): number?
+	return ModifierService.GetBuildingLimit(player, definitionId)
+end
+
+function BuildingService.GetBuildingCount(player: Player, definitionId: string): number
+	local count = 0
+	for _, rec in ipairs(playerBuildings[player.UserId] or {}) do
+		if rec.definitionId == definitionId then
+			count += 1
+		end
 	end
-	return def.maxCount
+	for _, c in ipairs(playerCamps[player.UserId] or {}) do
+		if c.definitionId == definitionId then
+			count += 1
+		end
+	end
+	return count
 end
 
 local function spawnCampModel(camp: CampRecord, def: any): Model
@@ -589,6 +601,15 @@ function BuildingService.TryPlaceBuilding(player: Player, definitionId: any, gx:
 	local def = Config.BUILDINGS[definitionId]
 	if not def or not def.buildable then
 		return false, "Bu yapı inşa edilemez"
+	end
+
+	-- Enforce data-driven building limit (P1-T11/T12; never deletes existing buildings)
+	local limit = BuildingService.GetBuildingLimit(player, definitionId)
+	if limit then
+		local curCount = BuildingService.GetBuildingCount(player, definitionId)
+		if curCount >= limit then
+			return false, string.format("%s sınırına ulaşıldı (%d/%d)", def.name, curCount, limit)
+		end
 	end
 
 	local plot = PlotService.GetPlotForPlayer(player)

@@ -265,3 +265,20 @@
   - `W3-T15 / W3-T16` (`ToggleCampActive`): `active = false → true` doğrulandı.
   - `W3-T17` (Manuel RTS `HoldPosition` koruması): `ok = true, state = Holding, auto = false`.
 - **Manuel / Uzun Süreli UI Testi Gerekenler:** Gerçek UI tıklamasıyla kamp yerleştirme ve `CampPanel` görsel kontrolü, 4. işçi kapasite reddi (`W3-T09`), tam teslimat cüzdan artışı (`W3-T10/T11`), 2 istemcili eş zamanlı kamp/kaynak testi (`W3-T18..T20`), çıkış-giriş DataStore kamp yükleme (`W3-T21/T22`) ve 20 işçi performans ölçümü.
+
+---
+
+## 20. W3.1 & P1 Civilization Progression Doğrulama Sonuçları (2026-12-06)
+
+- **Rojo Derleme & Studio Senkronizasyonu:**
+  - **W3.1 (`b3c0595`):** `UnitService` mükerrer fonksiyonlar temizlendi (`-466` satır), `rojo build` OK.
+  - **P1:** `rojo build default.project.json` OK (`288.597` bayt); canlı Studio Rojo senkronizasyonu doğrulandı.
+- **Canlı Studio Play Servis & Remote Doğrulaması (0 Script Hatası):**
+  - `P1-T01` (3 yetenek seviye 0 başlangıç): `true`.
+  - `P1-T02 / T03` (`WoodGatherSpeed` Lv.0→1): `ok = true, spent = 30W / 15S`.
+  - `P1-T04` (Yetersiz kaynak reddi): `ok = false ("Yetersiz kaynak (60 Odun, 30 Taş)")`.
+  - `P1-T05` (Geçersiz `skillId` reddi): `ok = false`.
+  - `P1-T06` (`HouseCapacity` Lv.1→3 + Lv.4 reddi): `h1..h3 = true, h4 = false ("Yetenek zaten maksimum seviyede")`.
+  - `P1-T12` (`HouseCap` genişlemesi): `3 → 12`.
+  - `WorkerCarryCapacity` Lv.0→1: `ok = true`.
+- **Manuel / Uzun Süreli Test Bekleyenler:** `[Yetenekler]` UI tıklama + `Ev X/Y` görsel kontrolü, gerçek işçi döngüsünde `WoodGatherSpeed`/`WorkerCarryCapacity` süre ve miktar ölçümü (`P1-T08..T10`), 4. ev reddi/inşası (`P1-T11`), DataStore çıkış-giriş yetenek kalıcılığı (`P1-T16`) ve 20 işçi performans testi.

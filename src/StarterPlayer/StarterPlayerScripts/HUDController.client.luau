@@ -32,6 +32,8 @@ local kingGatherFunc = Remotes:WaitForChild("KingGather") :: RemoteFunction
 local kingAttackFunc = Remotes:WaitForChild("KingAttack") :: RemoteFunction
 local campAdjustWorkerFunc = Remotes:WaitForChild("CampAdjustWorker") :: RemoteFunction
 local toggleCampActiveFunc = Remotes:WaitForChild("ToggleCampActive") :: RemoteFunction
+local upgradeSkillFunc = Remotes:WaitForChild("UpgradeSkill") :: RemoteFunction
+local SkillTreeUI = require(script.Parent:WaitForChild("SkillTreeUI"))
 local requestLeaderboardFunc = Remotes:WaitForChild("RequestLeaderboard") :: RemoteFunction
 local leaderboardUpdatedEvent = Remotes:WaitForChild("LeaderboardUpdated") :: RemoteEvent
 
@@ -401,6 +403,23 @@ modeBtn.TextSize = 13
 modeBtn.Text = "Mod: Basit"
 modeBtn.Parent = screenGui
 addCorner(modeBtn, 8)
+
+-- P1 Civilization Skill Tree button & mounted standalone UI module
+local skillTreeWidget = SkillTreeUI.Mount(screenGui, upgradeSkillFunc, feedbackEvent)
+local skillBtn = Instance.new("TextButton")
+skillBtn.Name = "SkillTreeButton"
+skillBtn.Size = UDim2.new(0, 118, 0, 34)
+skillBtn.Position = UDim2.new(1, -378, 0, 64)
+skillBtn.BackgroundColor3 = Color3.fromRGB(54, 118, 86)
+skillBtn.TextColor3 = Color3.fromRGB(245, 252, 245)
+skillBtn.Font = Enum.Font.GothamBold
+skillBtn.TextSize = 13
+skillBtn.Text = "[Yetenekler]"
+skillBtn.Parent = screenGui
+addCorner(skillBtn, 8)
+skillBtn.Activated:Connect(function()
+	skillTreeWidget.Toggle()
+end)
 
 local currentControlMode = "Simple"
 modeBtn.Activated:Connect(function()
@@ -931,6 +950,12 @@ local function refreshTopBar()
 		currentState.popCap or 4
 	)
 	ageBtn.Visible = (currentState.age or 1) < #Config.AGES
+	local bc = currentState.buildingCounts
+	if bc then
+		houseBtn.Text = string.format("Ev %d/%d (%dO, %dT · +%d Nüf)", bc.House or 0, bc.HouseCap or 3, houseDef.cost.Wood, houseDef.cost.Stone, houseDef.populationBonus)
+		barracksBtn.Text = string.format("Kışla %d/%d (%dO, %dT)", bc.Barracks or 0, bc.BarracksCap or 1, barracksDef.cost.Wood, barracksDef.cost.Stone)
+	end
+	skillTreeWidget.Refresh(currentState.skills)
 	refreshCampPanel()
 end
 

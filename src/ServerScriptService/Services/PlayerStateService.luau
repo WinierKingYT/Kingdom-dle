@@ -12,10 +12,11 @@ local UnitService = require(script.Parent.UnitService)
 local PlotService = require(script.Parent.PlotService)
 local RNGService = require(script.Parent.RNGService)
 local CombatService = require(script.Parent.CombatService)
+local SkillService = require(script.Parent.SkillService)
 
 local PlayerStateService = {}
 
-local SCHEMA_VERSION = 3
+local SCHEMA_VERSION = 4
 local dataStore = nil
 pcall(function()
 	dataStore = DataStoreService:GetDataStore("IdleKingdoms_V1")
@@ -51,6 +52,10 @@ local function migrateSave(data: any): any
 		data.rng.collection.LeatherArmor = true
 		data.rng.equipped = data.rng.equipped or { Weapon = "WoodenSword", Armor = "LeatherArmor" }
 		data.schemaVersion = 3
+	end
+	if ver < 4 then
+		data.civilizationSkills = data.civilizationSkills or {}
+		data.schemaVersion = 4
 	end
 	return data
 end
@@ -218,6 +223,7 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?)
 		resources = { Wood = resSnap.Wood, Stone = resSnap.Stone, Food = resSnap.Food },
 		buildings = BuildingService.SerializeBuildings(player),
 		camps = BuildingService.SerializeCamps(player),
+		civilizationSkills = SkillService.Serialize(player),
 		workers = savedWorkers,
 		rng = RNGService.Serialize(player),
 		combat = CombatService.Serialize(player),

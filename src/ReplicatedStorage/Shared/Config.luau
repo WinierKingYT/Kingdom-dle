@@ -115,6 +115,7 @@ Config.AGES = {
 Config.OFFLINE = {
 	MAX_SECONDS = 8 * 3600, -- 8 hours cap
 	EFFICIENCY = 0.5,       -- 50% offline efficiency
+	ALLOW_DEPLETABLE = false, -- W1.1: Depletable Wood/Stone offline gain paused until WorldRunId/Outpost policy
 	RATES_PER_MIN = {
 		Wood = 12,
 		Stone = 8,

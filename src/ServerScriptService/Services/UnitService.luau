@@ -25,7 +25,7 @@ type WorkerRecord = {
 	ownerUserId: number,
 	plotId: number,
 	plotOrigin: Vector3,
-	state: string, -- "Idle" | "MovingToResource" | "Gathering" | "Returning" | "MovingToPoint" | "ReturningHome" | "Holding"
+	state: string, -- "Idle" | "MovingToResource" | "Gathering" | "Returning" | "WaitingForResource" | "MovingToPoint" | "ReturningHome" | "Holding"
 	activeOrder: string,
 	orderSource: string, -- "Auto" | "Manual"
 	autoEnabled: boolean,
@@ -34,7 +34,10 @@ type WorkerRecord = {
 	pathIndex: number,
 	pathNavVersion: number,
 	targetResourceId: string?,
-	resourceType: string?, -- "Wood" | "Stone"
+	assignedResourceType: string?, -- Persistent intent: "Wood" | "Stone" | "Food" (W1.1)
+	assignedRegionId: string?, -- Optional target region (W2)
+	resourceType: string?, -- "Wood" | "Stone" | "Food"
+	waitingRetryTimer: number,
 	targetWorldPos: Vector3?,
 	dropoffWorldPos: Vector3,
 	carryAmount: number,
@@ -93,6 +96,8 @@ local function updateWorkerVisual(w: WorkerRecord)
 		statusText = "Köye dönüyor"
 	elseif w.state == "Holding" then
 		statusText = "Pozisyon tutuyor"
+	elseif w.state == "WaitingForResource" then
+		statusText = "Kaynak bekliyor"
 	end
 	w.badgeLabel.Text = "#" .. tostring(w.index) .. " · " .. statusText
 end
@@ -198,7 +203,10 @@ local function spawnOneWorker(player: Player)
 		pathIndex = 1,
 		pathNavVersion = 0,
 		targetResourceId = nil,
+		assignedResourceType = nil,
+		assignedRegionId = nil,
 		resourceType = nil,
+		waitingRetryTimer = 0,
 		targetWorldPos = nil,
 		dropoffWorldPos = dropoff,
 		carryAmount = 0,
@@ -256,17 +264,76 @@ local function stepWorkerMove(w: WorkerRecord, goalPos: Vector3, speed: number, 
 	return arrived, false
 end
 
+local WAITING_RETRY_INTERVAL = 2.0
+
+-- Skill Tree readiness hooks (P1 will inject dynamic modifiers here)
+local function getWorkerMoveSpeed(_player: Player): number
+	return Config.WORKER.MOVE_SPEED
+end
+
+local function getWorkerGatherTime(_player: Player, resType: string?): number
+	if resType == "Wood" then
+		return Config.WORKER.WOOD_GATHER_TIME
+	elseif resType == "Stone" then
+		return Config.WORKER.STONE_GATHER_TIME
+	end
+	return Config.WORKER.FOOD_GATHER_TIME
+end
+
+local function getWorkerCarryCapacity(_player: Player, resType: string?): number
+	if resType == "Wood" then
+		return Config.WORKER.WOOD_CARRY_AMOUNT
+	elseif resType == "Stone" then
+		return Config.WORKER.STONE_CARRY_AMOUNT
+	end
+	return Config.WORKER.FOOD_CARRY_AMOUNT
+end
+
+local function retargetOrWait(w: WorkerRecord)
+	local intentType = w.assignedResourceType or w.resourceType
+	if not intentType then
+		w.state = "Idle"
+		w.targetResourceId = nil
+		w.targetWorldPos = nil
+		w.path = nil
+		return
+	end
+	local nextNode = ResourceService.FindNearestActive(w.plotId, intentType, w.pos, nil, w.assignedRegionId)
+	if nextNode then
+		w.targetResourceId = nextNode.id
+		w.targetWorldPos = nextNode.worldPos
+		w.resourceType = nextNode.resourceType
+		w.waitingRetryTimer = 0
+		w.state = "MovingToResource"
+		assignWorkerPath(w, nextNode.worldPos)
+	else
+		-- All matching nodes depleted: wait cleanly without losing intent (W1.1)
+		w.state = "WaitingForResource"
+		w.targetResourceId = nil
+		w.targetWorldPos = nil
+		w.path = nil
+		w.waitingRetryTimer = WAITING_RETRY_INTERVAL
+	end
+end
+
 local function stepSimulation(dt: number)
-	local speed = Config.WORKER.MOVE_SPEED
 	for userId, list in pairs(playerWorkers) do
 		local player = Players:GetPlayerByUserId(userId)
 		if not player then
 			continue
 		end
 
+		local speed = getWorkerMoveSpeed(player)
 		local stateDirty = false
 		for _, w in ipairs(list) do
 			if w.state == "MovingToResource" and w.targetWorldPos then
+				-- If target node depleted mid-walk, retarget or wait immediately
+				if w.targetResourceId and not ResourceService.GetNode(w.targetResourceId) then
+					retargetOrWait(w)
+					updateWorkerVisual(w)
+					stateDirty = true
+					continue
+				end
 				local arrived, blocked = stepWorkerMove(w, w.targetWorldPos, speed, dt)
 				if blocked then
 					w.state = "Idle"
@@ -276,41 +343,23 @@ local function stepSimulation(dt: number)
 				elseif arrived then
 					w.path = nil
 					w.state = "Gathering"
-					w.gatherTimer = if w.resourceType == "Wood"
-						then Config.WORKER.WOOD_GATHER_TIME
-						elseif w.resourceType == "Stone" then Config.WORKER.STONE_GATHER_TIME
-						else Config.WORKER.FOOD_GATHER_TIME
+					w.gatherTimer = getWorkerGatherTime(player, w.resourceType)
 					updateWorkerVisual(w)
 					stateDirty = true
 				end
 			elseif w.state == "Gathering" then
 				w.gatherTimer -= dt
 				if w.gatherTimer <= 0 then
-					local baseAmt = if w.resourceType == "Wood"
-						then Config.WORKER.WOOD_CARRY_AMOUNT
-						elseif w.resourceType == "Stone" then Config.WORKER.STONE_CARRY_AMOUNT
-						else Config.WORKER.FOOD_CARRY_AMOUNT
-					local actual, depleted = if w.targetResourceId
+					local baseAmt = getWorkerCarryCapacity(player, w.resourceType)
+					local actual = if w.targetResourceId
 						then ResourceService.Consume(w.targetResourceId, baseAmt)
-						else 0, true
+						else 0
 					if actual > 0 then
 						w.carryAmount = actual
 						w.state = "Returning"
 						assignWorkerPath(w, w.dropoffWorldPos)
 					else
-						-- Node depleted before we finished; find next active node of same type
-						local nextNode = ResourceService.FindNearestActive(w.plotId, w.resourceType, w.pos)
-						if nextNode then
-							w.targetResourceId = nextNode.id
-							w.targetWorldPos = nextNode.worldPos
-							w.state = "MovingToResource"
-							assignWorkerPath(w, nextNode.worldPos)
-						else
-							w.state = "Idle"
-							w.targetResourceId = nil
-							w.targetWorldPos = nil
-							w.path = nil
-						end
+						retargetOrWait(w)
 					end
 					updateWorkerVisual(w)
 					stateDirty = true
@@ -336,24 +385,40 @@ local function stepSimulation(dt: number)
 						end
 						w.carryAmount = 0
 					end
-					-- After deposit, verify target node is still active or switch to another active node (W1)
+					-- After deposit, verify target node is still active or switch / wait (W1.1)
 					local curNode = w.targetResourceId and ResourceService.GetNode(w.targetResourceId)
-					if not curNode then
-						curNode = ResourceService.FindNearestActive(w.plotId, w.resourceType, w.pos)
-					end
 					if curNode then
-						w.targetResourceId = curNode.id
 						w.targetWorldPos = curNode.worldPos
 						w.state = "MovingToResource"
 						assignWorkerPath(w, curNode.worldPos)
 					else
-						w.state = "Idle"
-						w.targetResourceId = nil
-						w.targetWorldPos = nil
-						w.path = nil
+						retargetOrWait(w)
 					end
 					updateWorkerVisual(w)
 					stateDirty = true
+				end
+			elseif w.state == "WaitingForResource" then
+				-- Controlled periodic re-check (never scans every Heartbeat)
+				w.waitingRetryTimer -= dt
+				if w.waitingRetryTimer <= 0 then
+					w.waitingRetryTimer = WAITING_RETRY_INTERVAL
+					local intentType = w.assignedResourceType or w.resourceType
+					if intentType then
+						local nextNode = ResourceService.FindNearestActive(w.plotId, intentType, w.pos, nil, w.assignedRegionId)
+						if nextNode then
+							w.targetResourceId = nextNode.id
+							w.targetWorldPos = nextNode.worldPos
+							w.resourceType = nextNode.resourceType
+							w.state = "MovingToResource"
+							assignWorkerPath(w, nextNode.worldPos)
+							updateWorkerVisual(w)
+							stateDirty = true
+						end
+					else
+						w.state = "Idle"
+						updateWorkerVisual(w)
+						stateDirty = true
+					end
 				end
 			elseif w.state == "MovingToPoint" and w.moveTargetPos then
 				local arrived, blocked = stepWorkerMove(w, w.moveTargetPos, speed, dt)
@@ -395,8 +460,29 @@ function UnitService.InitPlayer(player: Player, savedWorkers: { any }?)
 	if savedWorkers and #savedWorkers > 0 then
 		for _, sw in ipairs(savedWorkers) do
 			local rec = spawnOneWorker(player)
-			if rec and sw.targetResourceId and Config.RESOURCE_NODES[sw.targetResourceId] then
-				UnitService.AssignWorker(player, rec.id, sw.targetResourceId)
+			if rec then
+				-- Restore by persistent resourceType intent (fallback to legacy RESOURCE_NODES ID) (W1.1)
+				local resType = sw.assignedResourceType
+				if not resType and sw.targetResourceId and Config.RESOURCE_NODES[sw.targetResourceId] then
+					resType = Config.RESOURCE_NODES[sw.targetResourceId].resourceType
+				end
+				if resType then
+					local regionId = sw.assignedRegionId
+					local ok = UnitService.IssueCommand(player, rec.id, UnitCommands.Type.Gather, {
+						resourceType = resType,
+						regionId = regionId,
+					}, UnitCommands.Source.Auto)
+					if not ok then
+						-- No active node right now: keep intent and wait for respawn
+						rec.assignedResourceType = resType
+						rec.assignedRegionId = regionId
+						rec.resourceType = resType
+						rec.activeOrder = UnitCommands.Type.Gather
+						rec.state = "WaitingForResource"
+						rec.waitingRetryTimer = WAITING_RETRY_INTERVAL
+						updateWorkerVisual(rec)
+					end
+				end
 			end
 		end
 	else
@@ -438,6 +524,8 @@ function UnitService.GetWorkersSummary(player: Player)
 			orderSource = w.orderSource,
 			autoEnabled = w.autoEnabled,
 			resourceType = w.resourceType,
+			assignedResourceType = w.assignedResourceType,
+			assignedRegionId = w.assignedRegionId,
 			targetResourceId = w.targetResourceId,
 		})
 	end
@@ -485,7 +573,10 @@ function UnitService.IssueCommand(
 		worker.carryAmount = 0
 		worker.gatherTimer = 0
 		worker.targetResourceId = nil
+		worker.assignedResourceType = nil
+		worker.assignedRegionId = nil
 		worker.resourceType = nil
+		worker.waitingRetryTimer = 0
 		worker.targetWorldPos = nil
 		worker.moveTargetPos = nil
 		worker.path = nil
@@ -504,7 +595,10 @@ function UnitService.IssueCommand(
 		worker.carryAmount = 0
 		worker.gatherTimer = 0
 		worker.targetResourceId = nil
+		worker.assignedResourceType = nil
+		worker.assignedRegionId = nil
 		worker.resourceType = nil
+		worker.waitingRetryTimer = 0
 		worker.targetWorldPos = nil
 		worker.moveTargetPos = nil
 		worker.path = path
@@ -529,7 +623,10 @@ function UnitService.IssueCommand(
 		worker.carryAmount = 0
 		worker.gatherTimer = 0
 		worker.targetResourceId = nil
+		worker.assignedResourceType = nil
+		worker.assignedRegionId = nil
 		worker.resourceType = nil
+		worker.waitingRetryTimer = 0
 		worker.targetWorldPos = nil
 		worker.moveTargetPos = goal
 		worker.path = path
@@ -543,13 +640,20 @@ function UnitService.IssueCommand(
 		return true, nil
 	elseif commandType == UnitCommands.Type.Gather then
 		local resourceId = payload and payload.resourceId
-		local node = ResourceService.GetNode(resourceId)
-		-- Backward-compat: if a generic ID like "Tree_1" is passed for Plot 2+, find nearest active of that type
+		local reqType = payload and payload.resourceType
+		local reqRegion = payload and payload.regionId
+		local node = if resourceId then ResourceService.GetNode(resourceId) else nil
 		if not node and type(resourceId) == "string" and Config.RESOURCE_NODES[resourceId] then
-			node = ResourceService.FindNearestActive(worker.plotId, Config.RESOURCE_NODES[resourceId].resourceType, worker.pos)
+			reqType = Config.RESOURCE_NODES[resourceId].resourceType
 		end
-		if not node or node.plotId ~= worker.plotId then
+		if not node and type(reqType) == "string" then
+			node = ResourceService.FindNearestActive(worker.plotId, reqType, worker.pos, nil, reqRegion)
+		end
+		if not node then
 			return false, "Kaynak tükenmiş veya geçersiz"
+		end
+		if not ResourceService.CanPlayerAccess(player, node) then
+			return false, "Bu kaynağa erişim iznin yok"
 		end
 		local path, ok = NavigationService.ComputePath(worker.pos, node.worldPos)
 		if not ok or not path then
@@ -557,8 +661,11 @@ function UnitService.IssueCommand(
 		end
 		worker.carryAmount = 0
 		worker.gatherTimer = 0
+		worker.waitingRetryTimer = 0
 		worker.moveTargetPos = nil
 		worker.targetResourceId = node.id
+		worker.assignedResourceType = node.resourceType
+		worker.assignedRegionId = reqRegion or node.regionId
 		worker.resourceType = node.resourceType
 		worker.targetWorldPos = node.worldPos
 		worker.path = path

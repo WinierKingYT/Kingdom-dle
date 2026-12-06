@@ -15,6 +15,8 @@ export type ResourceNode = {
 	defId: string, -- "Tree" | "Rock" | "Farm"
 	resourceType: string, -- "Wood" | "Stone" | "Food"
 	plotId: number,
+	regionId: string,
+	accessPolicy: string, -- "OwnerOnly" | "Shared"
 	plotOrigin: Vector3,
 	gx: number,
 	gz: number,
@@ -118,6 +120,8 @@ local function spawnNode(plotId: number, plotOrigin: Vector3, plotModel: Model, 
 		defId = defId,
 		resourceType = def.resourceType,
 		plotId = plotId,
+		regionId = "Plot_" .. tostring(plotId),
+		accessPolicy = "OwnerOnly",
 		plotOrigin = plotOrigin,
 		gx = gx,
 		gz = gz,
@@ -192,19 +196,30 @@ function ResourceService.GetNode(nodeId: any): ResourceNode?
 	return nil
 end
 
-function ResourceService.FindNearestActive(plotId: number, resourceType: string?, fromPos: Vector3, maxRange: number?): (ResourceNode?, number?)
-	local list = plotNodes[plotId]
-	if not list then
-		return nil, nil
+function ResourceService.CanPlayerAccess(player: Player, node: ResourceNode?): boolean
+	if not node or not node.active then
+		return false
 	end
+	if node.accessPolicy == "Shared" then
+		return true
+	end
+	local plot = PlotService.GetPlotForPlayer(player)
+	return plot ~= nil and plot.plotId == node.plotId
+end
+
+function ResourceService.FindNearestActive(plotId: number, resourceType: string?, fromPos: Vector3, maxRange: number?, regionId: string?): (ResourceNode?, number?)
 	local best: ResourceNode? = nil
 	local bestDist = maxRange or math.huge
-	for _, n in ipairs(list) do
+	for _, n in pairs(nodes) do
 		if n.active and (resourceType == nil or n.resourceType == resourceType) then
-			local d = (n.worldPos - fromPos).Magnitude
-			if d <= bestDist then
-				bestDist = d
-				best = n
+			local allowed = (n.accessPolicy == "Shared") or (n.plotId == plotId)
+			local regionMatch = (regionId == nil) or (n.regionId == regionId)
+			if allowed and regionMatch then
+				local d = (n.worldPos - fromPos).Magnitude
+				if d <= bestDist then
+					bestDist = d
+					best = n
+				end
 			end
 		end
 	end

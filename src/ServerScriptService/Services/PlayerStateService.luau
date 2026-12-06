@@ -77,15 +77,22 @@ local function computeOfflineGain(savedData: any): { seconds: number, Wood: numb
 
 	local wood, stone, food = 0, 0, 0
 	for _, w in ipairs(savedData.workers) do
-		local node = w.targetResourceId and Config.RESOURCE_NODES[w.targetResourceId]
-		if node then
-			local rate = Config.OFFLINE.RATES_PER_MIN[node.resourceType] or 0
+		local resType = w.assignedResourceType
+		if not resType and w.targetResourceId and Config.RESOURCE_NODES[w.targetResourceId] then
+			resType = Config.RESOURCE_NODES[w.targetResourceId].resourceType
+		end
+		if resType then
+			local isDepletable = (resType == "Wood" or resType == "Stone")
+			if isDepletable and not Config.OFFLINE.ALLOW_DEPLETABLE then
+				continue
+			end
+			local rate = Config.OFFLINE.RATES_PER_MIN[resType] or 0
 			local gained = math.floor(minutes * rate * eff * prodMult)
-			if node.resourceType == "Wood" then
+			if resType == "Wood" then
 				wood += gained
-			elseif node.resourceType == "Stone" then
+			elseif resType == "Stone" then
 				stone += gained
-			elseif node.resourceType == "Food" then
+			elseif resType == "Food" then
 				food += gained
 			end
 		end
@@ -189,7 +196,11 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?)
 	local workersSummary = UnitService.GetWorkersSummary(player)
 	local savedWorkers = {}
 	for _, w in ipairs(workersSummary) do
-		table.insert(savedWorkers, { targetResourceId = w.targetResourceId })
+		table.insert(savedWorkers, {
+			assignedResourceType = w.assignedResourceType or w.resourceType,
+			assignedRegionId = w.assignedRegionId,
+			targetResourceId = w.targetResourceId,
+		})
 	end
 
 	local mySession = sessionIds[userId]

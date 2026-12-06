@@ -26,7 +26,7 @@ type WorkerRecord = {
 	ownerUserId: number,
 	plotId: number,
 	plotOrigin: Vector3,
-	state: string, -- "Idle" | "MovingToResource" | "Gathering" | "Returning" | "WaitingForResource" | "MovingToPoint" | "ReturningHome" | "Holding"
+	state: string, -- "Idle" | "MovingToResource" | "Gathering" | "Returning" | "WaitingForDropoff" | "WaitingForResource" | "MovingToPoint" | "ReturningHome" | "Holding"
 	activeOrder: string,
 	orderSource: string, -- "Auto" | "Manual"
 	autoEnabled: boolean,
@@ -44,6 +44,7 @@ type WorkerRecord = {
 	homePosition: Vector3,
 	dropoffWorldPos: Vector3,
 	carryAmount: number,
+	carryResourceType: string?,
 	gatherTimer: number,
 	pos: Vector3,
 	model: Model,
@@ -93,6 +94,8 @@ local function updateWorkerVisual(w: WorkerRecord)
 			else "Hasat yapıyor"
 	elseif w.state == "Returning" then
 		statusText = string.format("Taşıyor (+%d)", w.carryAmount)
+	elseif w.state == "WaitingForDropoff" then
+		statusText = string.format("Teslimat bekliyor (+%d)", w.carryAmount)
 	elseif w.state == "MovingToPoint" then
 		statusText = "Yürüyor"
 	elseif w.state == "ReturningHome" then
@@ -215,6 +218,7 @@ local function spawnOneWorker(player: Player)
 		homePosition = dropoff,
 		dropoffWorldPos = dropoff,
 		carryAmount = 0,
+		carryResourceType = nil,
 		gatherTimer = 0,
 		pos = spawnPos,
 		model = model,
@@ -270,6 +274,7 @@ local function stepWorkerMove(w: WorkerRecord, goalPos: Vector3, speed: number, 
 end
 
 local WAITING_RETRY_INTERVAL = 2.0
+local DROPOFF_INTERACT_RANGE = 10.0
 
 -- P1 dynamic stat hooks via unified ModifierService
 local function getWorkerMoveSpeed(player: Player): number
@@ -285,6 +290,14 @@ local function getWorkerCarryCapacity(player: Player, resType: string?): number
 end
 
 local function retargetOrWait(w: WorkerRecord)
+	-- P1.1: Never start new gather while carrying resources; protect cargo in WaitingForDropoff
+	if w.carryAmount > 0 then
+		w.state = "WaitingForDropoff"
+		w.path = nil
+		w.waitingRetryTimer = WAITING_RETRY_INTERVAL
+		return
+	end
+
 	-- W3 Camp-based search anchored to camp.worldPos & camp.searchRadius
 	local searchOrigin: Vector3? = nil
 	local maxRange: number? = nil
@@ -303,9 +316,8 @@ local function retargetOrWait(w: WorkerRecord)
 			w.path = nil
 			return
 		end
-		w.dropoffWorldPos = camp.dropoffPos
-		if not camp.active then
-			-- Camp paused: do not start new gather tasks (W3-T15)
+		if camp.pendingPlacement or not camp.active then
+			-- P1.1: Unplaced (pendingPlacement) or paused camp must NOT gather or deliver
 			w.state = "WaitingForResource"
 			w.targetResourceId = nil
 			w.targetWorldPos = nil
@@ -313,6 +325,7 @@ local function retargetOrWait(w: WorkerRecord)
 			w.waitingRetryTimer = WAITING_RETRY_INTERVAL
 			return
 		end
+		w.dropoffWorldPos = camp.dropoffPos
 		searchOrigin = camp.worldPos
 		maxRange = camp.searchRadius
 		regionId = camp.regionId
@@ -378,6 +391,14 @@ local function stepSimulation(dt: number)
 					stateDirty = true
 				end
 			elseif w.state == "Gathering" then
+				if w.carryAmount > 0 then
+					-- Guard against ever overwriting carried cargo (P1.1)
+					w.state = "WaitingForDropoff"
+					w.waitingRetryTimer = 0
+					updateWorkerVisual(w)
+					stateDirty = true
+					continue
+				end
 				w.gatherTimer -= dt
 				if w.gatherTimer <= 0 then
 					local baseAmt = getWorkerCarryCapacity(player, w.resourceType)
@@ -388,8 +409,13 @@ local function stepSimulation(dt: number)
 						else 0
 					if actual > 0 then
 						w.carryAmount = actual
-						w.state = "Returning"
-						assignWorkerPath(w, w.dropoffWorldPos)
+						w.carryResourceType = node.resourceType
+						if assignWorkerPath(w, w.dropoffWorldPos) then
+							w.state = "Returning"
+						else
+							w.state = "WaitingForDropoff"
+							w.waitingRetryTimer = WAITING_RETRY_INTERVAL
+						end
 					else
 						retargetOrWait(w)
 					end
@@ -397,32 +423,62 @@ local function stepSimulation(dt: number)
 					stateDirty = true
 				end
 			elseif w.state == "Returning" then
+				-- P1.1: Unplaced pending camp cannot accept deliveries
+				if w.assignedCampId then
+					local camp = BuildingService.GetCamp(w.assignedCampId)
+					if camp and camp.pendingPlacement then
+						w.path = nil
+						w.waitingRetryTimer = WAITING_RETRY_INTERVAL
+						w.state = "WaitingForDropoff"
+						updateWorkerVisual(w)
+						stateDirty = true
+						continue
+					elseif not camp then
+						w.assignedCampId = nil
+						w.dropoffWorldPos = w.homePosition
+						w.path = nil
+					else
+						w.dropoffWorldPos = camp.dropoffPos
+					end
+				end
 				local arrived, blocked = stepWorkerMove(w, w.dropoffWorldPos, speed, dt)
 				if blocked then
-					-- Keep carried resources safe; retry via WaitingForResource without duplicating (W3.1)
+					-- P1.1: Preserve carried cargo in WaitingForDropoff; never re-gather or overwrite
 					w.path = nil
 					w.waitingRetryTimer = WAITING_RETRY_INTERVAL
-					w.state = "WaitingForResource"
+					w.state = "WaitingForDropoff"
 					updateWorkerVisual(w)
 					stateDirty = true
 				elseif arrived then
 					w.path = nil
+					-- P1.1: Verify real dropoff interaction distance before depositing
+					if (w.dropoffWorldPos - w.pos).Magnitude > DROPOFF_INTERACT_RANGE then
+						w.waitingRetryTimer = WAITING_RETRY_INTERVAL
+						w.state = "WaitingForDropoff"
+						updateWorkerVisual(w)
+						stateDirty = true
+						continue
+					end
 					if w.carryAmount > 0 then
-						local mult = RNGService.GetModifiers(player).productionMult
-						local finalAmt = math.max(1, math.round(w.carryAmount * mult))
-						if w.resourceType == "Wood" then
+						local carried = w.carryAmount
+						local carriedType = w.carryResourceType or w.resourceType
+						-- Clear cargo BEFORE credit to guarantee zero duplicate delivery (P1.1)
+						w.carryAmount = 0
+						w.carryResourceType = nil
+						local mult = ModifierService.GetProductionMult(player)
+						local finalAmt = math.max(1, math.round(carried * mult))
+						if carriedType == "Wood" then
 							EconomyService.AddResources(player, finalAmt, 0, 0)
-						elseif w.resourceType == "Stone" then
+						elseif carriedType == "Stone" then
 							EconomyService.AddResources(player, 0, finalAmt, 0)
-						elseif w.resourceType == "Food" then
+						elseif carriedType == "Food" then
 							EconomyService.AddResources(player, 0, 0, finalAmt)
 						end
-						w.carryAmount = 0
 					end
-					-- Check camp active state BEFORE starting next gather cycle (W3.1)
+					-- Check camp active/pending state BEFORE starting next gather cycle (W3.1 / P1.1)
 					if w.assignedCampId and w.autoEnabled then
 						local camp = BuildingService.GetCamp(w.assignedCampId)
-						if not camp or not camp.active then
+						if not camp or camp.pendingPlacement or not camp.active then
 							retargetOrWait(w)
 							updateWorkerVisual(w)
 							stateDirty = true
@@ -440,7 +496,45 @@ local function stepSimulation(dt: number)
 					updateWorkerVisual(w)
 					stateDirty = true
 				end
+			elseif w.state == "WaitingForDropoff" then
+				-- P1.1: Retry path to dropoff while keeping cargo safe; never gather new resources
+				w.waitingRetryTimer -= dt
+				if w.waitingRetryTimer <= 0 then
+					w.waitingRetryTimer = WAITING_RETRY_INTERVAL
+					if w.carryAmount <= 0 then
+						retargetOrWait(w)
+						updateWorkerVisual(w)
+						stateDirty = true
+					else
+						local canDeliver = true
+						if w.assignedCampId then
+							local camp = BuildingService.GetCamp(w.assignedCampId)
+							if camp then
+								if camp.pendingPlacement then
+									canDeliver = false
+								else
+									w.dropoffWorldPos = camp.dropoffPos
+								end
+							else
+								w.assignedCampId = nil
+								w.dropoffWorldPos = w.homePosition
+							end
+						end
+						if canDeliver and assignWorkerPath(w, w.dropoffWorldPos) then
+							w.state = "Returning"
+							updateWorkerVisual(w)
+							stateDirty = true
+						end
+					end
+				end
 			elseif w.state == "WaitingForResource" then
+				if w.carryAmount > 0 then
+					w.state = "WaitingForDropoff"
+					w.waitingRetryTimer = WAITING_RETRY_INTERVAL
+					updateWorkerVisual(w)
+					stateDirty = true
+					continue
+				end
 				-- Controlled periodic re-check (never scans every Heartbeat)
 				w.waitingRetryTimer -= dt
 				if w.waitingRetryTimer <= 0 then
@@ -493,9 +587,9 @@ function UnitService.InitPlayer(player: Player, savedWorkers: { any }?)
 		for _, sw in ipairs(savedWorkers) do
 			local rec = spawnOneWorker(player)
 			if rec then
-				-- Restore camp assignment first if saved camp exists (W3-T21)
+				-- Restore camp assignment first if saved camp exists, including pendingPlacement camps (W3-T21 / P1.1)
 				if type(sw.assignedCampId) == "string" and BuildingService.GetCamp(sw.assignedCampId) then
-					UnitService.AssignWorkerToCamp(player, rec.id, sw.assignedCampId)
+					UnitService.AssignWorkerToCamp(player, rec.id, sw.assignedCampId, true)
 					continue
 				end
 				-- Restore by persistent resourceType intent (fallback to legacy RESOURCE_NODES ID) (W1.1)
@@ -565,6 +659,8 @@ function UnitService.GetWorkersSummary(player: Player)
 			assignedRegionId = w.assignedRegionId,
 			assignedCampId = w.assignedCampId,
 			targetResourceId = w.targetResourceId,
+			carryAmount = w.carryAmount,
+			carryResourceType = w.carryResourceType,
 		})
 	end
 	return out, (pendingRecruits[player.UserId] or 0)
@@ -612,6 +708,7 @@ function UnitService.IssueCommand(
 		return true, nil
 	elseif commandType == UnitCommands.Type.Stop or commandType == UnitCommands.Type.HoldPosition then
 		worker.carryAmount = 0
+		worker.carryResourceType = nil
 		worker.gatherTimer = 0
 		worker.targetResourceId = nil
 		worker.assignedResourceType = nil
@@ -634,6 +731,7 @@ function UnitService.IssueCommand(
 			return false, "Köye dönüş yolu kapalı"
 		end
 		worker.carryAmount = 0
+		worker.carryResourceType = nil
 		worker.gatherTimer = 0
 		worker.targetResourceId = nil
 		worker.assignedResourceType = nil
@@ -662,6 +760,7 @@ function UnitService.IssueCommand(
 			return false, "Hedefe ulaşılamıyor"
 		end
 		worker.carryAmount = 0
+		worker.carryResourceType = nil
 		worker.gatherTimer = 0
 		worker.targetResourceId = nil
 		worker.assignedResourceType = nil
@@ -708,6 +807,7 @@ function UnitService.IssueCommand(
 			end
 		end
 		worker.carryAmount = 0
+		worker.carryResourceType = nil
 		worker.gatherTimer = 0
 		worker.waitingRetryTimer = 0
 		worker.moveTargetPos = nil
@@ -834,13 +934,16 @@ function UnitService.GetCampWorkerCount(player: Player, campId: string): number
 	return count
 end
 
-function UnitService.AssignWorkerToCamp(player: Player, workerId: any, campId: any): (boolean, string?)
+function UnitService.AssignWorkerToCamp(player: Player, workerId: any, campId: any, allowPending: boolean?): (boolean, string?)
 	if type(workerId) ~= "string" or type(campId) ~= "string" then
 		return false, "Geçersiz parametre"
 	end
 	local camp = BuildingService.GetCamp(campId)
 	if not camp or camp.ownerUserId ~= player.UserId then
 		return false, "Bu kamp sana ait değil"
+	end
+	if camp.pendingPlacement and not allowPending then
+		return false, "Kamp henüz yerleştirilmedi (önce yeniden yerleştir)"
 	end
 	local list = playerWorkers[player.UserId]
 	if not list then
@@ -864,18 +967,34 @@ function UnitService.AssignWorkerToCamp(player: Player, workerId: any, campId: a
 	end
 
 	worker.carryAmount = 0
+	worker.carryResourceType = nil
 	worker.gatherTimer = 0
 	worker.assignedCampId = campId
 	worker.assignedResourceType = camp.resourceType
 	worker.assignedRegionId = camp.regionId
 	worker.resourceType = camp.resourceType
-	worker.dropoffWorldPos = camp.dropoffPos
+	worker.dropoffWorldPos = if camp.pendingPlacement then worker.homePosition else camp.dropoffPos
 	worker.autoEnabled = true
 	worker.orderSource = UnitCommands.Source.Auto
 	worker.activeOrder = UnitCommands.Type.Gather
 	retargetOrWait(worker)
 	updateWorkerVisual(worker)
 	return true, nil
+end
+
+function UnitService.RefreshCampDropoff(player: Player, campId: string, newDropoffPos: Vector3)
+	for _, w in ipairs(playerWorkers[player.UserId] or {}) do
+		if w.assignedCampId == campId then
+			w.dropoffWorldPos = newDropoffPos
+			if w.carryAmount > 0 then
+				w.state = "WaitingForDropoff"
+				w.waitingRetryTimer = 0
+			elseif w.autoEnabled and w.state == "WaitingForResource" then
+				retargetOrWait(w)
+			end
+			updateWorkerVisual(w)
+		end
+	end
 end
 
 function UnitService.UnassignWorkerFromCamp(player: Player, workerId: any): (boolean, string?)
@@ -886,6 +1005,7 @@ function UnitService.UnassignWorkerFromCamp(player: Player, workerId: any): (boo
 	for _, w in ipairs(list) do
 		if w.id == workerId then
 			w.carryAmount = 0
+			w.carryResourceType = nil
 			w.gatherTimer = 0
 			w.assignedCampId = nil
 			w.assignedResourceType = nil

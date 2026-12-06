@@ -1,7 +1,28 @@
 -- StarterPlayer/StarterPlayerScripts/SkillTreeUI.luau
--- Standalone P1 Civilization Skill Tree card UI module (WoodGatherSpeed, WorkerCarryCapacity, HouseCapacity)
+-- Standalone data-driven Civilization Skill Tree card UI module (categories, prerequisites, dynamic costs)
 
 local SkillTreeUI = {}
+
+local COST_ORDER = {
+	{ key = "Wood", label = "Odun" },
+	{ key = "Stone", label = "Taş" },
+	{ key = "Food", label = "Gıda" },
+	{ key = "Gold", label = "Altın" },
+}
+
+local function formatCost(cost: { [string]: number }?): string
+	if type(cost) ~= "table" then
+		return ""
+	end
+	local parts = {}
+	for _, item in ipairs(COST_ORDER) do
+		local v = cost[item.key]
+		if type(v) == "number" and v > 0 then
+			table.insert(parts, string.format("%d %s", v, item.label))
+		end
+	end
+	return table.concat(parts, " + ")
+end
 
 local function addCorner(inst: GuiObject, radius: number)
 	local c = Instance.new("UICorner")
@@ -16,8 +37,8 @@ function SkillTreeUI.Mount(
 ): { Refresh: (skills: { any }?) -> (), Toggle: () -> (), SetVisible: (boolean) -> () }
 	local panel = Instance.new("Frame")
 	panel.Name = "SkillTreePanel"
-	panel.Size = UDim2.new(0, 320, 0, 340)
-	panel.Position = UDim2.new(0.5, -160, 0.5, -170)
+	panel.Size = UDim2.new(0, 360, 0, 410)
+	panel.Position = UDim2.new(0.5, -180, 0.5, -205)
 	panel.BackgroundColor3 = Color3.fromRGB(20, 26, 36)
 	panel.BackgroundTransparency = 0.06
 	panel.Visible = false
@@ -49,17 +70,22 @@ function SkillTreeUI.Mount(
 		panel.Visible = false
 	end)
 
-	local container = Instance.new("Frame")
-	container.Size = UDim2.new(1, -20, 1, -50)
-	container.Position = UDim2.new(0, 10, 0, 44)
+	local container = Instance.new("ScrollingFrame")
+	container.Size = UDim2.new(1, -16, 1, -52)
+	container.Position = UDim2.new(0, 8, 0, 44)
 	container.BackgroundTransparency = 1
+	container.BorderSizePixel = 0
+	container.ScrollBarThickness = 5
+	container.CanvasSize = UDim2.new(0, 0, 0, 0)
+	container.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	container.Parent = panel
 
 	local layout = Instance.new("UIListLayout")
 	layout.Padding = UDim.new(0, 8)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = container
 
-	local cards: { [string]: { titleLbl: TextLabel, descLbl: TextLabel, bonusLbl: TextLabel, btn: TextButton } } = {}
+	local cards: { [string]: { frame: Frame, titleLbl: TextLabel, descLbl: TextLabel, bonusLbl: TextLabel, btn: TextButton } } = {}
 
 	local function ensureCard(skill: any)
 		if cards[skill.id] then
@@ -67,7 +93,7 @@ function SkillTreeUI.Mount(
 		end
 		local card = Instance.new("Frame")
 		card.Name = "SkillCard_" .. skill.id
-		card.Size = UDim2.new(1, 0, 0, 90)
+		card.Size = UDim2.new(1, -8, 0, 96)
 		card.BackgroundColor3 = Color3.fromRGB(30, 38, 52)
 		card.Parent = container
 		addCorner(card, 8)
@@ -83,7 +109,7 @@ function SkillTreeUI.Mount(
 		tLbl.Parent = card
 
 		local dLbl = Instance.new("TextLabel")
-		dLbl.Size = UDim2.new(1, -14, 0, 16)
+		dLbl.Size = UDim2.new(1, -14, 0, 18)
 		dLbl.Position = UDim2.new(0, 8, 0, 26)
 		dLbl.BackgroundTransparency = 1
 		dLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -93,7 +119,7 @@ function SkillTreeUI.Mount(
 		dLbl.Parent = card
 
 		local bLbl = Instance.new("TextLabel")
-		bLbl.Size = UDim2.new(0.55, 0, 0, 28)
+		bLbl.Size = UDim2.new(0.54, 0, 0, 36)
 		bLbl.Position = UDim2.new(0, 8, 0, 50)
 		bLbl.BackgroundTransparency = 1
 		bLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -104,42 +130,57 @@ function SkillTreeUI.Mount(
 		bLbl.Parent = card
 
 		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(0.42, 0, 0, 32)
-		btn.Position = UDim2.new(0.56, 0, 0, 50)
+		btn.Size = UDim2.new(0.43, 0, 0, 36)
+		btn.Position = UDim2.new(0.55, 0, 0, 50)
 		btn.BackgroundColor3 = Color3.fromRGB(48, 142, 86)
 		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		btn.TextWrapped = true
 		btn.Font = Enum.Font.GothamBold
 		btn.TextSize = 11
 		btn.Parent = card
 		addCorner(btn, 6)
 
 		local sid = skill.id
+		local dname = skill.displayName
 		btn.Activated:Connect(function()
 			local ok, res = pcall(function() return upgradeSkillFunc:InvokeServer(sid) end)
 			if ok and res and res.ok then
-				feedbackEvent:Fire({ ok = true, text = skill.displayName .. " geliştirildi! (Lv." .. tostring(res.level) .. ")" })
+				feedbackEvent:Fire({ ok = true, text = dname .. " geliştirildi! (Lv." .. tostring(res.level) .. ")" })
 			else
 				feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Geliştirilemedi" })
 			end
 		end)
 
-		local entry = { titleLbl = tLbl, descLbl = dLbl, bonusLbl = bLbl, btn = btn }
+		local entry = { frame = card, titleLbl = tLbl, descLbl = dLbl, bonusLbl = bLbl, btn = btn }
 		cards[skill.id] = entry
 		return entry
 	end
 
 	return {
 		Refresh = function(skills: { any }?)
-			for _, sk in ipairs(skills or {}) do
+			for idx, sk in ipairs(skills or {}) do
 				local c = ensureCard(sk)
-				c.titleLbl.Text = string.format("%s · Lv.%d/%d", sk.displayName, sk.level, sk.maxLevel)
+				c.frame.LayoutOrder = idx
+				local catTag = sk.categoryLabel or sk.category or ""
+				c.titleLbl.Text = string.format("[%s] %s · Lv.%d/%d", catTag, sk.displayName, sk.level, sk.maxLevel)
 				c.descLbl.Text = sk.description
-				c.bonusLbl.Text = string.format("%s → %s", sk.currentBonus, sk.nextBonus)
+				if sk.prerequisitesMet == false and sk.prerequisiteText then
+					c.bonusLbl.TextColor3 = Color3.fromRGB(238, 152, 128)
+					c.bonusLbl.Text = "Ön koşul: " .. sk.prerequisiteText
+				else
+					c.bonusLbl.TextColor3 = Color3.fromRGB(142, 232, 168)
+					c.bonusLbl.Text = string.format("%s → %s", sk.currentBonus, sk.nextBonus)
+				end
+
 				if sk.level >= sk.maxLevel or not sk.nextCost then
 					c.btn.Text = "MAKS SEVİYE"
 					c.btn.BackgroundColor3 = Color3.fromRGB(76, 84, 98)
+				elseif sk.prerequisitesMet == false then
+					c.btn.Text = "KİLİTLİ"
+					c.btn.BackgroundColor3 = Color3.fromRGB(98, 66, 66)
 				else
-					c.btn.Text = string.format("Geliştir (%dO, %dT)", sk.nextCost.Wood or 0, sk.nextCost.Stone or 0)
+					local costTxt = formatCost(sk.nextCost)
+					c.btn.Text = string.format("Geliştir\n%s", costTxt)
 					c.btn.BackgroundColor3 = Color3.fromRGB(48, 142, 86)
 				end
 			end

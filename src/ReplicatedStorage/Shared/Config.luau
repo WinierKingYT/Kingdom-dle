@@ -347,43 +347,56 @@ end
 
 -- P1 Civilization Skill Tree (provisional balance values)
 Config.SKILL_CATEGORIES = { "Production", "Construction", "Economy", "Military", "Luck" }
+Config.SKILL_CATEGORY_LABELS = {
+	Production = "Üretim",
+	Construction = "İnşaat",
+	Economy = "Ekonomi",
+	Military = "Askeri",
+	Luck = "Şans",
+}
 
 Config.SKILLS = {
 	WoodGatherSpeed = {
 		id = "WoodGatherSpeed",
 		category = "Production",
+		order = 1,
 		displayName = "Hızlı Oduncular",
 		description = "İşçilerin daha hızlı odun toplamasını sağlar.",
 		maxLevel = 5,
 		prerequisites = {},
-		unlockRequirements = {},
+		unlockRequirements = { minMerge = nil, minAge = nil, requiredBuilding = nil },
 		costPerLevel = { Wood = 30, Stone = 15, Food = 0 },
 		bonusPerLevel = 0.10, -- +10% wood gather speed per level
 		minGatherTime = 0.8,
+		bonusDisplay = { kind = "percent", label = "Odun Hızı" },
 		modifiers = { { scope = "Worker", stat = "WoodGatherSpeed", op = "Add", valuePerLevel = 0.10 } },
 	},
 	WorkerCarryCapacity = {
 		id = "WorkerCarryCapacity",
 		category = "Production",
+		order = 2,
 		displayName = "Güçlü Taşıyıcılar",
 		description = "İşçilerin her seferde daha fazla kaynak taşımasını sağlar.",
 		maxLevel = 5,
 		prerequisites = {},
-		unlockRequirements = {},
+		unlockRequirements = { minMerge = nil, minAge = nil, requiredBuilding = nil },
 		costPerLevel = { Wood = 40, Stone = 20, Food = 0 },
 		bonusPerLevel = 1, -- +1 base carry capacity per level
+		bonusDisplay = { kind = "flat", label = "Taşıma" },
 		modifiers = { { scope = "Worker", stat = "WorkerCarryCapacity", op = "Add", valuePerLevel = 1 } },
 	},
 	HouseCapacity = {
 		id = "HouseCapacity",
 		category = "Construction",
+		order = 1,
 		displayName = "Geniş Yerleşim",
 		description = "Daha fazla ev inşa etmene izin verir.",
 		maxLevel = 3,
 		prerequisites = {},
-		unlockRequirements = {},
+		unlockRequirements = { minMerge = nil, minAge = nil, requiredBuilding = nil },
 		costPerLevel = { Wood = 60, Stone = 30, Food = 0 },
 		capacityTable = { [0] = 3, [1] = 5, [2] = 8, [3] = 12 },
+		bonusDisplay = { kind = "table", prefix = "Maks ", suffix = " Ev" },
 		modifiers = { { scope = "Building", stat = "HouseCapacity", op = "Table" } },
 	},
 }

@@ -1,9 +1,10 @@
 -- ServerScriptService/Services/PlayerStateService.luau
--- Schema-versioned DataStore persistence (v2), migration, session protection, offline production with RNG bonus (G0)
+-- Schema-versioned DataStore persistence (v4), strict load-state & session-lock safety, Studio isolation (P1.1)
 
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local EconomyService = require(script.Parent.EconomyService)
@@ -17,24 +18,28 @@ local SkillService = require(script.Parent.SkillService)
 local PlayerStateService = {}
 
 local SCHEMA_VERSION = 4
+-- P1.1: Isolate Studio test data from production player DataStore
+local DATASTORE_NAME = if RunService:IsStudio() then "IdleKingdoms_Studio_V1" else "IdleKingdoms_V1"
 local dataStore = nil
 pcall(function()
-	dataStore = DataStoreService:GetDataStore("IdleKingdoms_V1")
+	dataStore = DataStoreService:GetDataStore(DATASTORE_NAME)
 end)
 
 local playerAges: { [number]: number } = {}
-local loadSucceeded: { [number]: boolean } = {}
+local loadStatus: { [number]: string } = {} -- "Loading" | "Loaded" | "NewPlayer" | "LockConflict" | "LoadFailed" | "SessionLost"
+local loadErrors: { [number]: string } = {}
 local sessionIds: { [number]: string } = {}
 local sessionRevisions: { [number]: number } = {}
 local testSeededUsers: { [number]: boolean } = {}
 local saveInProgress: { [number]: boolean } = {}
+local onSessionLostCallback: ((Player, string) -> ())? = nil
 local SESSION_LOCK_TTL = 180 -- 3 min crash-recovery lease
 
 local function getKey(userId: number): string
 	return "player_" .. tostring(userId)
 end
 
--- Migrate older schemas (v1 -> v2) safely without data loss
+-- Migrate older schemas (v1 -> v4) safely without data loss
 local function migrateSave(data: any): any
 	if type(data) ~= "table" then
 		return nil
@@ -110,92 +115,143 @@ function PlayerStateService.ComputeOfflineGain(savedData: any): { seconds: numbe
 	return computeOfflineGain(savedData)
 end
 
--- Mark a Studio test session so seeded test resources never overwrite real DataStore saves (G0.1)
+function PlayerStateService.SetOnSessionLost(cb: (Player, string) -> ())
+	onSessionLostCallback = cb
+end
+
+function PlayerStateService.GetDataStoreName(): string
+	return DATASTORE_NAME
+end
+
+function PlayerStateService.IsSessionActive(player: Player): boolean
+	local st = loadStatus[player.UserId]
+	return st == "Loaded" or st == "NewPlayer"
+end
+
+function PlayerStateService.GetLoadStatus(player: Player): (string, string?)
+	return loadStatus[player.UserId] or "Unloaded", loadErrors[player.UserId]
+end
+
+-- Mark a Studio test session so seeded test resources never overwrite real/Studio DataStore saves (G0.1 / P1.1)
 function PlayerStateService.MarkTestSession(player: Player)
 	testSeededUsers[player.UserId] = true
 end
 
-function PlayerStateService.LoadPlayer(player: Player): (any?, any?)
+function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (string, any?, any?, string?)
 	local userId = player.UserId
 	playerAges[userId] = 1
-	loadSucceeded[userId] = false
+	loadStatus[userId] = "Loading"
+	loadErrors[userId] = nil
 	testSeededUsers[userId] = nil
 	sessionIds[userId] = HttpService:GenerateGUID(false)
 
 	if not dataStore then
-		return nil, nil
+		loadStatus[userId] = "LoadFailed"
+		loadErrors[userId] = "DataStore erişilemiyor"
+		return "LoadFailed", nil, nil, loadErrors[userId]
 	end
 
 	local mySession = sessionIds[userId]
-	local now = os.time()
+	local retries = if type(maxRetries) == "number" then math.max(0, math.floor(maxRetries)) else 2
 	local loadedData: any = nil
+	local hadExisting = false
 	local lockConflict = false
+	local lastErr: string? = nil
 
-	local ok, err = pcall(function()
-		dataStore:UpdateAsync(getKey(userId), function(oldData)
-			if type(oldData) == "table" and oldData.sessionId and oldData.sessionId ~= mySession then
-				if (oldData.sessionLockExpiresAt or 0) > now then
-					lockConflict = true
-					return nil -- Another live session owns this player's save
+	for attempt = 0, retries do
+		loadedData = nil
+		hadExisting = false
+		lockConflict = false
+		local now = os.time()
+
+		local ok, result = pcall(function()
+			return dataStore:UpdateAsync(getKey(userId), function(oldData)
+				if type(oldData) == "table" and oldData.sessionId and oldData.sessionId ~= mySession then
+					if (tonumber(oldData.sessionLockExpiresAt) or 0) > now then
+						lockConflict = true
+						return nil -- Another live session owns this player's save
+					end
 				end
-			end
-			local migrated = migrateSave(oldData)
-			local nextRev = (type(migrated) == "table" and tonumber(migrated.saveRevision) or 0) + 1
-			sessionRevisions[userId] = nextRev
-			if type(migrated) == "table" then
-				-- Clone minimal fields and claim lock atomically
-				loadedData = migrated
-				migrated.sessionId = mySession
-				migrated.sessionLockExpiresAt = now + SESSION_LOCK_TTL
-				migrated.saveRevision = nextRev
-				return migrated
-			else
-				return {
-					schemaVersion = SCHEMA_VERSION,
-					sessionId = mySession,
-					sessionLockExpiresAt = now + SESSION_LOCK_TTL,
-					saveRevision = nextRev,
-					lastSavedAt = now,
-				}
-			end
+				local migrated = migrateSave(oldData)
+				local nextRev = (type(migrated) == "table" and tonumber(migrated.saveRevision) or 0) + 1
+				sessionRevisions[userId] = nextRev
+				if type(migrated) == "table" and (migrated.resources ~= nil or migrated.buildings ~= nil or migrated.age ~= nil) then
+					hadExisting = true
+					loadedData = migrated
+					migrated.sessionId = mySession
+					migrated.sessionLockExpiresAt = now + SESSION_LOCK_TTL
+					migrated.saveRevision = nextRev
+					return migrated
+				else
+					hadExisting = false
+					return {
+						schemaVersion = SCHEMA_VERSION,
+						sessionId = mySession,
+						sessionLockExpiresAt = now + SESSION_LOCK_TTL,
+						saveRevision = nextRev,
+						lastSavedAt = now,
+					}
+				end
+			end)
 		end)
-	end)
 
-	if not ok or lockConflict then
-		warn("[IdleKingdoms] DataStore load/lock failed for", player.Name, err or "session lock conflict")
-		loadSucceeded[userId] = false
-		return nil, nil
+		if ok and not lockConflict and result ~= nil then
+			if hadExisting and type(loadedData) == "table" then
+				loadStatus[userId] = "Loaded"
+				playerAges[userId] = math.clamp(tonumber(loadedData.age) or 1, 1, #Config.AGES)
+				local offlineGain = computeOfflineGain(loadedData)
+				return "Loaded", loadedData, offlineGain, nil
+			else
+				loadStatus[userId] = "NewPlayer"
+				return "NewPlayer", nil, nil, nil
+			end
+		end
+
+		lastErr = if lockConflict then "Kayıt başka bir aktif oturum tarafından kilitli" else tostring(result or "Veri yükleme başarısız")
+		if attempt < retries then
+			task.wait(1.0)
+		end
 	end
 
-	loadSucceeded[userId] = true
-	if type(loadedData) ~= "table" then
-		return nil, nil
-	end
-
-	playerAges[userId] = math.clamp(tonumber(loadedData.age) or 1, 1, #Config.AGES)
-	local offlineGain = computeOfflineGain(loadedData)
-	return loadedData, offlineGain
+	local finalStatus = if lockConflict then "LockConflict" else "LoadFailed"
+	loadStatus[userId] = finalStatus
+	loadErrors[userId] = lastErr
+	warn("[IdleKingdoms] DataStore load/lock failed for", player.Name, finalStatus, lastErr)
+	return finalStatus, nil, nil, lastErr
 end
 
-function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?)
+function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (boolean, string?)
 	local userId = player.UserId
-	if not dataStore or not loadSucceeded[userId] then
-		return
+	if not dataStore then
+		return false, "DataStore erişilemiyor"
+	end
+	if not PlayerStateService.IsSessionActive(player) then
+		return false, "Aktif kayıt oturumu yok"
 	end
 	if testSeededUsers[userId] then
-		return
+		return false, "Test oturumu kaydedilmez"
 	end
-	-- Wait briefly on exit save instead of silently skipping (G2.1)
+
+	-- Serialize overlapping autosave vs exit save (P1.1)
 	if saveInProgress[userId] then
 		if not releaseLock then
-			return
+			return false, "Kayıt işlemi zaten devam ediyor"
 		end
 		local waited = 0
-		while saveInProgress[userId] and waited < 3 do
+		while saveInProgress[userId] and waited < 5 do
 			task.wait(0.1)
 			waited += 0.1
 		end
+		if saveInProgress[userId] then
+			return false, "Önceki kayıt zaman aşımına uğradı"
+		end
 	end
+
+	-- Re-verify session after any wait
+	if not PlayerStateService.IsSessionActive(player) then
+		return false, "Oturum sahipliği kaybedildi"
+	end
+
 	saveInProgress[userId] = true
 
 	local workersSummary = UnitService.GetWorkersSummary(player)
@@ -229,19 +285,44 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?)
 		combat = CombatService.Serialize(player),
 	}
 
-	local ok, err = pcall(function()
-		dataStore:UpdateAsync(getKey(userId), function(oldData)
-			-- Stale session cannot overwrite a newer revision even after newer session closed (G2.1)
-			if type(oldData) == "table" and (tonumber(oldData.saveRevision) or 0) > myRev then
-				return nil
+	local abortedByConflict = false
+	local ok, result = pcall(function()
+		return dataStore:UpdateAsync(getKey(userId), function(oldData)
+			-- Stale session cannot overwrite a newer revision or active foreign lock (G2.1 / P1.1)
+			if type(oldData) == "table" then
+				local oldRev = tonumber(oldData.saveRevision) or 0
+				if oldRev > myRev then
+					abortedByConflict = true
+					return nil
+				end
+				if oldData.sessionId and oldData.sessionId ~= mySession and (tonumber(oldData.sessionLockExpiresAt) or 0) > now then
+					abortedByConflict = true
+					return nil
+				end
 			end
 			return payload
 		end)
 	end)
 	saveInProgress[userId] = nil
-	if not ok then
-		warn("[IdleKingdoms] DataStore save failed for", player.Name, err)
+
+	if abortedByConflict then
+		loadStatus[userId] = "SessionLost"
+		loadErrors[userId] = "Oturum sahipliği kaybedildi"
+		EconomyService.LockPlayer(player)
+		warn("[IdleKingdoms] Session ownership lost during save for", player.Name)
+		if onSessionLostCallback then
+			onSessionLostCallback(player, loadErrors[userId])
+		end
+		return false, loadErrors[userId]
 	end
+
+	if not ok or result == nil then
+		local errMsg = tostring(result or "UpdateAsync boş döndü")
+		warn("[IdleKingdoms] DataStore save failed for", player.Name, errMsg)
+		return false, errMsg
+	end
+
+	return true, nil
 end
 
 function PlayerStateService.GetAge(player: Player): number
@@ -250,7 +331,8 @@ end
 
 function PlayerStateService.CleanupPlayer(player: Player)
 	playerAges[player.UserId] = nil
-	loadSucceeded[player.UserId] = nil
+	loadStatus[player.UserId] = nil
+	loadErrors[player.UserId] = nil
 	sessionIds[player.UserId] = nil
 	sessionRevisions[player.UserId] = nil
 	testSeededUsers[player.UserId] = nil
@@ -258,6 +340,9 @@ function PlayerStateService.CleanupPlayer(player: Player)
 end
 
 function PlayerStateService.TryAdvanceAge(player: Player): (boolean, string?)
+	if not PlayerStateService.IsSessionActive(player) then
+		return false, "Kayıt oturumu aktif değil"
+	end
 	local currentAge = PlayerStateService.GetAge(player)
 	local nextAgeDef = Config.AGES[currentAge + 1]
 	if not nextAgeDef then

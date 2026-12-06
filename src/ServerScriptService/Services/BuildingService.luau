@@ -191,7 +191,7 @@ function BuildingService.InitPlayer(player: Player, savedBuildings: { any }?)
 	if savedBuildings and #savedBuildings > 0 then
 		for _, b in ipairs(savedBuildings) do
 			local def = b.definitionId and Config.BUILDINGS[b.definitionId]
-			if def and def.buildable and type(b.gx) == "number" and type(b.gz) == "number" then
+			if def and def.buildable and not def.worldPlacement and type(b.gx) == "number" and type(b.gz) == "number" then
 				placeInternal(player, plot.plotId, plot.origin, def, b.gx, b.gz, tonumber(b.level) or 1)
 			end
 		end
@@ -449,7 +449,8 @@ function BuildingService.TryPlaceWorldCamp(player: Player, definitionId: any, wo
 	end
 
 	local regionId = findRegionForPos(worldPos)
-	if not regionId or not (def.allowedRegions and def.allowedRegions[regionId]) then
+	local rDef = regionId and Config.REGIONS[regionId] or nil
+	if not regionId or not rDef or not (def.allowedRegions and def.allowedRegions[regionId]) or not (rDef.BuildingPermissions and rDef.BuildingPermissions[definitionId]) then
 		return false, "Bu kamp yalnızca izinli üretim bölgesine kurulabilir", nil
 	end
 
@@ -498,8 +499,57 @@ function BuildingService.ToggleCampActive(player: Player, campId: any): (boolean
 	if camp.ownerUserId ~= player.UserId then
 		return false, "Bu kamp sana ait değil", nil
 	end
+	if camp.pendingPlacement then
+		return false, "Bekleyen kamp yerleştirilmeden etkinleştirilemez", false
+	end
 	camp.active = not camp.active
 	return true, nil, camp.active
+end
+
+-- P1.1: Safely relocate an existing pendingPlacement camp in-place (never creates a free duplicate)
+function BuildingService.TryRelocatePendingCamp(player: Player, campId: any, worldPos: any): (boolean, string?, CampRecord?)
+	if type(campId) ~= "string" or not UnitCommands.isValidWorldPos(worldPos) then
+		return false, "Geçersiz yeniden yerleştirme parametresi", nil
+	end
+	local camp = BuildingService.GetCamp(campId)
+	if not camp or camp.ownerUserId ~= player.UserId then
+		return false, "Bu kamp sana ait değil", nil
+	end
+	if not camp.pendingPlacement then
+		return false, "Bu kamp zaten yerleştirilmiş", nil
+	end
+	local def = Config.BUILDINGS[camp.definitionId]
+	if not def or not def.worldPlacement then
+		return false, "Geçersiz kamp tanımı", nil
+	end
+	local regionId = findRegionForPos(worldPos)
+	local rDef = regionId and Config.REGIONS[regionId] or nil
+	if not regionId or not rDef or regionId ~= camp.regionId or not (def.allowedRegions and def.allowedRegions[regionId]) or not (rDef.BuildingPermissions and rDef.BuildingPermissions[camp.definitionId]) then
+		return false, "Kamp yalnızca kendi izinli üretim bölgesine yerleştirilebilir", nil
+	end
+
+	local okFoot, cells, dropoff, reason = validateCampFootprint(worldPos, regionId)
+	if not okFoot or not cells or not dropoff then
+		return false, reason or "Konum uygun değil", nil
+	end
+
+	local sumX, sumZ = 0, 0
+	for _, c in ipairs(cells) do
+		sumX += c.X
+		sumZ += c.Z
+	end
+	local centerPos = Vector3.new(sumX / #cells, 0.5, sumZ / #cells)
+	for _, c in ipairs(cells) do
+		NavigationService.SetWorldObstacle(c, camp.id)
+	end
+
+	camp.worldPos = centerPos
+	camp.dropoffPos = dropoff
+	camp.navCells = cells
+	camp.pendingPlacement = nil
+	camp.active = true
+	camp.model = spawnCampModel(camp, def)
+	return true, nil, camp
 end
 
 function BuildingService.SerializeCamps(player: Player)
@@ -512,7 +562,8 @@ function BuildingService.SerializeCamps(player: Player)
 			regionId = c.regionId,
 			x = c.worldPos.X,
 			z = c.worldPos.Z,
-			active = c.active,
+			active = if c.pendingPlacement then false else c.active,
+			pendingPlacement = c.pendingPlacement == true,
 		})
 	end
 	return out
@@ -602,6 +653,10 @@ function BuildingService.TryPlaceBuilding(player: Player, definitionId: any, gx:
 	if not def or not def.buildable then
 		return false, "Bu yapı inşa edilemez"
 	end
+	-- P1.1: Separate village vs open-world building permissions on server
+	if def.worldPlacement then
+		return false, "Bu yapı yalnızca açık dünya bölgelerine kurulabilir"
+	end
 
 	-- Enforce data-driven building limit (P1-T11/T12; never deletes existing buildings)
 	local limit = BuildingService.GetBuildingLimit(player, definitionId)
@@ -634,7 +689,7 @@ function BuildingService.TryPlaceBuilding(player: Player, definitionId: any, gx:
 	local ok = placeInternal(player, plot.plotId, plot.origin, def, gx, gz)
 	if not ok then
 		-- Refund safety net
-		EconomyService.AddResources(player, def.cost.Wood or 0, def.cost.Stone or 0)
+		EconomyService.AddResources(player, def.cost.Wood or 0, def.cost.Stone or 0, def.cost.Food or 0)
 		return false, "Yerleştirme başarısız"
 	end
 

@@ -667,12 +667,12 @@ local function refreshCampPanel()
 	end
 	campPanel.Visible = true
 	campTitleLabel.Text = string.format("%s · Lv.%d", found.name, found.level)
-	local statusTxt = if found.active then "Aktif" else "Durduruldu"
+	local statusTxt = if found.pendingPlacement then "Yerleşim Bekliyor" elseif found.active then "Aktif" else "Durduruldu"
 	campStatsLabel.Text = string.format(
 		"Kaynak: %s | İşçi: %d/%d\nYakın Kaynak: %d (%d kalan) | Durum: %s",
 		found.resourceType, found.workerCount, found.workerCapacity, found.nearbyNodes, found.nearbyRemaining, statusTxt
 	)
-	campToggleBtn.Text = if found.active then "Üretimi Durdur" else "Üretime Devam Et"
+	campToggleBtn.Text = if found.pendingPlacement then "Yeniden Yerleştir" elseif found.active then "Üretimi Durdur" else "Üretime Devam Et"
 end
 
 campAddBtn.Activated:Connect(function()
@@ -689,6 +689,15 @@ end)
 
 campToggleBtn.Activated:Connect(function()
 	if not selectedCampId then return end
+	local found: any = nil
+	for _, c in ipairs(currentState.camps or {}) do
+		if c.id == selectedCampId then found = c; break end
+	end
+	if found and found.pendingPlacement then
+		buildModeEvent:Fire("RelocateCamp:" .. selectedCampId)
+		feedbackEvent:Fire({ ok = true, text = "Kampı yerleştirmek için kendi üretim bölgesinde boş noktaya tıkla" })
+		return
+	end
 	local ok, res = pcall(function() return toggleCampActiveFunc:InvokeServer(selectedCampId) end)
 	feedbackEvent:Fire({ ok = ok and res and res.ok, text = if ok and res and res.ok then (if res.active then "Kamp üretimi devam ediyor" else "Kamp üretimi durduruldu") else ((res and res.reason) or "İşlem başarısız") })
 end)
@@ -703,6 +712,27 @@ local campSelEv = campSelectedEvent :: BindableEvent
 campSelEv.Event:Connect(function(campId: string?)
 	selectedCampId = campId
 	refreshCampPanel()
+end)
+
+-- P1.1: Contextual button shown only when a saved camp is in pendingPlacement state
+local pendingCampBtn = Instance.new("TextButton")
+pendingCampBtn.Name = "RelocatePendingCampButton"
+pendingCampBtn.Size = UDim2.new(0, 240, 0, 36)
+pendingCampBtn.Position = UDim2.new(0, 12, 1, -150)
+pendingCampBtn.BackgroundColor3 = Color3.fromRGB(204, 132, 38)
+pendingCampBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+pendingCampBtn.Font = Enum.Font.GothamBold
+pendingCampBtn.TextSize = 12
+pendingCampBtn.Text = "Bekleyen Kampı Yerleştir"
+pendingCampBtn.Visible = false
+pendingCampBtn.Parent = screenGui
+addCorner(pendingCampBtn, 8)
+local firstPendingCampId: string? = nil
+pendingCampBtn.Activated:Connect(function()
+	if firstPendingCampId then
+		buildModeEvent:Fire("RelocateCamp:" .. firstPendingCampId)
+		feedbackEvent:Fire({ ok = true, text = "Bekleyen kampı kendi üretim bölgesinde boş bir noktaya tıkla" })
+	end
 end)
 
 -- Worker panel (hidden until [İşçiler] clicked)
@@ -957,6 +987,15 @@ local function refreshTopBar()
 	end
 	skillTreeWidget.Refresh(currentState.skills)
 	refreshCampPanel()
+	firstPendingCampId = nil
+	for _, c in ipairs(currentState.camps or {}) do
+		if c.pendingPlacement then
+			firstPendingCampId = c.id
+			pendingCampBtn.Text = "Bekleyen Kampı Yerleştir: " .. tostring(c.name)
+			break
+		end
+	end
+	pendingCampBtn.Visible = (firstPendingCampId ~= nil)
 end
 
 homeBtn.Activated:Connect(function()
@@ -1269,6 +1308,11 @@ end
 local function applyState(st: any)
 	if st then
 		currentState = st
+		if st.sessionBlocked then
+			topLabel.Text = "OTURUM KİLİTLİ / VERİ YÜKLENEMEDİ: " .. tostring(st.sessionError or st.loadStatus or "Bilinmeyen hata")
+			feedbackEvent:Fire({ ok = false, text = "Kayıt oturumu aktif değil; işlemler engellendi." })
+			return
+		end
 		if st.plotId then
 			currentPlotId = st.plotId
 		end

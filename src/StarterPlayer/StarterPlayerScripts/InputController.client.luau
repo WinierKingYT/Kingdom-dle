@@ -15,6 +15,7 @@ local requestPlotInfoFunc = Remotes:WaitForChild("RequestPlotInfo") :: RemoteFun
 local requestStateFunc = Remotes:WaitForChild("RequestState") :: RemoteFunction
 local placeBuildingFunc = Remotes:WaitForChild("PlaceBuilding") :: RemoteFunction
 local placeWorldCampFunc = Remotes:WaitForChild("PlaceWorldCamp") :: RemoteFunction
+local relocatePendingCampFunc = Remotes:WaitForChild("RelocatePendingCamp") :: RemoteFunction
 local assignWorkerFunc = Remotes:WaitForChild("AssignWorker") :: RemoteFunction
 local issueUnitCommandFunc = Remotes:WaitForChild("IssueUnitCommand") :: RemoteFunction
 
@@ -262,6 +263,8 @@ local function selectUnitsInBox(p1: Vector2, p2: Vector2, additive: boolean)
 	end
 end
 
+local raycastPlotCell: (Vector2) -> any
+
 local function issueRTSContextCommand(screenPos: Vector2)
 	local ids = getSelectedUnitIdList()
 	if #ids == 0 then
@@ -342,7 +345,7 @@ local function issueRTSContextCommand(screenPos: Vector2)
 	if ok and res then feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "RTS: Hareket emri verildi" else (res.reason or "Hareket reddedildi") }) end
 end
 
-local function raycastPlotCell(screenPos: Vector2)
+raycastPlotCell = function(screenPos: Vector2)
 	local camera = workspace.CurrentCamera
 	if not camera then
 		return nil
@@ -553,6 +556,31 @@ local function trySelectCampAt(screenPos: Vector2): boolean
 end
 
 local function trySelectAtScreenPos(screenPos: Vector2)
+	-- P1.1: Relocate a saved pendingPlacement camp safely in-place
+	if activeBuildId and string.sub(activeBuildId, 1, 13) == "RelocateCamp:" then
+		local campId = string.sub(activeBuildId, 14)
+		local camera = workspace.CurrentCamera
+		local baseplate = workspace:FindFirstChild("Baseplate")
+		if camera and baseplate then
+			local ray = camera:ScreenPointToRay(screenPos.X, screenPos.Y)
+			local rp = RaycastParams.new()
+			rp.FilterType = Enum.RaycastFilterType.Include
+			rp.FilterDescendantsInstances = { baseplate, workspace:FindFirstChild("World") }
+			local r = workspace:Raycast(ray.Origin, ray.Direction * 700, rp)
+			if r then
+				local ok, res = pcall(function() return relocatePendingCampFunc:InvokeServer(campId, r.Position) end)
+				feedbackEvent:Fire({
+					ok = ok and res and res.ok,
+					text = if ok and res and res.ok then "Bekleyen kamp yerleştirildi!" else ((res and res.reason) or "Kamp yerleştirilemedi"),
+				})
+				if ok and res and res.ok then
+					activeBuildId = nil
+				end
+			end
+		end
+		return
+	end
+
 	-- W3: World camp placement when activeBuildId is LumberCamp or MiningCamp
 	if activeBuildId and Config.BUILDINGS[activeBuildId] and Config.BUILDINGS[activeBuildId].worldPlacement then
 		local camera = workspace.CurrentCamera
@@ -730,7 +758,11 @@ UserInputService.InputEnded:Connect(function(input, gameProcessed)
 		end
 		if (endPos - startPos).Magnitude <= TAP_MAX_DELTA then
 			if activeBuildId then
-				tryPlaceAt(endPos)
+				if string.sub(activeBuildId, 1, 13) == "RelocateCamp:" or (Config.BUILDINGS[activeBuildId] and Config.BUILDINGS[activeBuildId].worldPlacement) then
+					trySelectAtScreenPos(endPos)
+				else
+					tryPlaceAt(endPos)
+				end
 			elseif controlMode == "RTS" then
 				local shift = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
 				selectUnitsInBox(endPos - Vector2.new(18, 18), endPos + Vector2.new(18, 18), shift)

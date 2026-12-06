@@ -13,8 +13,10 @@ export type ResourceWallet = {
 }
 
 local wallets: { [number]: ResourceWallet } = {}
+local lockedUsers: { [number]: boolean } = {}
 
 function EconomyService.InitPlayer(player: Player, savedResources: ResourceWallet?)
+	lockedUsers[player.UserId] = nil
 	if savedResources then
 		wallets[player.UserId] = {
 			Wood = math.max(0, math.floor(savedResources.Wood or 0)),
@@ -32,6 +34,15 @@ end
 
 function EconomyService.CleanupPlayer(player: Player)
 	wallets[player.UserId] = nil
+	lockedUsers[player.UserId] = nil
+end
+
+function EconomyService.LockPlayer(player: Player)
+	lockedUsers[player.UserId] = true
+end
+
+function EconomyService.IsLocked(player: Player): boolean
+	return lockedUsers[player.UserId] == true
 end
 
 function EconomyService.GetResources(player: Player): ResourceWallet
@@ -43,6 +54,9 @@ function EconomyService.GetResources(player: Player): ResourceWallet
 end
 
 function EconomyService.CanAfford(player: Player, cost: { Wood: number?, Stone: number?, Food: number? }): boolean
+	if lockedUsers[player.UserId] then
+		return false
+	end
 	local w = wallets[player.UserId]
 	if not w then
 		return false
@@ -53,7 +67,7 @@ function EconomyService.CanAfford(player: Player, cost: { Wood: number?, Stone: 
 end
 
 function EconomyService.TrySpend(player: Player, cost: { Wood: number?, Stone: number?, Food: number? }): boolean
-	if not EconomyService.CanAfford(player, cost) then
+	if lockedUsers[player.UserId] or not EconomyService.CanAfford(player, cost) then
 		return false
 	end
 	local w = wallets[player.UserId]
@@ -63,14 +77,18 @@ function EconomyService.TrySpend(player: Player, cost: { Wood: number?, Stone: n
 	return true
 end
 
-function EconomyService.AddResources(player: Player, wood: number, stone: number, food: number?)
+function EconomyService.AddResources(player: Player, wood: number, stone: number, food: number?): boolean
+	if lockedUsers[player.UserId] then
+		return false
+	end
 	local w = wallets[player.UserId]
 	if not w then
-		return
+		return false
 	end
 	w.Wood += math.max(0, wood or 0)
 	w.Stone += math.max(0, stone or 0)
 	w.Food += math.max(0, food or 0)
+	return true
 end
 
 return EconomyService

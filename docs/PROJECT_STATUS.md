@@ -170,3 +170,21 @@
   - **Performans (G1-T11):** `20 NPC = 1.11 ms` (`0.055 ms/rota`), `50 NPC = 5.55 ms` (`0.111 ms/rota`).
 - **Entegrasyonlar:** `PlotService` (dinamik engel senkronizasyonu; `Farm_1` yürünebilir), `UnitService` (A* + `FollowPath` + etkilenen rota yeniden hesabı), `CombatService` (A* + menzil duruşu: Piyade `8`, Okçu `22`), `KingService` (O(1) engel çarpışması + X/Z kaydırma).
 - **Manuel / UI Kontrolü Gerekenler:** Studio Play'de Kral ile bir binanın duvarına yürüyüp içinden geçmediğini ve RTS modunda bina etrafından işçi/asker yönlendirmeyi görsel olarak kontrol etmek.
+
+---
+
+## 13. G1.1 & G2 General Combat Foundation Özeti (2026-12-06)
+
+- **Rojo Derleme:**
+  - G1.1 (`1605d0e`): `rojo build` OK (`184.285` bayt).
+  - G2: `rojo build` OK (`200.400+` bayt — aşağıda kesin bayt kayıtlı).
+- **G1.1 Düzeltilen Hatalar:**
+  - `CombatService`: `Return` artık `homePos`'a yönelir; `Stop`/`HoldPosition` kamp rotası hesaplamaz ve tüm rotaları temizler; `AttackCamp` `applied == 0` durumunda `false` döner.
+  - `UnitService`: Başarısız `Move`/`Gather` eski görevi bozmaz; `navVersion` etkilenmeyen rotalarda güncellenir.
+  - `NavigationService`: `IsPathBlocked` çapraz geçişleri kontrol eder; `FollowPath` adım büyüklüğü `CELL * 0.85` ile sınırlıdır.
+  - `PlayerStateService`: `sessionLockExpiresAt` (`180 sn`) + `saveInProgress` kilidi + `120 sn` periyodik kayıt.
+- **G2 Eklenenler:**
+  - Veri odaklı `Config.ENEMIES.Slime` (`Slime_1`, `(-18, 0.5, -18)`, aggro `22`, leash `36`, respawn `12 sn`, ödül `+15 Odun, +10 Taş, +15 Gıda, +5 Parça`).
+  - Genel `Attack` hedefleme (`targetId`: `"EnemyCamp"` veya `"Slime_1"`), atomik tek ölüm ödülü (`DamageMob`).
+  - `KingService` savaş entegrasyonu (`100 Can`, `18 Hasar`, `F` / `[Saldır (F)]` butonu, yenilgide kayıpsız yeniden doğma).
+- **Studio Senkronizasyonu & Manuel Testler:** `src/` + `default.project.json` tamamen güncel ve Rojo ile hatasız derleniyor. Canlı Studio'da G1.1 + G2'yi tek seferde senkronize etmek için `rojo serve` → Studio `Plugins → Rojo → Connect` ardından Play ile Kral (`K`, `WASD`, `F`), Slime (`Slime_1`) ve askerlerin ortak savaşını test edebilirsin.

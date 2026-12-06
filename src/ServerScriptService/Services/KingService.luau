@@ -13,6 +13,7 @@ local PlotService = require(script.Parent.PlotService)
 local EconomyService = require(script.Parent.EconomyService)
 local RNGService = require(script.Parent.RNGService)
 local NavigationService = require(script.Parent.NavigationService)
+local CombatService = require(script.Parent.CombatService)
 
 local KingService = {}
 
@@ -20,10 +21,14 @@ type KingRecord = {
 	ownerUserId: number,
 	plotId: number,
 	plotOrigin: Vector3,
+	hp: number,
+	maxHp: number,
 	pos: Vector3,
+	spawnPos: Vector3,
 	moveDir: Vector3,
 	lastInputAt: number,
 	lastGatherAt: number,
+	lastAttackAt: number,
 	model: Model,
 }
 
@@ -168,12 +173,57 @@ function KingService.InitPlayer(player: Player)
 		ownerUserId = player.UserId,
 		plotId = plot.plotId,
 		plotOrigin = plot.origin,
+		hp = Config.KING_COMBAT.MAX_HP,
+		maxHp = Config.KING_COMBAT.MAX_HP,
 		pos = spawnPos,
+		spawnPos = spawnPos,
 		moveDir = Vector3.zero,
 		lastInputAt = 0,
 		lastGatherAt = 0,
+		lastAttackAt = 0,
 		model = model,
 	}
+end
+
+function KingService.GetPosition(userId: number): Vector3?
+	local k = kings[userId]
+	return k and k.pos or nil
+end
+
+function KingService.DamageKing(userId: number, amount: number)
+	local k = kings[userId]
+	if not k or amount <= 0 then
+		return
+	end
+	k.hp = math.max(0, k.hp - amount)
+	if k.hp <= 0 then
+		-- Safe respawn at own village with ZERO permanent loss (G2-T12)
+		k.hp = k.maxHp
+		k.pos = k.spawnPos
+		k.moveDir = Vector3.zero
+		k.model:PivotTo(CFrame.new(k.pos + Vector3.new(0, 1.3, 0)))
+	end
+end
+
+function KingService.TryAttackNearest(player: Player): (boolean, string?, { mobId: string, killed: boolean }?)
+	local k = kings[player.UserId]
+	if not k then
+		return false, "Kral bulunamadı", nil
+	end
+	local now = os.clock()
+	if (now - k.lastAttackAt) < Config.KING_COMBAT.ATTACK_COOLDOWN then
+		return false, "Saldırı bekleme süresinde", nil
+	end
+	local mobId = CombatService.FindNearestAliveMob(k.pos, Config.KING_COMBAT.ATTACK_RANGE)
+	if not mobId then
+		return false, "Menzilde düşman yok (Slime'a yaklaş)", nil
+	end
+	k.lastAttackAt = now
+	local ok, reason, killed = CombatService.DamageMob(player, mobId, Config.KING_COMBAT.DAMAGE)
+	if not ok then
+		return false, reason, nil
+	end
+	return true, nil, { mobId = mobId, killed = killed }
 end
 
 function KingService.CleanupPlayer(player: Player)

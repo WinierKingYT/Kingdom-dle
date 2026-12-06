@@ -46,6 +46,7 @@ local rollKeepVariantFunc = ensureRemote("RemoteFunction", "RollKeepVariant") ::
 local equipKeepVariantFunc = ensureRemote("RemoteFunction", "EquipKeepVariant") :: RemoteFunction
 local kingMoveEvent = ensureRemote("RemoteEvent", "KingMoveInput") :: RemoteEvent
 local kingGatherFunc = ensureRemote("RemoteFunction", "KingGather") :: RemoteFunction
+local kingAttackFunc = ensureRemote("RemoteFunction", "KingAttack") :: RemoteFunction
 local requestLeaderboardFunc = ensureRemote("RemoteFunction", "RequestLeaderboard") :: RemoteFunction
 local leaderboardUpdatedEvent = ensureRemote("RemoteEvent", "LeaderboardUpdated") :: RemoteEvent
 
@@ -135,9 +136,11 @@ end
 UnitService.Start(function(player)
 	pushState(player, nil)
 end)
-CombatService.Start(function(player)
-	pushState(player, nil)
-end)
+CombatService.Start(
+	function(player) pushState(player, nil) end,
+	function(userId, dmg) KingService.DamageKing(userId, dmg) end,
+	function(userId) return KingService.GetPosition(userId) end
+)
 KingService.Start(function(player)
 	pushState(player, nil)
 end)
@@ -330,6 +333,11 @@ end)
 kingGatherFunc.OnServerInvoke = function(player: Player)
 	local ok, reason, gained = KingService.TryGatherNearest(player)
 	return { ok = ok, reason = reason, gained = gained, state = buildStatePayload(player, nil) }
+end
+
+kingAttackFunc.OnServerInvoke = function(player: Player)
+	local ok, reason, info = KingService.TryAttackNearest(player)
+	return { ok = ok, reason = reason, info = info, state = buildStatePayload(player, nil) }
 end
 
 issueUnitCommandFunc.OnServerInvoke = function(player: Player, unitIds: any, commandType: any, payload: any)

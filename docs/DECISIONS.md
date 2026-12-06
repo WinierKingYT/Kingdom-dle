@@ -56,3 +56,8 @@
 - **Bağlam:** İşçiler, askerler, Kral ve gelecekteki düşman NPC'ler anchored 2.5D modellerdir; surlar ve yeni binalarla dinamik engel güncellemeleri gerekir.
 - **Karar:** Roblox `PathfindingService` (fiziksel Humanoid + asenkron navmesh) yerine `NavigationService.luau` içinde **Dünya-Geneli Grid A\*** (`CELL = 6` stud, `[-144, 144]` alan, köşe kesme önlemeli 8 yönlü A\*, `MAX_ITERATIONS = 900`) ve ortak `FollowPath` kullanıldı. Kral her karede A* hesaplamak yerine O(1) `IsWalkableWorldPos` + X/Z eksen kaydırma kullanır.
 - **Ölçülen Performans:** 20 NPC rota hesabı `1.11 ms` (`0.055 ms/rota`), 50 NPC çapraz harita rota hesabı `5.55 ms` (`0.111 ms/rota`).
+
+## DEC-010: G1.1 Regresyon Düzeltmeleri & G2 Genel Savaş Altyapısı
+- **Tarih:** 2026-12-06
+- **G1.1:** `CombatService` (`Return` → `homePos`, `Stop`/`HoldPosition` rota iptali, `AttackCamp` `applied == 0` reddi), `UnitService` (atomik `Move`/`Gather`/`Return` doğrulama + `navVersion` güncellemesi), `NavigationService` (çapraz köşe kontrolü + adım sınırı `CELL * 0.85`), `PlayerStateService` (`sessionLockExpiresAt = 180 sn`, `saveInProgress` kilidi, `120 sn` periyodik kayıt).
+- **G2:** `CombatService` `EnemyCamp` bağımlılığından çıkarılıp genel `targetId` (`EnemyCamp` veya canlı mob `Slime_1`) + ortak `DamageMob` sözleşmesine geçirildi. İlk açık dünya düşmanı `Config.ENEMIES.Slime` (`60 Can`, aggro/leash/respawn, `+15 Odun, +10 Taş, +15 Gıda, +5 Parça`) eklendi. `KingService` ortak savaşa bağlandı (`100 Can`, `18 Hasar`, `F` / `[Saldır]` butonu, yenilgide sıfır kayıpla köyde yeniden doğma).

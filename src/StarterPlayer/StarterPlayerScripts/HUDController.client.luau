@@ -26,6 +26,7 @@ local simpleAutoBalanceFunc = Remotes:WaitForChild("SimpleAutoBalance") :: Remot
 local rollKeepVariantFunc = Remotes:WaitForChild("RollKeepVariant") :: RemoteFunction
 local equipKeepVariantFunc = Remotes:WaitForChild("EquipKeepVariant") :: RemoteFunction
 local kingGatherFunc = Remotes:WaitForChild("KingGather") :: RemoteFunction
+local kingAttackFunc = Remotes:WaitForChild("KingAttack") :: RemoteFunction
 local requestLeaderboardFunc = Remotes:WaitForChild("RequestLeaderboard") :: RemoteFunction
 local leaderboardUpdatedEvent = Remotes:WaitForChild("LeaderboardUpdated") :: RemoteEvent
 
@@ -110,17 +111,31 @@ kingGatherBtn.Visible = false
 kingGatherBtn.Parent = screenGui
 addCorner(kingGatherBtn, 10)
 
+local kingAttackBtn = Instance.new("TextButton")
+kingAttackBtn.Name = "KingAttackButton"
+kingAttackBtn.Size = UDim2.new(0, 126, 0, 42)
+kingAttackBtn.Position = UDim2.new(0.5, 82, 1, -110)
+kingAttackBtn.BackgroundColor3 = Color3.fromRGB(186, 52, 52)
+kingAttackBtn.TextColor3 = Color3.fromRGB(255, 240, 220)
+kingAttackBtn.Font = Enum.Font.GothamBold
+kingAttackBtn.TextSize = 14
+kingAttackBtn.Text = "Saldır (F)"
+kingAttackBtn.Visible = false
+kingAttackBtn.Parent = screenGui
+addCorner(kingAttackBtn, 10)
+
 local isKingActive = false
 local function toggleKingMode()
 	isKingActive = not isKingActive
 	kingBtn.Text = if isKingActive then "Kral: Aktif (K)" else "Kral: Kapalı (K)"
 	kingBtn.BackgroundColor3 = if isKingActive then Color3.fromRGB(148, 68, 214) else Color3.fromRGB(98, 42, 152)
 	kingGatherBtn.Visible = isKingActive
+	kingAttackBtn.Visible = isKingActive
 	kingModeEvent:Fire(isKingActive)
 	feedbackEvent:Fire({
 		ok = true,
 		text = if isKingActive
-			then "Kral Kontrolü: WASD ile yürü, kaynağa yaklaşıp E ile topla (NPC'ler çalışmaya devam eder)"
+			then "Kral Kontrolü: WASD yürü, E topla, F saldır (NPC'ler çalışmaya devam eder)"
 			else "Serbest Medeniyet Kamerasına dönüldü",
 	})
 end
@@ -134,8 +149,19 @@ local function doKingGather()
 	end
 end
 
+local function doKingAttack()
+	local ok, res = pcall(function() return kingAttackFunc:InvokeServer() end)
+	if ok and res and res.ok and res.info then
+		local msg = if res.info.killed then "Yeşil Slime yenildi! (+15 Odun, +10 Taş, +15 Gıda, +5 Parça)" else "Kral Slime'a vurdu!"
+		feedbackEvent:Fire({ ok = true, text = msg })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Saldırı başarısız" })
+	end
+end
+
 kingBtn.Activated:Connect(toggleKingMode)
 kingGatherBtn.Activated:Connect(doKingGather)
+kingAttackBtn.Activated:Connect(doKingAttack)
 
 game:GetService("UserInputService").InputBegan:Connect(function(input, gp)
 	if gp then return end
@@ -143,6 +169,8 @@ game:GetService("UserInputService").InputBegan:Connect(function(input, gp)
 		toggleKingMode()
 	elseif input.KeyCode == Enum.KeyCode.E and isKingActive then
 		doKingGather()
+	elseif input.KeyCode == Enum.KeyCode.F and isKingActive then
+		doKingAttack()
 	end
 end)
 

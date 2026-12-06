@@ -160,6 +160,30 @@ Config.ENEMY_CAMP = {
 	REWARD = { Wood = 80, Stone = 50, Food = 50 },
 }
 
+Config.ENEMIES = {
+	Slime = {
+		id = "Slime",
+		name = "Yeşil Slime",
+		maxHp = 60,
+		damage = 7,
+		attackInterval = 1.2,
+		range = 6,
+		aggroRange = 22,
+		leashRange = 36,
+		moveSpeed = 9,
+		respawnTime = 12,
+		spawnPos = Vector3.new(-18, 0.5, -18),
+		reward = { Wood = 15, Stone = 10, Food = 15, Shards = 5 },
+	},
+}
+
+Config.KING_COMBAT = {
+	MAX_HP = 100,
+	DAMAGE = 18,
+	ATTACK_RANGE = 10,
+	ATTACK_COOLDOWN = 0.8,
+}
+
 Config.RNG = {
 	ROLL_COST = { Wood = 30, Stone = 15, Food = 0 },
 	DUPLICATE_SHARDS = 10,

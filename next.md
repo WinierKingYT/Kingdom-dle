@@ -3,7 +3,7 @@
 **Son Güncelleme:** 2026-12-06  
 **Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1`  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **G1 Shared Navigation & Movement System tamamlandı (`NavigationService` Dünya-Grid A*, dinamik engel senkronizasyonu, Kral O(1) çarpışma + kaydırma, `20 NPC = 1.11 ms`, `rojo build` `181.688` bayt).** G2'ye geçmeden önce kullanıcı incelemesi bekleniyor.
+**Genel Durum:** **G1.1 (Navigasyon & Kayıt Regresyon Düzeltmeleri, commit `1605d0e`) ve G2 (Genel Savaş Altyapısı: `Slime_1` Mob, Genel `targetId` Hedefleme & Playable King Savaşı) tamamlandı, `rojo build` hatasız derlendi ve GitHub'a push edildi.** G3'e geçmeden önce `rojo serve` ile Studio senkronizasyonu ve kullanıcı incelemesi bekleniyor.
 
 ### V0.2 Tamamlanan Sistemler
 - **F0 & F1:** Ortak emir altyapısı (`Move`, `Gather`, `Attack`, `Stop`, `Return`, `HoldPosition`, `ResumeAuto`) + manuel emir koruması.

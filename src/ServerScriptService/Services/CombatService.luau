@@ -28,6 +28,7 @@ type SoldierRecord = {
 	moveSpeed: number,
 	attackInterval: number,
 	state: string, -- "Idle" | "Marching" | "Fighting" | "MovingToPoint" | "ReturningHome" | "Holding"
+	targetId: string?, -- "EnemyCamp" or mob id e.g. "Slime_1"
 	activeOrder: string,
 	orderSource: string,
 	autoEnabled: boolean,
@@ -41,12 +42,38 @@ type SoldierRecord = {
 	model: Model,
 }
 
+type MobRecord = {
+	id: string,
+	defId: string,
+	name: string,
+	hp: number,
+	maxHp: number,
+	damage: number,
+	range: number,
+	aggroRange: number,
+	leashRange: number,
+	moveSpeed: number,
+	attackInterval: number,
+	respawnTime: number,
+	reward: { Wood: number, Stone: number, Food: number, Shards: number },
+	spawnPos: Vector3,
+	pos: Vector3,
+	alive: boolean,
+	respawnTimer: number,
+	attackTimer: number,
+	model: Model,
+	hpLabel: TextLabel,
+}
+
 local playerSoldiers: { [number]: { SoldierRecord } } = {}
+local mobs: { [string]: MobRecord } = {}
 local campHpByUser: { [number]: number } = {}
 local campConqueredByUser: { [number]: boolean } = {}
 local campAttackTimerByUser: { [number]: number } = {}
 local nextSoldierSeq = 0
 local onStateChangedCallback: ((Player) -> ())? = nil
+local damageKingCallback: ((number, number) -> ())? = nil
+local getKingPosCallback: ((number) -> Vector3?)? = nil
 local loopStarted = false
 
 local function makePart(props: { [string]: any }): Part
@@ -115,6 +142,122 @@ function CombatService.Init()
 
 	camp.PrimaryPart = tent
 	camp.Parent = worldFolder
+
+	-- Spawn repeatable open-world Slime mob (G2)
+	local existingMobs = worldFolder:FindFirstChild("Mobs")
+	if existingMobs then existingMobs:Destroy() end
+	local mobsFolder = Instance.new("Folder")
+	mobsFolder.Name = "Mobs"
+	mobsFolder.Parent = worldFolder
+
+	mobs = {}
+	local sDef = Config.ENEMIES.Slime
+	local mobId = "Slime_1"
+	local mModel = Instance.new("Model")
+	mModel.Name = mobId
+	mModel:SetAttribute("MobId", mobId)
+
+	local body = makePart({
+		Name = "SlimeBody",
+		Size = Vector3.new(3.2, 2.4, 3.2),
+		Position = sDef.spawnPos + Vector3.new(0, 1.2, 0),
+		Color = Color3.fromRGB(76, 212, 88),
+		Material = Enum.Material.SmoothPlastic,
+		Transparency = 0.15,
+		Parent = mModel,
+	})
+
+	local mbb = Instance.new("BillboardGui")
+	mbb.Size = UDim2.fromOffset(140, 26)
+	mbb.StudsOffset = Vector3.new(0, 3.0, 0)
+	mbb.AlwaysOnTop = true
+	mbb.MaxDistance = 260
+	mbb.Parent = body
+
+	local mlbl = Instance.new("TextLabel")
+	mlbl.Size = UDim2.fromScale(1, 1)
+	mlbl.BackgroundColor3 = Color3.fromRGB(28, 72, 34)
+	mlbl.BackgroundTransparency = 0.2
+	mlbl.TextColor3 = Color3.fromRGB(235, 255, 235)
+	mlbl.Font = Enum.Font.GothamBold
+	mlbl.TextSize = 12
+	mlbl.Text = string.format("%s · %d/%d", sDef.name, sDef.maxHp, sDef.maxHp)
+	mlbl.Parent = mbb
+	local mc = Instance.new("UICorner")
+	mc.CornerRadius = UDim.new(0, 6)
+	mc.Parent = mlbl
+
+	mModel.PrimaryPart = body
+	mModel.Parent = mobsFolder
+
+	mobs[mobId] = {
+		id = mobId,
+		defId = sDef.id,
+		name = sDef.name,
+		hp = sDef.maxHp,
+		maxHp = sDef.maxHp,
+		damage = sDef.damage,
+		range = sDef.range,
+		aggroRange = sDef.aggroRange,
+		leashRange = sDef.leashRange,
+		moveSpeed = sDef.moveSpeed,
+		attackInterval = sDef.attackInterval,
+		respawnTime = sDef.respawnTime,
+		reward = sDef.reward,
+		spawnPos = sDef.spawnPos,
+		pos = sDef.spawnPos,
+		alive = true,
+		respawnTimer = 0,
+		attackTimer = 0,
+		model = mModel,
+		hpLabel = mlbl,
+	}
+end
+
+function CombatService.DamageMob(attackerPlayer: Player, mobId: string, amount: number): (boolean, string?, boolean)
+	local mob = mobs[mobId]
+	if not mob or not mob.alive then
+		return false, "Hedef ölü veya geçersiz", false
+	end
+	if amount <= 0 then
+		return false, "Geçersiz hasar", false
+	end
+
+	mob.hp = math.max(0, mob.hp - amount)
+	local killed = false
+	if mob.hp <= 0 then
+		-- Atomic single death reward transition (G2-T08)
+		mob.alive = false
+		mob.respawnTimer = mob.respawnTime
+		mob.hpLabel.Text = mob.name .. " (Yeniden doğuyor...)"
+		mob.model:PivotTo(CFrame.new(mob.spawnPos + Vector3.new(0, -30, 0)))
+		EconomyService.AddResources(attackerPlayer, mob.reward.Wood, mob.reward.Stone, mob.reward.Food)
+		if mob.reward.Shards and mob.reward.Shards > 0 then
+			RNGService.AddShards(attackerPlayer, mob.reward.Shards)
+		end
+		killed = true
+		if onStateChangedCallback then
+			onStateChangedCallback(attackerPlayer)
+		end
+	else
+		mob.hpLabel.Text = string.format("%s · %d/%d", mob.name, mob.hp, mob.maxHp)
+	end
+	return true, nil, killed
+end
+
+function CombatService.FindNearestAliveMob(pos: Vector3, maxRange: number): (string?, number?)
+	local bestId: string? = nil
+	local bestDist = maxRange
+	for id, mob in pairs(mobs) do
+		if mob.alive then
+			local d = (mob.pos - pos).Magnitude
+			if d <= bestDist then
+				bestDist = d
+				bestId = id
+			end
+		end
+	end
+	return bestId, if bestId then bestDist else nil
 end
 
 local function spawnSoldierModel(ownerUserId: number, soldierId: string, pos: Vector3, armorColor: Color3): Model
@@ -209,14 +352,22 @@ local function stepCombat(dt: number)
 		for i = #list, 1, -1 do
 			local s = list[i]
 			if s.state == "Marching" then
-				local toCamp = campPos - s.pos
-				if toCamp.Magnitude <= s.range then
+				local targetPos = campPos
+				local mobTarget = s.targetId and mobs[s.targetId] or nil
+				if s.targetId and s.targetId ~= "EnemyCamp" then
+					if not mobTarget or not mobTarget.alive then
+						s.state = "Idle"; s.targetId = nil; s.path = nil; dirty = true; continue
+					end
+					targetPos = mobTarget.pos
+				end
+				local toTarget = targetPos - s.pos
+				if toTarget.Magnitude <= s.range then
 					s.path = nil
 					s.state = "Fighting"
 					s.attackTimer = 0.2
 					anyFighting = true
 				else
-					local _, blocked = stepSoldierMove(s, campPos, dt)
+					local _, blocked = stepSoldierMove(s, targetPos, dt)
 					if blocked then
 						s.state = "Idle"
 						s.path = nil
@@ -224,12 +375,28 @@ local function stepCombat(dt: number)
 					end
 				end
 			elseif s.state == "Fighting" then
-				anyFighting = true
-				s.attackTimer -= dt
-				if s.attackTimer <= 0 then
-					s.attackTimer = s.attackInterval
-					campHpByUser[userId] = math.max(0, (campHpByUser[userId] or Config.ENEMY_CAMP.MAX_HP) - s.damage)
-					dirty = true
+				local mobTarget = s.targetId and mobs[s.targetId] or nil
+				if s.targetId and s.targetId ~= "EnemyCamp" then
+					if not mobTarget or not mobTarget.alive then
+						s.state = "Idle"; s.targetId = nil; dirty = true; continue
+					end
+					if (mobTarget.pos - s.pos).Magnitude > s.range + 2 then
+						s.state = "Marching"; continue
+					end
+					s.attackTimer -= dt
+					if s.attackTimer <= 0 then
+						s.attackTimer = s.attackInterval
+						CombatService.DamageMob(player, mobTarget.id, s.damage)
+						dirty = true
+					end
+				else
+					anyFighting = true
+					s.attackTimer -= dt
+					if s.attackTimer <= 0 then
+						s.attackTimer = s.attackInterval
+						campHpByUser[userId] = math.max(0, (campHpByUser[userId] or Config.ENEMY_CAMP.MAX_HP) - s.damage)
+						dirty = true
+					end
 				end
 			elseif s.state == "MovingToPoint" and s.moveTargetPos then
 				local arrived, blocked = stepSoldierMove(s, s.moveTargetPos, dt)
@@ -286,10 +453,72 @@ local function stepCombat(dt: number)
 			onStateChangedCallback(player)
 		end
 	end
+
+	-- Step open-world repeatable mobs (G2: aggro, chase, attack, leash, respawn)
+	for _, mob in pairs(mobs) do
+		if not mob.alive then
+			mob.respawnTimer -= dt
+			if mob.respawnTimer <= 0 then
+				mob.alive = true
+				mob.hp = mob.maxHp
+				mob.pos = mob.spawnPos
+				mob.hpLabel.Text = string.format("%s · %d/%d", mob.name, mob.hp, mob.maxHp)
+				mob.model:PivotTo(CFrame.new(mob.pos + Vector3.new(0, 1.2, 0)))
+			end
+			continue
+		end
+
+		-- Find nearest King within aggroRange
+		local targetUserId: number? = nil
+		local targetPos: Vector3? = nil
+		local bestDist = mob.aggroRange
+		if getKingPosCallback then
+			for _, p in ipairs(Players:GetPlayers()) do
+				local kPos = getKingPosCallback(p.UserId)
+				if kPos then
+					local d = (kPos - mob.pos).Magnitude
+					if d < bestDist and (kPos - mob.spawnPos).Magnitude <= mob.leashRange then
+						bestDist = d
+						targetUserId = p.UserId
+						targetPos = kPos
+					end
+				end
+			end
+		end
+
+		if targetUserId and targetPos then
+			local delta = targetPos - mob.pos
+			if delta.Magnitude <= mob.range then
+				mob.attackTimer -= dt
+				if mob.attackTimer <= 0 then
+					mob.attackTimer = mob.attackInterval
+					if damageKingCallback then
+						damageKingCallback(targetUserId, mob.damage)
+					end
+				end
+			else
+				local step = math.min(mob.moveSpeed * dt, 3)
+				local nextPos = mob.pos + delta.Unit * step
+				if NavigationService.IsWalkableWorldPos(nextPos) then
+					mob.pos = nextPos
+					mob.model:PivotTo(CFrame.new(mob.pos + Vector3.new(0, 1.2, 0)))
+				end
+			end
+		else
+			-- Return to spawnPos if leashed
+			local toHome = mob.spawnPos - mob.pos
+			if toHome.Magnitude > 1.0 then
+				mob.pos += toHome.Unit * math.min(mob.moveSpeed * dt, toHome.Magnitude)
+				mob.model:PivotTo(CFrame.new(mob.pos + Vector3.new(0, 1.2, 0)))
+			end
+		end
+	end
 end
 
-function CombatService.Start(onStateChanged: (Player) -> ())
+function CombatService.Start(onStateChanged: (Player) -> (), onDamageKing: ((number, number) -> ())?, onGetKingPos: ((number) -> Vector3?)?)
 	onStateChangedCallback = onStateChanged
+	damageKingCallback = onDamageKing
+	getKingPosCallback = onGetKingPos
 	if not loopStarted then
 		loopStarted = true
 		RunService.Heartbeat:Connect(stepCombat)
@@ -568,22 +797,45 @@ function CombatService.IssueCommand(
 		soldier.state = "MovingToPoint"
 		return true, nil
 	elseif commandType == UnitCommands.Type.Attack then
-		if campConqueredByUser[player.UserId] then
-			return false, "Haydut Kampı zaten fethedildi"
+		local targetId = (payload and payload.targetId) or "EnemyCamp"
+		if targetId == "EnemyCamp" then
+			if campConqueredByUser[player.UserId] then
+				return false, "Haydut Kampı zaten fethedildi"
+			end
+			local path, ok = NavigationService.ComputePath(soldier.pos, Config.ENEMY_CAMP.POSITION)
+			if not ok or not path then
+				return false, "Kampa giden yol kapalı"
+			end
+			soldier.targetId = "EnemyCamp"
+			soldier.moveTargetPos = nil
+			soldier.path = path
+			soldier.pathIndex = 1
+			soldier.pathNavVersion = NavigationService.GetVersion()
+			soldier.activeOrder = commandType
+			soldier.orderSource = cmdSource
+			soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
+			soldier.state = "Marching"
+			return true, nil
+		else
+			local mob = type(targetId) == "string" and mobs[targetId] or nil
+			if not mob or not mob.alive then
+				return false, "Hedef ölü veya geçersiz"
+			end
+			local path, ok = NavigationService.ComputePath(soldier.pos, mob.pos)
+			if not ok or not path then
+				return false, "Hedefe giden yol kapalı"
+			end
+			soldier.targetId = mob.id
+			soldier.moveTargetPos = nil
+			soldier.path = path
+			soldier.pathIndex = 1
+			soldier.pathNavVersion = NavigationService.GetVersion()
+			soldier.activeOrder = commandType
+			soldier.orderSource = cmdSource
+			soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
+			soldier.state = "Marching"
+			return true, nil
 		end
-		local path, ok = NavigationService.ComputePath(soldier.pos, Config.ENEMY_CAMP.POSITION)
-		if not ok or not path then
-			return false, "Kampa giden yol kapalı"
-		end
-		soldier.moveTargetPos = nil
-		soldier.path = path
-		soldier.pathIndex = 1
-		soldier.pathNavVersion = NavigationService.GetVersion()
-		soldier.activeOrder = commandType
-		soldier.orderSource = cmdSource
-		soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
-		soldier.state = "Marching"
-		return true, nil
 	elseif commandType == UnitCommands.Type.Gather then
 		return false, "Askerler kaynak toplayamaz"
 	end

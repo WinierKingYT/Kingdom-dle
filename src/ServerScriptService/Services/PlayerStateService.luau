@@ -25,6 +25,8 @@ local playerAges: { [number]: number } = {}
 local loadSucceeded: { [number]: boolean } = {}
 local sessionIds: { [number]: string } = {}
 local testSeededUsers: { [number]: boolean } = {}
+local saveInProgress: { [number]: boolean } = {}
+local SESSION_LOCK_TTL = 180 -- 3 min crash-recovery lease
 
 local function getKey(userId: number): string
 	return "player_" .. tostring(userId)
@@ -124,14 +126,15 @@ function PlayerStateService.LoadPlayer(player: Player): (any?, any?)
 	return data, offlineGain
 end
 
-function PlayerStateService.SavePlayer(player: Player)
+function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?)
 	local userId = player.UserId
 	if not dataStore or not loadSucceeded[userId] then
 		return
 	end
-	if testSeededUsers[userId] then
-		return -- Never persist StudioTestHook-seeded resources to real DataStore
+	if testSeededUsers[userId] or saveInProgress[userId] then
+		return
 	end
+	saveInProgress[userId] = true
 
 	local workersSummary = UnitService.GetWorkersSummary(player)
 	local savedWorkers = {}
@@ -142,10 +145,12 @@ function PlayerStateService.SavePlayer(player: Player)
 	end
 
 	local mySession = sessionIds[userId]
+	local now = os.time()
 	local payload = {
 		schemaVersion = SCHEMA_VERSION,
-		sessionId = mySession,
-		lastSavedAt = os.time(),
+		sessionId = if releaseLock then nil else mySession,
+		sessionLockExpiresAt = if releaseLock then 0 else (now + SESSION_LOCK_TTL),
+		lastSavedAt = now,
 		age = playerAges[userId] or 1,
 		resources = EconomyService.GetResources(player),
 		buildings = BuildingService.SerializeBuildings(player),
@@ -156,15 +161,16 @@ function PlayerStateService.SavePlayer(player: Player)
 
 	local ok, err = pcall(function()
 		dataStore:UpdateAsync(getKey(userId), function(oldData)
-			-- Preserve newer session if another server saved more recently
-			if type(oldData) == "table" and oldData.lastSavedAt and oldData.sessionId ~= mySession then
-				if oldData.lastSavedAt > payload.lastSavedAt then
-					return nil -- Abort overwrite
+			-- Block stale session from overwriting an active newer session
+			if type(oldData) == "table" and oldData.sessionId and oldData.sessionId ~= mySession then
+				if (oldData.sessionLockExpiresAt or 0) > now then
+					return nil -- Another live session owns the lock; abort
 				end
 			end
 			return payload
 		end)
 	end)
+	saveInProgress[userId] = nil
 	if not ok then
 		warn("[IdleKingdoms] DataStore save failed for", player.Name, err)
 	end
@@ -179,6 +185,7 @@ function PlayerStateService.CleanupPlayer(player: Player)
 	loadSucceeded[player.UserId] = nil
 	sessionIds[player.UserId] = nil
 	testSeededUsers[player.UserId] = nil
+	saveInProgress[player.UserId] = nil
 end
 
 function PlayerStateService.TryAdvanceAge(player: Player): (boolean, string?)

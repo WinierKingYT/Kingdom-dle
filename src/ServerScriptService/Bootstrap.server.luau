@@ -171,7 +171,7 @@ local lastCommandAt: { [number]: number } = {}
 
 local function onPlayerRemoving(player: Player)
 	lastCommandAt[player.UserId] = nil
-	PlayerStateService.SavePlayer(player)
+	PlayerStateService.SavePlayer(player, true)
 	PlayerStateService.CleanupPlayer(player)
 	KingService.CleanupPlayer(player)
 	RNGService.CleanupPlayer(player)
@@ -185,7 +185,17 @@ end
 
 game:BindToClose(function()
 	for _, player in ipairs(Players:GetPlayers()) do
-		PlayerStateService.SavePlayer(player)
+		PlayerStateService.SavePlayer(player, true)
+	end
+end)
+
+-- Periodic autosave every 120s (DataStore budget friendly)
+task.spawn(function()
+	while true do
+		task.wait(120)
+		for _, player in ipairs(Players:GetPlayers()) do
+			PlayerStateService.SavePlayer(player, false)
+		end
 	end
 end)
 

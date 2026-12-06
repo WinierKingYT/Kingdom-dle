@@ -222,9 +222,20 @@ function NavigationService.IsPathBlocked(path: { Vector3 }?, fromIndex: number):
 	if not path then
 		return false
 	end
-	for i = math.max(1, fromIndex), #path do
+	local startIdx = math.max(1, fromIndex)
+	for i = startIdx, #path do
 		if not NavigationService.IsWalkableWorldPos(path[i]) then
 			return true
+		end
+		-- Check diagonal corner-cutting between consecutive waypoints
+		if i > startIdx then
+			local x1, z1 = NavigationService.WorldToNav(path[i - 1])
+			local x2, z2 = NavigationService.WorldToNav(path[i])
+			if x1 ~= x2 and z1 ~= z2 then
+				if not NavigationService.IsWalkableNav(x1, z2) or not NavigationService.IsWalkableNav(x2, z1) then
+					return true
+				end
+			end
 		end
 	end
 	return false
@@ -245,7 +256,8 @@ function NavigationService.FollowPath(
 	local wp = path[pathIndex]
 	local delta = Vector3.new(wp.X - currentPos.X, 0, wp.Z - currentPos.Z)
 	local dist = delta.Magnitude
-	local step = speed * dt
+	-- Clamp max step per tick to prevent tunneling through obstacles on lag spikes
+	local step = math.min(speed * dt, CELL * 0.85)
 
 	if dist <= step + 0.35 then
 		local nextPos = Vector3.new(wp.X, currentPos.Y, wp.Z)

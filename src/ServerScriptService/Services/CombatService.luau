@@ -168,9 +168,17 @@ end
 
 local function stepSoldierMove(s: SoldierRecord, goalPos: Vector3, dt: number): (boolean, boolean)
 	local curVer = NavigationService.GetVersion()
-	if not s.path or (s.pathNavVersion ~= curVer and NavigationService.IsPathBlocked(s.path, s.pathIndex)) then
+	if not s.path then
 		if not assignSoldierPath(s, goalPos) then
 			return false, true
+		end
+	elseif s.pathNavVersion ~= curVer then
+		if NavigationService.IsPathBlocked(s.path, s.pathIndex) then
+			if not assignSoldierPath(s, goalPos) then
+				return false, true
+			end
+		else
+			s.pathNavVersion = curVer
 		end
 	end
 	local newPos, nextIdx, dir, arrived = NavigationService.FollowPath(s.pos, s.path :: { Vector3 }, s.pathIndex, s.moveSpeed, dt)
@@ -519,19 +527,22 @@ function CombatService.IssueCommand(
 		return true, nil
 	elseif commandType == UnitCommands.Type.Stop or commandType == UnitCommands.Type.HoldPosition then
 		soldier.moveTargetPos = nil
-		if not assignSoldierPath(soldier, Config.ENEMY_CAMP.POSITION) then
-			return false, "Kampa giden yol kapalı"
-		end
+		soldier.path = nil
+		soldier.pathIndex = 1
 		soldier.activeOrder = commandType
 		soldier.orderSource = cmdSource
 		soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
 		soldier.state = if commandType == UnitCommands.Type.HoldPosition then "Holding" else "Idle"
 		return true, nil
 	elseif commandType == UnitCommands.Type.Return then
-		soldier.moveTargetPos = nil
-		if not assignSoldierPath(soldier, Config.ENEMY_CAMP.POSITION) then
-			return false, "Kampa giden yol kapalı"
+		local path, ok = NavigationService.ComputePath(soldier.pos, soldier.homePos)
+		if not ok or not path then
+			return false, "Köye dönüş yolu kapalı"
 		end
+		soldier.moveTargetPos = nil
+		soldier.path = path
+		soldier.pathIndex = 1
+		soldier.pathNavVersion = NavigationService.GetVersion()
 		soldier.activeOrder = commandType
 		soldier.orderSource = cmdSource
 		soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
@@ -542,10 +553,15 @@ function CombatService.IssueCommand(
 		if not UnitCommands.isValidWorldPos(pos) then
 			return false, "Geçersiz veya sınır dışı hedef konum"
 		end
-		soldier.moveTargetPos = Vector3.new(pos.X, 0.5, pos.Z)
-		if not assignSoldierPath(soldier, soldier.moveTargetPos) then
+		local goal = Vector3.new(pos.X, 0.5, pos.Z)
+		local path, ok = NavigationService.ComputePath(soldier.pos, goal)
+		if not ok or not path then
 			return false, "Hedefe ulaşılamıyor"
 		end
+		soldier.moveTargetPos = goal
+		soldier.path = path
+		soldier.pathIndex = 1
+		soldier.pathNavVersion = NavigationService.GetVersion()
 		soldier.activeOrder = commandType
 		soldier.orderSource = cmdSource
 		soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
@@ -555,10 +571,14 @@ function CombatService.IssueCommand(
 		if campConqueredByUser[player.UserId] then
 			return false, "Haydut Kampı zaten fethedildi"
 		end
-		soldier.moveTargetPos = nil
-		if not assignSoldierPath(soldier, Config.ENEMY_CAMP.POSITION) then
+		local path, ok = NavigationService.ComputePath(soldier.pos, Config.ENEMY_CAMP.POSITION)
+		if not ok or not path then
 			return false, "Kampa giden yol kapalı"
 		end
+		soldier.moveTargetPos = nil
+		soldier.path = path
+		soldier.pathIndex = 1
+		soldier.pathNavVersion = NavigationService.GetVersion()
 		soldier.activeOrder = commandType
 		soldier.orderSource = cmdSource
 		soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
@@ -580,8 +600,15 @@ function CombatService.AttackCamp(player: Player): (boolean, string?)
 		return false, "Saldırmak için en az 1 asker eğitmelisin"
 	end
 
+	local applied = 0
 	for _, s in ipairs(list) do
-		CombatService.IssueCommand(player, s.id, UnitCommands.Type.Attack, nil, UnitCommands.Source.Manual)
+		local ok = CombatService.IssueCommand(player, s.id, UnitCommands.Type.Attack, nil, UnitCommands.Source.Manual)
+		if ok then
+			applied += 1
+		end
+	end
+	if applied == 0 then
+		return false, "Hiçbir askere saldırı emri verilemedi"
 	end
 	return true, nil
 end

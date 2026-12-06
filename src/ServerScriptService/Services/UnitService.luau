@@ -228,9 +228,18 @@ end
 local function stepWorkerMove(w: WorkerRecord, goalPos: Vector3, speed: number, dt: number): (boolean, boolean)
 	-- Returns (arrived, blocked)
 	local curVer = NavigationService.GetVersion()
-	if not w.path or (w.pathNavVersion ~= curVer and NavigationService.IsPathBlocked(w.path, w.pathIndex)) then
+	if not w.path then
 		if not assignWorkerPath(w, goalPos) then
 			return false, true
+		end
+	elseif w.pathNavVersion ~= curVer then
+		if NavigationService.IsPathBlocked(w.path, w.pathIndex) then
+			if not assignWorkerPath(w, goalPos) then
+				return false, true
+			end
+		else
+			-- Path unaffected by obstacle change; bump version so we don't re-scan every Heartbeat
+			w.pathNavVersion = curVer
 		end
 	end
 	local newPos, nextIdx, dir, arrived = NavigationService.FollowPath(w.pos, w.path :: { Vector3 }, w.pathIndex, speed, dt)
@@ -446,6 +455,8 @@ function UnitService.IssueCommand(
 		worker.resourceType = nil
 		worker.targetWorldPos = nil
 		worker.moveTargetPos = nil
+		worker.path = nil
+		worker.pathIndex = 1
 		worker.activeOrder = commandType
 		worker.orderSource = cmdSource
 		worker.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
@@ -453,12 +464,19 @@ function UnitService.IssueCommand(
 		updateWorkerVisual(worker)
 		return true, nil
 	elseif commandType == UnitCommands.Type.Return then
+		local path, ok = NavigationService.ComputePath(worker.pos, worker.dropoffWorldPos)
+		if not ok or not path then
+			return false, "Köye dönüş yolu kapalı"
+		end
 		worker.carryAmount = 0
 		worker.gatherTimer = 0
 		worker.targetResourceId = nil
 		worker.resourceType = nil
 		worker.targetWorldPos = nil
 		worker.moveTargetPos = nil
+		worker.path = path
+		worker.pathIndex = 1
+		worker.pathNavVersion = NavigationService.GetVersion()
 		worker.activeOrder = commandType
 		worker.orderSource = cmdSource
 		worker.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
@@ -470,15 +488,20 @@ function UnitService.IssueCommand(
 		if not UnitCommands.isValidWorldPos(pos) then
 			return false, "Geçersiz veya sınır dışı hedef konum"
 		end
+		local goal = Vector3.new(pos.X, 0.5, pos.Z)
+		local path, ok = NavigationService.ComputePath(worker.pos, goal)
+		if not ok or not path then
+			return false, "Hedefe ulaşılamıyor"
+		end
 		worker.carryAmount = 0
 		worker.gatherTimer = 0
 		worker.targetResourceId = nil
 		worker.resourceType = nil
 		worker.targetWorldPos = nil
-		worker.moveTargetPos = Vector3.new(pos.X, 0.5, pos.Z)
-		if not assignWorkerPath(worker, worker.moveTargetPos) then
-			return false, "Hedefe ulaşılamıyor"
-		end
+		worker.moveTargetPos = goal
+		worker.path = path
+		worker.pathIndex = 1
+		worker.pathNavVersion = NavigationService.GetVersion()
 		worker.activeOrder = commandType
 		worker.orderSource = cmdSource
 		worker.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
@@ -491,15 +514,20 @@ function UnitService.IssueCommand(
 		if not resDef then
 			return false, "Geçersiz kaynak düğümü"
 		end
+		local goal = GridMath.gridToWorld(worker.plotOrigin, resDef.gx, resDef.gz, 0.5)
+		local path, ok = NavigationService.ComputePath(worker.pos, goal)
+		if not ok or not path then
+			return false, "Kaynağa giden yol kapalı"
+		end
 		worker.carryAmount = 0
 		worker.gatherTimer = 0
 		worker.moveTargetPos = nil
 		worker.targetResourceId = resDef.id
 		worker.resourceType = resDef.resourceType
-		worker.targetWorldPos = GridMath.gridToWorld(worker.plotOrigin, resDef.gx, resDef.gz, 0.5)
-		if not assignWorkerPath(worker, worker.targetWorldPos) then
-			return false, "Kaynağa giden yol kapalı"
-		end
+		worker.targetWorldPos = goal
+		worker.path = path
+		worker.pathIndex = 1
+		worker.pathNavVersion = NavigationService.GetVersion()
 		worker.activeOrder = commandType
 		worker.orderSource = cmdSource
 		worker.autoEnabled = (cmdSource == UnitCommands.Source.Auto)

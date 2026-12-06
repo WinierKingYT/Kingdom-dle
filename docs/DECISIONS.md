@@ -50,3 +50,9 @@
   2. İşçi kapasitesi (`Ev +2`, `Kale +2`) ile asker kapasitesi (`Kışla +5`) ayrıldı (`BuildingService.GetArmyCapacity`).
   3. `UnitCommands.isValidWorldPos` tüm `Move` emirlerinde `NaN`, `±Inf` ve `PAN_BOUNDS` kontrolü yapar; `RNGService` `requestId` ile mükerrer Roll isteklerini ayırır; `KingService` `1.5 sn` girdi kesintisinde Kralı otomatik durdurur.
   4. Çevrim dışı üretim artık aktif Ana Bina varyantının `productionMult` bonusunu hesaba katar. Shard harcama sistemi henüz uygulanmadı (G1'de planlı).
+
+## DEC-009: Ortak Dünya Grid A* Navigasyon Mimarisi (G1)
+- **Tarih:** 2026-12-06
+- **Bağlam:** İşçiler, askerler, Kral ve gelecekteki düşman NPC'ler anchored 2.5D modellerdir; surlar ve yeni binalarla dinamik engel güncellemeleri gerekir.
+- **Karar:** Roblox `PathfindingService` (fiziksel Humanoid + asenkron navmesh) yerine `NavigationService.luau` içinde **Dünya-Geneli Grid A\*** (`CELL = 6` stud, `[-144, 144]` alan, köşe kesme önlemeli 8 yönlü A\*, `MAX_ITERATIONS = 900`) ve ortak `FollowPath` kullanıldı. Kral her karede A* hesaplamak yerine O(1) `IsWalkableWorldPos` + X/Z eksen kaydırma kullanır.
+- **Ölçülen Performans:** 20 NPC rota hesabı `1.11 ms` (`0.055 ms/rota`), 50 NPC çapraz harita rota hesabı `5.55 ms` (`0.111 ms/rota`).

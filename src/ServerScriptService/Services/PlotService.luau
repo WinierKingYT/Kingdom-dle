@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local GridMath = require(Shared:WaitForChild("GridMath"))
+local NavigationService = require(script.Parent.NavigationService)
 
 local PlotService = {}
 
@@ -358,6 +359,9 @@ function PlotService.Occupy(plotId: number, gx: number, gz: number, sizeX: numbe
 	for dx = 0, sizeX - 1 do
 		for dz = 0, sizeZ - 1 do
 			record.occupiedCells[GridMath.cellKey(gx + dx, gz + dz)] = entry
+			if entry.id ~= "Farm_1" then
+				NavigationService.SetWorldObstacle(GridMath.gridToWorld(record.origin, gx + dx, gz + dz, 0.5), entry.id)
+			end
 		end
 	end
 	return true
@@ -371,6 +375,7 @@ function PlotService.Vacate(plotId: number, gx: number, gz: number, sizeX: numbe
 	for dx = 0, sizeX - 1 do
 		for dz = 0, sizeZ - 1 do
 			record.occupiedCells[GridMath.cellKey(gx + dx, gz + dz)] = nil
+			NavigationService.ClearWorldObstacle(GridMath.gridToWorld(record.origin, gx + dx, gz + dz, 0.5))
 		end
 	end
 end
@@ -427,6 +432,11 @@ function PlotService.ResetPlotBuildings(plotId: number)
 	-- Keep initial Keep + Resource cells; clear player-placed buildings
 	for key, entry in pairs(record.occupiedCells) do
 		if entry.kind == "Building" and entry.id ~= "Keep" then
+			local parts = string.split(key, ",")
+			local gx, gz = tonumber(parts[1]), tonumber(parts[2])
+			if gx and gz then
+				NavigationService.ClearWorldObstacle(GridMath.gridToWorld(record.origin, gx, gz, 0.5))
+			end
 			record.occupiedCells[key] = nil
 		end
 	end

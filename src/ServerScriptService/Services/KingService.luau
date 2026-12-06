@@ -12,6 +12,7 @@ local GridMath = require(Shared:WaitForChild("GridMath"))
 local PlotService = require(script.Parent.PlotService)
 local EconomyService = require(script.Parent.EconomyService)
 local RNGService = require(script.Parent.RNGService)
+local NavigationService = require(script.Parent.NavigationService)
 
 local KingService = {}
 
@@ -124,11 +125,23 @@ local function stepKings(dt: number)
 				continue
 			end
 			local nextPos = k.pos + k.moveDir * (KING_SPEED * dt)
-			k.pos = Vector3.new(
+			local clamped = Vector3.new(
 				math.clamp(nextPos.X, b.MinX, b.MaxX),
 				0.5,
 				math.clamp(nextPos.Z, b.MinZ, b.MaxZ)
 			)
+			-- G1 King obstacle collision with smooth X/Z axis sliding (zero per-frame A*)
+			if NavigationService.IsWalkableWorldPos(clamped) then
+				k.pos = clamped
+			else
+				local slideX = Vector3.new(clamped.X, 0.5, k.pos.Z)
+				local slideZ = Vector3.new(k.pos.X, 0.5, clamped.Z)
+				if NavigationService.IsWalkableWorldPos(slideX) then
+					k.pos = slideX
+				elseif NavigationService.IsWalkableWorldPos(slideZ) then
+					k.pos = slideZ
+				end
+			end
 			local bob = math.abs(math.sin(os.clock() * 12)) * 0.25
 			local p = k.pos + Vector3.new(0, 1.3 + bob, 0)
 			k.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(k.moveDir.X, 0, k.moveDir.Z)))

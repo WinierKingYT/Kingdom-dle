@@ -14,6 +14,7 @@ local PlotService = require(script.Parent.PlotService)
 local EconomyService = require(script.Parent.EconomyService)
 local BuildingService = require(script.Parent.BuildingService)
 local RNGService = require(script.Parent.RNGService)
+local NavigationService = require(script.Parent.NavigationService)
 
 local UnitService = {}
 
@@ -28,6 +29,9 @@ type WorkerRecord = {
 	orderSource: string, -- "Auto" | "Manual"
 	autoEnabled: boolean,
 	moveTargetPos: Vector3?,
+	path: { Vector3 }?,
+	pathIndex: number,
+	pathNavVersion: number,
 	targetResourceId: string?,
 	resourceType: string?, -- "Wood" | "Stone"
 	targetWorldPos: Vector3?,
@@ -189,6 +193,9 @@ local function spawnOneWorker(player: Player)
 		orderSource = UnitCommands.Source.Auto,
 		autoEnabled = true,
 		moveTargetPos = nil,
+		path = nil,
+		pathIndex = 1,
+		pathNavVersion = 0,
 		targetResourceId = nil,
 		resourceType = nil,
 		targetWorldPos = nil,
@@ -205,6 +212,40 @@ local function spawnOneWorker(player: Player)
 	return record
 end
 
+local function assignWorkerPath(w: WorkerRecord, goalPos: Vector3): boolean
+	local path, ok = NavigationService.ComputePath(w.pos, goalPos)
+	if ok and path then
+		w.path = path
+		w.pathIndex = 1
+		w.pathNavVersion = NavigationService.GetVersion()
+		return true
+	end
+	w.path = nil
+	w.pathIndex = 1
+	return false
+end
+
+local function stepWorkerMove(w: WorkerRecord, goalPos: Vector3, speed: number, dt: number): (boolean, boolean)
+	-- Returns (arrived, blocked)
+	local curVer = NavigationService.GetVersion()
+	if not w.path or (w.pathNavVersion ~= curVer and NavigationService.IsPathBlocked(w.path, w.pathIndex)) then
+		if not assignWorkerPath(w, goalPos) then
+			return false, true
+		end
+	end
+	local newPos, nextIdx, dir, arrived = NavigationService.FollowPath(w.pos, w.path :: { Vector3 }, w.pathIndex, speed, dt)
+	w.pos = newPos
+	w.pathIndex = nextIdx
+	local bob = math.abs(math.sin(os.clock() * 10 + w.index)) * 0.25
+	local p = w.pos + Vector3.new(0, 1.2 + bob, 0)
+	if dir.Magnitude > 0.05 then
+		w.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(dir.X, 0, dir.Z)))
+	else
+		w.model:PivotTo(CFrame.new(p))
+	end
+	return arrived, false
+end
+
 local function stepSimulation(dt: number)
 	local speed = Config.WORKER.MOVE_SPEED
 	for userId, list in pairs(playerWorkers) do
@@ -216,11 +257,14 @@ local function stepSimulation(dt: number)
 		local stateDirty = false
 		for _, w in ipairs(list) do
 			if w.state == "MovingToResource" and w.targetWorldPos then
-				local toTarget = w.targetWorldPos - w.pos
-				local dist = toTarget.Magnitude
-				local step = speed * dt
-				if dist <= step + 0.5 then
-					w.pos = w.targetWorldPos
+				local arrived, blocked = stepWorkerMove(w, w.targetWorldPos, speed, dt)
+				if blocked then
+					w.state = "Idle"
+					w.path = nil
+					updateWorkerVisual(w)
+					stateDirty = true
+				elseif arrived then
+					w.path = nil
 					w.state = "Gathering"
 					w.gatherTimer = if w.resourceType == "Wood"
 						then Config.WORKER.WOOD_GATHER_TIME
@@ -228,12 +272,7 @@ local function stepSimulation(dt: number)
 						else Config.WORKER.FOOD_GATHER_TIME
 					updateWorkerVisual(w)
 					stateDirty = true
-				else
-					w.pos += toTarget.Unit * step
 				end
-				local bob = math.abs(math.sin(os.clock() * 10 + w.index)) * 0.25
-				local p = w.pos + Vector3.new(0, 1.2 + bob, 0)
-				w.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(toTarget.X, 0, toTarget.Z)))
 			elseif w.state == "Gathering" then
 				w.gatherTimer -= dt
 				if w.gatherTimer <= 0 then
@@ -242,16 +281,19 @@ local function stepSimulation(dt: number)
 						elseif w.resourceType == "Stone" then Config.WORKER.STONE_CARRY_AMOUNT
 						else Config.WORKER.FOOD_CARRY_AMOUNT
 					w.state = "Returning"
+					assignWorkerPath(w, w.dropoffWorldPos)
 					updateWorkerVisual(w)
 					stateDirty = true
 				end
 			elseif w.state == "Returning" then
-				local toDrop = w.dropoffWorldPos - w.pos
-				local dist = toDrop.Magnitude
-				local step = speed * dt
-				if dist <= step + 0.5 then
-					w.pos = w.dropoffWorldPos
-					-- Deposit resources atomically
+				local arrived, blocked = stepWorkerMove(w, w.dropoffWorldPos, speed, dt)
+				if blocked then
+					w.state = "Idle"
+					w.path = nil
+					updateWorkerVisual(w)
+					stateDirty = true
+				elseif arrived then
+					w.path = nil
 					if w.carryAmount > 0 then
 						local mult = RNGService.GetModifiers(player).productionMult
 						local finalAmt = math.max(1, math.round(w.carryAmount * mult))
@@ -265,44 +307,28 @@ local function stepSimulation(dt: number)
 						w.carryAmount = 0
 					end
 					w.state = "MovingToResource"
+					if w.targetWorldPos then
+						assignWorkerPath(w, w.targetWorldPos)
+					end
 					updateWorkerVisual(w)
 					stateDirty = true
-				else
-					w.pos += toDrop.Unit * step
 				end
-				local bob = math.abs(math.sin(os.clock() * 10 + w.index)) * 0.25
-				local p = w.pos + Vector3.new(0, 1.2 + bob, 0)
-				w.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(toDrop.X, 0, toDrop.Z)))
 			elseif w.state == "MovingToPoint" and w.moveTargetPos then
-				local toPt = w.moveTargetPos - w.pos
-				local dist = toPt.Magnitude
-				local step = speed * dt
-				if dist <= step + 0.4 then
-					w.pos = w.moveTargetPos
+				local arrived, blocked = stepWorkerMove(w, w.moveTargetPos, speed, dt)
+				if blocked or arrived then
 					w.moveTargetPos = nil
+					w.path = nil
 					w.state = "Idle"
 					updateWorkerVisual(w)
 					stateDirty = true
-				else
-					w.pos += toPt.Unit * step
-					local bob = math.abs(math.sin(os.clock() * 10 + w.index)) * 0.25
-					local p = w.pos + Vector3.new(0, 1.2 + bob, 0)
-					w.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(toPt.X, 0, toPt.Z)))
 				end
 			elseif w.state == "ReturningHome" then
-				local toDrop = w.dropoffWorldPos - w.pos
-				local dist = toDrop.Magnitude
-				local step = speed * dt
-				if dist <= step + 0.5 then
-					w.pos = w.dropoffWorldPos
+				local arrived, blocked = stepWorkerMove(w, w.dropoffWorldPos, speed, dt)
+				if blocked or arrived then
+					w.path = nil
 					w.state = "Idle"
 					updateWorkerVisual(w)
 					stateDirty = true
-				else
-					w.pos += toDrop.Unit * step
-					local bob = math.abs(math.sin(os.clock() * 10 + w.index)) * 0.25
-					local p = w.pos + Vector3.new(0, 1.2 + bob, 0)
-					w.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(toDrop.X, 0, toDrop.Z)))
 				end
 			end
 		end
@@ -450,6 +476,9 @@ function UnitService.IssueCommand(
 		worker.resourceType = nil
 		worker.targetWorldPos = nil
 		worker.moveTargetPos = Vector3.new(pos.X, 0.5, pos.Z)
+		if not assignWorkerPath(worker, worker.moveTargetPos) then
+			return false, "Hedefe ulaşılamıyor"
+		end
 		worker.activeOrder = commandType
 		worker.orderSource = cmdSource
 		worker.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
@@ -468,6 +497,9 @@ function UnitService.IssueCommand(
 		worker.targetResourceId = resDef.id
 		worker.resourceType = resDef.resourceType
 		worker.targetWorldPos = GridMath.gridToWorld(worker.plotOrigin, resDef.gx, resDef.gz, 0.5)
+		if not assignWorkerPath(worker, worker.targetWorldPos) then
+			return false, "Kaynağa giden yol kapalı"
+		end
 		worker.activeOrder = commandType
 		worker.orderSource = cmdSource
 		worker.autoEnabled = (cmdSource == UnitCommands.Source.Auto)

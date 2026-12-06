@@ -156,3 +156,17 @@
   - **G0.3 (Kral Girdi Kesintisi):** `1.5 sn` sonra otomatik durma doğrulandı (`driftAfterTimeout=0.000`).
 - **G0.4 (Ekonomi Notu):** Çevrim dışı üretim aktif varyant `productionMult` çarpanını kullanır; `3 * 1.25 = 3.75 → 4` ve `4 * 1.25 = 5` yuvarlama kaybı yok; Shard harcama henüz uygulanmadı.
 - **G0.5:** [docs/ARCHITECTURE_PLAN_G0.md](ARCHITECTURE_PLAN_G0.md) oluşturuldu.
+
+---
+
+## 12. G1 Shared Navigation & Movement Doğrulama Sonuçları (2026-12-06)
+
+- **Rojo Derleme:** `rojo build default.project.json` OK (`181.688` bayt).
+- **Servis Seviyesi Doğrulama (G1-T02, T03, T04, T06, T11):**
+  - Engelsiz rota (`G1_Clear`): `ok=true, len=10`.
+  - Duvar etrafından dolanma (`G1_Detour`): `ok=true, len=10`.
+  - Tamamen kapalı hedef (`G1_Blocked`): `ok=false` (sonsuz döngü yok, kontrollü duruş).
+  - Yol tekrar açılınca (`G1_Recovered`): `ok=true, len=17`.
+  - **Performans (G1-T11):** `20 NPC = 1.11 ms` (`0.055 ms/rota`), `50 NPC = 5.55 ms` (`0.111 ms/rota`).
+- **Entegrasyonlar:** `PlotService` (dinamik engel senkronizasyonu; `Farm_1` yürünebilir), `UnitService` (A* + `FollowPath` + etkilenen rota yeniden hesabı), `CombatService` (A* + menzil duruşu: Piyade `8`, Okçu `22`), `KingService` (O(1) engel çarpışması + X/Z kaydırma).
+- **Manuel / UI Kontrolü Gerekenler:** Studio Play'de Kral ile bir binanın duvarına yürüyüp içinden geçmediğini ve RTS modunda bina etrafından işçi/asker yönlendirmeyi görsel olarak kontrol etmek.

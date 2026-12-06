@@ -3,7 +3,7 @@
 **Son Güncelleme:** 2026-12-06  
 **Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1`  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **G0 Foundation Improvement tamamlandı ve Studio Play kabul testlerinden geçti (`0` script hatası, `rojo build` `171.328` bayt).** Mimari genişletme planı [docs/ARCHITECTURE_PLAN_G0.md](docs/ARCHITECTURE_PLAN_G0.md) dosyasına kaydedildi. Kullanıcı incelemesi bekleniyor.
+**Genel Durum:** **G1 Shared Navigation & Movement System tamamlandı (`NavigationService` Dünya-Grid A*, dinamik engel senkronizasyonu, Kral O(1) çarpışma + kaydırma, `20 NPC = 1.11 ms`, `rojo build` `181.688` bayt).** G2'ye geçmeden önce kullanıcı incelemesi bekleniyor.
 
 ### V0.2 Tamamlanan Sistemler
 - **F0 & F1:** Ortak emir altyapısı (`Move`, `Gather`, `Attack`, `Stop`, `Return`, `HoldPosition`, `ResumeAuto`) + manuel emir koruması.

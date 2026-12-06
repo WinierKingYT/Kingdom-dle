@@ -12,6 +12,7 @@ local PlotService = require(script.Parent.PlotService)
 local EconomyService = require(script.Parent.EconomyService)
 local BuildingService = require(script.Parent.BuildingService)
 local RNGService = require(script.Parent.RNGService)
+local NavigationService = require(script.Parent.NavigationService)
 
 local CombatService = {}
 
@@ -31,6 +32,9 @@ type SoldierRecord = {
 	orderSource: string,
 	autoEnabled: boolean,
 	moveTargetPos: Vector3?,
+	path: { Vector3 }?,
+	pathIndex: number,
+	pathNavVersion: number,
 	attackTimer: number,
 	pos: Vector3,
 	homePos: Vector3,
@@ -149,6 +153,39 @@ local function spawnSoldierModel(ownerUserId: number, soldierId: string, pos: Ve
 	return model
 end
 
+local function assignSoldierPath(s: SoldierRecord, goalPos: Vector3): boolean
+	local path, ok = NavigationService.ComputePath(s.pos, goalPos)
+	if ok and path then
+		s.path = path
+		s.pathIndex = 1
+		s.pathNavVersion = NavigationService.GetVersion()
+		return true
+	end
+	s.path = nil
+	s.pathIndex = 1
+	return false
+end
+
+local function stepSoldierMove(s: SoldierRecord, goalPos: Vector3, dt: number): (boolean, boolean)
+	local curVer = NavigationService.GetVersion()
+	if not s.path or (s.pathNavVersion ~= curVer and NavigationService.IsPathBlocked(s.path, s.pathIndex)) then
+		if not assignSoldierPath(s, goalPos) then
+			return false, true
+		end
+	end
+	local newPos, nextIdx, dir, arrived = NavigationService.FollowPath(s.pos, s.path :: { Vector3 }, s.pathIndex, s.moveSpeed, dt)
+	s.pos = newPos
+	s.pathIndex = nextIdx
+	local bob = math.abs(math.sin(os.clock() * 11)) * 0.25
+	local p = s.pos + Vector3.new(0, 1.3 + bob, 0)
+	if dir.Magnitude > 0.05 then
+		s.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(dir.X, 0, dir.Z)))
+	else
+		s.model:PivotTo(CFrame.new(p))
+	end
+	return arrived, false
+end
+
 local function stepCombat(dt: number)
 	local campPos = Config.ENEMY_CAMP.POSITION
 
@@ -163,19 +200,20 @@ local function stepCombat(dt: number)
 
 		for i = #list, 1, -1 do
 			local s = list[i]
-			local speed = s.moveSpeed
-			local range = s.range
 			if s.state == "Marching" then
 				local toCamp = campPos - s.pos
-				if toCamp.Magnitude <= range then
+				if toCamp.Magnitude <= s.range then
+					s.path = nil
 					s.state = "Fighting"
 					s.attackTimer = 0.2
 					anyFighting = true
 				else
-					s.pos += toCamp.Unit * (speed * dt)
-					local bob = math.abs(math.sin(os.clock() * 11)) * 0.25
-					local p = s.pos + Vector3.new(0, 1.3 + bob, 0)
-					s.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(toCamp.X, 0, toCamp.Z)))
+					local _, blocked = stepSoldierMove(s, campPos, dt)
+					if blocked then
+						s.state = "Idle"
+						s.path = nil
+						dirty = true
+					end
 				end
 			elseif s.state == "Fighting" then
 				anyFighting = true
@@ -186,29 +224,19 @@ local function stepCombat(dt: number)
 					dirty = true
 				end
 			elseif s.state == "MovingToPoint" and s.moveTargetPos then
-				local toPt = s.moveTargetPos - s.pos
-				if toPt.Magnitude <= (speed * dt) + 0.5 then
-					s.pos = s.moveTargetPos
+				local arrived, blocked = stepSoldierMove(s, s.moveTargetPos, dt)
+				if arrived or blocked then
 					s.moveTargetPos = nil
+					s.path = nil
 					s.state = "Idle"
 					dirty = true
-				else
-					s.pos += toPt.Unit * (speed * dt)
-					local bob = math.abs(math.sin(os.clock() * 11)) * 0.25
-					local p = s.pos + Vector3.new(0, 1.3 + bob, 0)
-					s.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(toPt.X, 0, toPt.Z)))
 				end
 			elseif s.state == "ReturningHome" then
-				local toHome = s.homePos - s.pos
-				if toHome.Magnitude <= (speed * dt) + 0.5 then
-					s.pos = s.homePos
+				local arrived, blocked = stepSoldierMove(s, s.homePos, dt)
+				if arrived or blocked then
+					s.path = nil
 					s.state = "Idle"
 					dirty = true
-				else
-					s.pos += toHome.Unit * (speed * dt)
-					local bob = math.abs(math.sin(os.clock() * 11)) * 0.25
-					local p = s.pos + Vector3.new(0, 1.3 + bob, 0)
-					s.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(toHome.X, 0, toHome.Z)))
 				end
 			end
 		end
@@ -425,6 +453,9 @@ function CombatService.TrainSoldier(player: Player, unitType: any?): (boolean, s
 		orderSource = UnitCommands.Source.Auto,
 		autoEnabled = true,
 		moveTargetPos = nil,
+		path = nil,
+		pathIndex = 1,
+		pathNavVersion = 0,
 		attackTimer = 0,
 		pos = homePos,
 		homePos = homePos,
@@ -488,6 +519,9 @@ function CombatService.IssueCommand(
 		return true, nil
 	elseif commandType == UnitCommands.Type.Stop or commandType == UnitCommands.Type.HoldPosition then
 		soldier.moveTargetPos = nil
+		if not assignSoldierPath(soldier, Config.ENEMY_CAMP.POSITION) then
+			return false, "Kampa giden yol kapalı"
+		end
 		soldier.activeOrder = commandType
 		soldier.orderSource = cmdSource
 		soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
@@ -495,6 +529,9 @@ function CombatService.IssueCommand(
 		return true, nil
 	elseif commandType == UnitCommands.Type.Return then
 		soldier.moveTargetPos = nil
+		if not assignSoldierPath(soldier, Config.ENEMY_CAMP.POSITION) then
+			return false, "Kampa giden yol kapalı"
+		end
 		soldier.activeOrder = commandType
 		soldier.orderSource = cmdSource
 		soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
@@ -506,6 +543,9 @@ function CombatService.IssueCommand(
 			return false, "Geçersiz veya sınır dışı hedef konum"
 		end
 		soldier.moveTargetPos = Vector3.new(pos.X, 0.5, pos.Z)
+		if not assignSoldierPath(soldier, soldier.moveTargetPos) then
+			return false, "Hedefe ulaşılamıyor"
+		end
 		soldier.activeOrder = commandType
 		soldier.orderSource = cmdSource
 		soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
@@ -516,6 +556,9 @@ function CombatService.IssueCommand(
 			return false, "Haydut Kampı zaten fethedildi"
 		end
 		soldier.moveTargetPos = nil
+		if not assignSoldierPath(soldier, Config.ENEMY_CAMP.POSITION) then
+			return false, "Kampa giden yol kapalı"
+		end
 		soldier.activeOrder = commandType
 		soldier.orderSource = cmdSource
 		soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)

@@ -281,7 +281,8 @@ rngBtn.Activated:Connect(function()
 end)
 
 rollBtn.Activated:Connect(function()
-	local ok, res = pcall(function() return rollKeepVariantFunc:InvokeServer() end)
+	local reqId = "roll_" .. tostring(math.floor(os.clock() * 1000)) .. "_" .. tostring(math.random(1000, 9999))
+	local ok, res = pcall(function() return rollKeepVariantFunc:InvokeServer(reqId) end)
 	if ok and res and res.ok and res.roll then
 		local r = res.roll
 		local msg = if r.isDuplicate

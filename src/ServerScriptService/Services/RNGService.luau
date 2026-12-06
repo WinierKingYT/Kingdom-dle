@@ -94,8 +94,12 @@ function RNGService.Serialize(player: Player)
 	if not st then
 		return nil
 	end
+	local colCopy: { [string]: boolean } = {}
+	for k, v in pairs(st.collection) do
+		colCopy[k] = v
+	end
 	return {
-		collection = st.collection,
+		collection = colCopy,
 		activeVariant = st.activeVariant,
 		shards = st.shards,
 	}
@@ -132,8 +136,11 @@ function RNGService.RollTable(player: Player, tableId: any, requestId: any?)
 	if rollLocks[userId] then
 		return false, "Roll işlemi devam ediyor", nil
 	end
+	if requestId ~= nil and (type(requestId) ~= "string" or #requestId > 64) then
+		return false, "Geçersiz işlem kimliği", nil
+	end
 	local tbl = type(tableId) == "string" and Config.RNG.TABLES[tableId] or nil
-	if not tbl then
+	if not tbl or not tbl.entries or #tbl.entries == 0 then
 		return false, "Geçersiz Roll tablosu", nil
 	end
 	if isDuplicateRequest(userId, requestId) then
@@ -144,6 +151,18 @@ function RNGService.RollTable(player: Player, tableId: any, requestId: any?)
 		return false, "Oyuncu durumu bulunamadı", nil
 	end
 
+	-- Pre-validate table weights & content definitions before spending resources (G3.1)
+	local totalWeight = 0
+	for _, entry in ipairs(tbl.entries) do
+		if not Config.RNG.KEEP_VARIANTS[entry.contentId] then
+			return false, "Roll tablosunda geçersiz içerik tanımı", nil
+		end
+		totalWeight += entry.weight
+	end
+	if totalWeight <= 0 then
+		return false, "Geçersiz tablo ağırlığı", nil
+	end
+
 	rollLocks[userId] = true
 	if not EconomyService.TrySpend(player, tbl.cost) then
 		rollLocks[userId] = nil
@@ -152,12 +171,7 @@ function RNGService.RollTable(player: Player, tableId: any, requestId: any?)
 
 	recordRequestId(userId, requestId)
 
-	local totalWeight = 0
-	for _, entry in ipairs(tbl.entries) do
-		totalWeight += entry.weight
-	end
-
-	local roll = math.random(1, math.max(1, totalWeight))
+	local roll = math.random(1, totalWeight)
 	local acc = 0
 	local chosenId = tbl.entries[1].contentId
 	for _, entry in ipairs(tbl.entries) do
@@ -168,7 +182,7 @@ function RNGService.RollTable(player: Player, tableId: any, requestId: any?)
 		end
 	end
 
-	local chosen = Config.RNG.KEEP_VARIANTS[chosenId] or Config.RNG.KEEP_VARIANTS.Standard
+	local chosen = Config.RNG.KEEP_VARIANTS[chosenId]
 	local isDuplicate = st.collection[chosen.id] == true
 	local dupShards = tbl.duplicateShards or Config.RNG.DUPLICATE_SHARDS
 	if isDuplicate then

@@ -174,6 +174,8 @@ Config.ENEMIES = {
 		respawnTime = 12,
 		spawnPos = Vector3.new(-18, 0.5, -18),
 		reward = { Wood = 15, Stone = 10, Food = 15, Shards = 5 },
+		equipDropChance = 0.35,
+		equipDropTable = "EquipmentBanner",
 	},
 }
 
@@ -222,6 +224,14 @@ Config.RNG = {
 			modifiers = { productionMult = 1.0, soldierCostMult = 0.8 },
 		},
 	},
+	EQUIPMENT = {
+		WoodenSword = { id = "WoodenSword", category = "Weapon", name = "Tahta Kılıç", rarity = "Common", bonusText = "+0 Hasar", kingDamageBonus = 0 },
+		IronSword = { id = "IronSword", category = "Weapon", name = "Demir Kılıç", rarity = "Rare", bonusText = "+8 Hasar", kingDamageBonus = 8 },
+		RoyalSword = { id = "RoyalSword", category = "Weapon", name = "Kraliyet Kılıcı", rarity = "Epic", bonusText = "+18 Hasar", kingDamageBonus = 18 },
+		LeatherArmor = { id = "LeatherArmor", category = "Armor", name = "Deri Zırh", rarity = "Common", bonusText = "+0 Can · 0 Sav", kingMaxHpBonus = 0, kingDefense = 0 },
+		IronArmor = { id = "IronArmor", category = "Armor", name = "Demir Zırh", rarity = "Rare", bonusText = "+30 Can · 2 Sav", kingMaxHpBonus = 30, kingDefense = 2 },
+		RoyalArmor = { id = "RoyalArmor", category = "Armor", name = "Kraliyet Zırhı", rarity = "Epic", bonusText = "+70 Can · 4 Sav", kingMaxHpBonus = 70, kingDefense = 4 },
+	},
 	TABLES = {
 		KeepVariantBanner = {
 			id = "KeepVariantBanner",
@@ -234,7 +244,25 @@ Config.RNG = {
 				{ contentId = "Military", weight = 15 },
 			},
 		},
+		EquipmentBanner = {
+			id = "EquipmentBanner",
+			category = "Equipment",
+			cost = { Wood = 25, Stone = 20, Food = 0 },
+			duplicateShards = 10,
+			entries = {
+				{ contentId = "WoodenSword", weight = 30 },
+				{ contentId = "LeatherArmor", weight = 30 },
+				{ contentId = "IronSword", weight = 15 },
+				{ contentId = "IronArmor", weight = 15 },
+				{ contentId = "RoyalSword", weight = 5 },
+				{ contentId = "RoyalArmor", weight = 5 },
+			},
+		},
 	},
 }
+
+function Config.GetContentDef(contentId: string): any?
+	return Config.RNG.KEEP_VARIANTS[contentId] or Config.RNG.EQUIPMENT[contentId]
+end
 
 return Config

@@ -26,6 +26,8 @@ local simpleAutoBalanceFunc = Remotes:WaitForChild("SimpleAutoBalance") :: Remot
 local rollKeepVariantFunc = Remotes:WaitForChild("RollKeepVariant") :: RemoteFunction
 local equipKeepVariantFunc = Remotes:WaitForChild("EquipKeepVariant") :: RemoteFunction
 local unlockVariantWithShardsFunc = Remotes:WaitForChild("UnlockVariantWithShards") :: RemoteFunction
+local rollEquipmentFunc = Remotes:WaitForChild("RollEquipment") :: RemoteFunction
+local equipItemFunc = Remotes:WaitForChild("EquipItem") :: RemoteFunction
 local kingGatherFunc = Remotes:WaitForChild("KingGather") :: RemoteFunction
 local kingAttackFunc = Remotes:WaitForChild("KingAttack") :: RemoteFunction
 local requestLeaderboardFunc = Remotes:WaitForChild("RequestLeaderboard") :: RemoteFunction
@@ -85,6 +87,97 @@ upgradeBtn.Text = "Evi Yükselt Lv.2 (60 Odun, 25 Taş)"
 upgradeBtn.Visible = false
 upgradeBtn.Parent = screenGui
 addCorner(upgradeBtn, 8)
+
+-- Character Equipment panel (top-right toggle, G4)
+local equipBtn = Instance.new("TextButton")
+equipBtn.Name = "EquipmentToggleButton"
+equipBtn.Size = UDim2.new(0, 96, 0, 34)
+equipBtn.Position = UDim2.new(1, -586, 0, 64)
+equipBtn.BackgroundColor3 = Color3.fromRGB(64, 96, 138)
+equipBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+equipBtn.Font = Enum.Font.GothamBold
+equipBtn.TextSize = 13
+equipBtn.Text = "Ekipman"
+equipBtn.Parent = screenGui
+addCorner(equipBtn, 8)
+
+local equipPanel = Instance.new("Frame")
+equipPanel.Name = "EquipmentPanel"
+equipPanel.Size = UDim2.new(0, 310, 0, 290)
+equipPanel.Position = UDim2.new(1, -322, 0, 104)
+equipPanel.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
+equipPanel.BackgroundTransparency = 0.1
+equipPanel.Visible = false
+equipPanel.Parent = screenGui
+addCorner(equipPanel, 10)
+
+local kingStatsLabel = Instance.new("TextLabel")
+kingStatsLabel.Size = UDim2.new(1, -16, 0, 24)
+kingStatsLabel.Position = UDim2.new(0, 8, 0, 6)
+kingStatsLabel.BackgroundTransparency = 1
+kingStatsLabel.Font = Enum.Font.GothamBold
+kingStatsLabel.TextSize = 12
+kingStatsLabel.TextColor3 = Color3.fromRGB(255, 236, 178)
+kingStatsLabel.Text = "Can: 100/100 · Hasar: 18 · Savunma: 0"
+kingStatsLabel.Parent = equipPanel
+
+local rollEquipBtn = Instance.new("TextButton")
+rollEquipBtn.Size = UDim2.new(1, -16, 0, 32)
+rollEquipBtn.Position = UDim2.new(0, 8, 0, 32)
+rollEquipBtn.BackgroundColor3 = Color3.fromRGB(148, 68, 206)
+rollEquipBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+rollEquipBtn.Font = Enum.Font.GothamBold
+rollEquipBtn.TextSize = 12
+rollEquipBtn.Text = "Ekipman Roll (25 Odun, 20 Taş)"
+rollEquipBtn.Parent = equipPanel
+addCorner(rollEquipBtn, 6)
+
+local equipButtons: { [string]: TextButton } = {}
+local EQUIP_ORDER = { "WoodenSword", "IronSword", "RoyalSword", "LeatherArmor", "IronArmor", "RoyalArmor" }
+for idx, eid in ipairs(EQUIP_ORDER) do
+	local def = Config.RNG.EQUIPMENT[eid]
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, -16, 0, 32)
+	b.Position = UDim2.new(0, 8, 0, 70 + (idx - 1) * 35)
+	b.BackgroundColor3 = Color3.fromRGB(40, 48, 64)
+	b.TextColor3 = Color3.fromRGB(240, 244, 250)
+	b.Font = Enum.Font.GothamSemibold
+	b.TextSize = 11
+	b.Text = def.name .. " (" .. def.bonusText .. ")"
+	b.Parent = equipPanel
+	addCorner(b, 6)
+	b.Activated:Connect(function()
+		local ok, res = pcall(function() return equipItemFunc:InvokeServer(def.category, eid) end)
+		if ok and res and res.ok then
+			feedbackEvent:Fire({ ok = true, text = def.name .. " kuşanıldı!" })
+		else
+			feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Kuşanılamadı" })
+		end
+	end)
+	equipButtons[eid] = b
+end
+
+equipBtn.Activated:Connect(function()
+	compPanel.Visible = false
+	rngPanel.Visible = false
+	equipPanel.Visible = not equipPanel.Visible
+end)
+
+rollEquipBtn.Activated:Connect(function()
+	local reqId = "eq_" .. tostring(math.floor(os.clock() * 1000)) .. "_" .. tostring(math.random(1000, 9999))
+	local ok, res = pcall(function() return rollEquipmentFunc:InvokeServer(reqId) end)
+	if ok and res and res.ok and res.roll then
+		local r = res.roll
+		feedbackEvent:Fire({
+			ok = true,
+			text = if r.isDuplicate
+				then string.format("Ekipman: %s (Tekrar · +%d Parça)", r.variantName, r.shardsGained)
+				else string.format("Yeni Ekipman: %s (%s)!", r.variantName, r.rarity),
+		})
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Ekipman Roll başarısız" })
+	end
+end)
 
 -- Playable King toggle button (independent of Simple/RTS mode)
 local kingBtn = Instance.new("TextButton")
@@ -978,10 +1071,31 @@ local function applyState(st: any)
 			end
 		end
 		if st.king then
+			kingStatsLabel.Text = string.format(
+				"Can: %d/%d · Hasar: %d · Savunma: %d",
+				st.king.hp or 0, st.king.maxHp or 100, st.king.damage or 18, st.king.defense or 0
+			)
 			if isKingActive then
 				kingBtn.Text = string.format("Kral: %d/%d (K)", st.king.hp or 0, st.king.maxHp or 100)
 			else
 				kingBtn.Text = string.format("Kral: Kapalı (%d)", st.king.hp or 0)
+			end
+		end
+		if st.rng and st.rng.equipped then
+			for eid, btn in pairs(equipButtons) do
+				local def = Config.RNG.EQUIPMENT[eid]
+				local owned = st.rng.collection and st.rng.collection[eid]
+				local isEquipped = st.rng.equipped[def.category] == eid
+				if isEquipped then
+					btn.BackgroundColor3 = Color3.fromRGB(48, 146, 86)
+					btn.Text = string.format("%s · AKTİF (%s)", def.name, def.bonusText)
+				elseif owned then
+					btn.BackgroundColor3 = Color3.fromRGB(54, 96, 162)
+					btn.Text = string.format("%s · Kuşan (%s)", def.name, def.bonusText)
+				else
+					btn.BackgroundColor3 = Color3.fromRGB(40, 46, 58)
+					btn.Text = string.format("%s · Kilitli [%s] (%s)", def.name, def.rarity, def.bonusText)
+				end
 			end
 		end
 		if st.combat then

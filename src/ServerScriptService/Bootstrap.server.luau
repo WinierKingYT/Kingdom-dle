@@ -45,6 +45,8 @@ local simpleAutoBalanceFunc = ensureRemote("RemoteFunction", "SimpleAutoBalance"
 local rollKeepVariantFunc = ensureRemote("RemoteFunction", "RollKeepVariant") :: RemoteFunction
 local equipKeepVariantFunc = ensureRemote("RemoteFunction", "EquipKeepVariant") :: RemoteFunction
 local unlockVariantWithShardsFunc = ensureRemote("RemoteFunction", "UnlockVariantWithShards") :: RemoteFunction
+local rollEquipmentFunc = ensureRemote("RemoteFunction", "RollEquipment") :: RemoteFunction
+local equipItemFunc = ensureRemote("RemoteFunction", "EquipItem") :: RemoteFunction
 local kingMoveEvent = ensureRemote("RemoteEvent", "KingMoveInput") :: RemoteEvent
 local kingGatherFunc = ensureRemote("RemoteFunction", "KingGather") :: RemoteFunction
 local kingAttackFunc = ensureRemote("RemoteFunction", "KingAttack") :: RemoteFunction
@@ -70,6 +72,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 	local ageDef = Config.AGES[age] or Config.AGES[1]
 	local combat = CombatService.GetSummary(player)
 	local kingHp, kingMaxHp = KingService.GetHealth(player)
+	local mods = RNGService.GetModifiers(player)
 	return {
 		resources = EconomyService.GetResources(player),
 		popUsed = UnitService.GetPopulationUsed(player),
@@ -80,7 +83,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		pendingRecruits = pending,
 		hasBarracks = BuildingService.HasBuilding(player, "Barracks"),
 		combat = combat,
-		king = { hp = kingHp, maxHp = kingMaxHp },
+		king = { hp = kingHp, maxHp = kingMaxHp, damage = mods.kingDamage, defense = mods.kingDefense },
 		rng = RNGService.GetSummary(player),
 		plotId = myPlot and myPlot.plotId or nil,
 		occupiedCells = myPlot and myPlot.occupiedCells or {},
@@ -166,6 +169,7 @@ local function onPlayerAdded(player: Player)
 	CombatService.InitPlayer(player, savedData and savedData.combat or nil)
 	RNGService.InitPlayer(player, savedData and savedData.rng or nil)
 	KingService.InitPlayer(player)
+	KingService.RefreshStats(player)
 	PlotService.ApplyKeepAgeVisual(plotData.plotId, PlayerStateService.GetAge(player))
 
 	local updatedPlot = PlotService.GetPlotForPlayer(player)
@@ -331,6 +335,27 @@ end
 
 unlockVariantWithShardsFunc.OnServerInvoke = function(player: Player, variantId: any)
 	local ok, reason = RNGService.UnlockWithShards(player, variantId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, state = st }
+end
+
+rollEquipmentFunc.OnServerInvoke = function(player: Player, requestId: any)
+	local ok, reason, rollResult = RNGService.RollTable(player, "EquipmentBanner", requestId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, roll = rollResult, state = st }
+end
+
+equipItemFunc.OnServerInvoke = function(player: Player, slot: any, contentId: any)
+	local ok, reason = RNGService.EquipItem(player, slot, contentId)
+	if ok then
+		KingService.RefreshStats(player)
+	end
 	local st = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, st)

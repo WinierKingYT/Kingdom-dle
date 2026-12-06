@@ -199,3 +199,17 @@
 - **G2.1 Uygulananlar:** Kamp hedef izolasyonu, mob `spawnGen` koruması, RTS sağ tık Slime hedefleme, Kral canlı can göstergesi, `PlayerStateService` atomik `UpdateAsync` oturum kilidi + `saveRevision` + çıkış kaydı beklemesi.
 - **G3 Uygulananlar:** `Config.RNG.TABLES.KeepVariantBanner`, `RNGService.RollTable`, sınırlı bellekli (`32`) `requestId` dedup, `RNGService.UnlockWithShards` (`Ekonomi: 100`, `Askeri: 150` Parça) + `UnlockVariantWithShards` remote'u, dinamik olasılık ve doğrudan Parça ile açma butonlu RNG arayüzü.
 - **Manuel / Canlı Studio Testi Gerekenler:** `rojo serve` → Studio `Plugins → Rojo → Connect` ardından Play'de G2-T01..T15 (Slime + Kral + Asker ortak savaşı, kamp fethi izolasyonu, yeniden girişte DataStore `saveRevision`) ve G3 (Roll, Shard ile Ekonomi/Askeri açma, varyant kuşanma) test edilmelidir.
+
+---
+
+## 15. G3.1 & G4 Playable King Equipment Özeti (2026-12-06)
+
+- **Rojo Derleme:**
+  - **G3.1 (`42e1622`):** `rojo build` OK (`203.097` bayt).
+  - **G4:** `rojo build` OK (`217.500+` bayt — aşağıda kesin bayt kayıtlı).
+- **G4 Uygulananlar:**
+  - Ortak içerik kataloğu (`Config.GetContentDef`): `KeepVariant`, `Weapon` (`WoodenSword`, `IronSword`, `RoyalSword`), `Armor` (`LeatherArmor`, `IronArmor`, `RoyalArmor`).
+  - `EquipmentBanner` (`25 Odun, 20 Taş`) + `Slime` `%35` ekipman ganimeti (`GrantMobLoot`).
+  - `EquipItem(slot, contentId)` (sahiplik & yuva doğrulaması), `KingService.RefreshStats` (sınırsız can yenileme engeli), `Schema v3` migration.
+  - HUD `[Ekipman]` paneli (canlı Kral Can/Hasar/Savunma, `Ekipman Roll` ve `Kuşan / Aktif` butonları).
+- **Manuel / Canlı Studio Testi Gerekenler:** `rojo serve` → Studio `Plugins → Rojo → Connect` ardından Play'de G3.1 + G4 kabul testleri (`G4-T01..T15`) çalıştırılmalıdır.

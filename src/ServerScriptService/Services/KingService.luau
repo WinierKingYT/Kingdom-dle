@@ -190,6 +190,17 @@ function KingService.GetPosition(userId: number): Vector3?
 	return k and k.pos or nil
 end
 
+function KingService.RefreshStats(player: Player)
+	local k = kings[player.UserId]
+	if not k then
+		return
+	end
+	local mods = RNGService.GetModifiers(player)
+	k.maxHp = mods.kingMaxHp
+	-- Never heal on armor swap (prevents infinite heal exploit — G4-T09)
+	k.hp = math.min(k.hp, k.maxHp)
+end
+
 function KingService.GetHealth(player: Player): (number, number)
 	local k = kings[player.UserId]
 	if not k then
@@ -203,15 +214,17 @@ function KingService.DamageKing(userId: number, amount: number)
 	if not k or amount <= 0 then
 		return
 	end
-	k.hp = math.max(0, k.hp - amount)
+	local p = game:GetService("Players"):GetPlayerByUserId(userId)
+	local def = if p then RNGService.GetModifiers(p).kingDefense else 0
+	local effectiveDmg = math.max(1, amount - def)
+	k.hp = math.max(0, k.hp - effectiveDmg)
 	if k.hp <= 0 then
-		-- Safe respawn at own village with ZERO permanent loss (G2-T12)
+		-- Safe respawn at own village with ZERO permanent loss (G2-T12 / G4-T12)
 		k.hp = k.maxHp
 		k.pos = k.spawnPos
 		k.moveDir = Vector3.zero
 		k.model:PivotTo(CFrame.new(k.pos + Vector3.new(0, 1.3, 0)))
 	end
-	local p = game:GetService("Players"):GetPlayerByUserId(userId)
 	if p and onStateChangedCallback then
 		onStateChangedCallback(p)
 	end
@@ -222,8 +235,9 @@ function KingService.TryAttackNearest(player: Player): (boolean, string?, { mobI
 	if not k then
 		return false, "Kral bulunamadı", nil
 	end
+	local mods = RNGService.GetModifiers(player)
 	local now = os.clock()
-	if (now - k.lastAttackAt) < Config.KING_COMBAT.ATTACK_COOLDOWN then
+	if (now - k.lastAttackAt) < mods.kingAttackInterval then
 		return false, "Saldırı bekleme süresinde", nil
 	end
 	local mobId = CombatService.FindNearestAliveMob(k.pos, Config.KING_COMBAT.ATTACK_RANGE)
@@ -231,7 +245,7 @@ function KingService.TryAttackNearest(player: Player): (boolean, string?, { mobI
 		return false, "Menzilde düşman yok (Slime'a yaklaş)", nil
 	end
 	k.lastAttackAt = now
-	local ok, reason, killed = CombatService.DamageMob(player, mobId, Config.KING_COMBAT.DAMAGE)
+	local ok, reason, killed = CombatService.DamageMob(player, mobId, mods.kingDamage)
 	if not ok then
 		return false, reason, nil
 	end

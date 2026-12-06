@@ -12,6 +12,7 @@ local RNGService = {}
 type PlayerRNGState = {
 	collection: { [string]: boolean },
 	activeVariant: string,
+	equipped: { Weapon: string, Armor: string },
 	shards: number,
 }
 
@@ -50,14 +51,15 @@ end
 local VARIANT_ORDER = { "Standard", "Economy", "Military" }
 
 function RNGService.InitPlayer(player: Player, savedRNG: any?)
-	local col: { [string]: boolean } = { Standard = true }
+	local col: { [string]: boolean } = { Standard = true, WoodenSword = true, LeatherArmor = true }
 	local active = "Standard"
+	local equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" }
 	local shards = 0
 
 	if type(savedRNG) == "table" then
 		if type(savedRNG.collection) == "table" then
 			for id, owned in pairs(savedRNG.collection) do
-				if owned and Config.RNG.KEEP_VARIANTS[id] then
+				if owned and Config.GetContentDef(id) then
 					col[id] = true
 				end
 			end
@@ -65,12 +67,21 @@ function RNGService.InitPlayer(player: Player, savedRNG: any?)
 		if type(savedRNG.activeVariant) == "string" and col[savedRNG.activeVariant] then
 			active = savedRNG.activeVariant
 		end
+		if type(savedRNG.equipped) == "table" then
+			if type(savedRNG.equipped.Weapon) == "string" and col[savedRNG.equipped.Weapon] then
+				equipped.Weapon = savedRNG.equipped.Weapon
+			end
+			if type(savedRNG.equipped.Armor) == "string" and col[savedRNG.equipped.Armor] then
+				equipped.Armor = savedRNG.equipped.Armor
+			end
+		end
 		shards = math.max(0, math.floor(tonumber(savedRNG.shards) or 0))
 	end
 
 	playerStates[player.UserId] = {
 		collection = col,
 		activeVariant = active,
+		equipped = equipped,
 		shards = shards,
 	}
 
@@ -101,6 +112,7 @@ function RNGService.Serialize(player: Player)
 	return {
 		collection = colCopy,
 		activeVariant = st.activeVariant,
+		equipped = { Weapon = st.equipped.Weapon, Armor = st.equipped.Armor },
 		shards = st.shards,
 	}
 end
@@ -108,20 +120,35 @@ end
 function RNGService.GetSummary(player: Player)
 	local st = playerStates[player.UserId]
 	if not st then
-		return { collection = { Standard = true }, activeVariant = "Standard", shards = 0 }
+		return {
+			collection = { Standard = true, WoodenSword = true, LeatherArmor = true },
+			activeVariant = "Standard",
+			equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
+			shards = 0,
+		}
 	end
 	return {
 		collection = st.collection,
 		activeVariant = st.activeVariant,
+		equipped = st.equipped,
 		shards = st.shards,
 	}
 end
 
-function RNGService.GetModifiers(player: Player): { productionMult: number, soldierCostMult: number }
+function RNGService.GetModifiers(player: Player)
 	local st = playerStates[player.UserId]
 	local activeId = st and st.activeVariant or "Standard"
-	local def = Config.RNG.KEEP_VARIANTS[activeId] or Config.RNG.KEEP_VARIANTS.Standard
-	return def.modifiers
+	local varDef = Config.RNG.KEEP_VARIANTS[activeId] or Config.RNG.KEEP_VARIANTS.Standard
+	local wDef = Config.RNG.EQUIPMENT[st and st.equipped.Weapon or "WoodenSword"] or Config.RNG.EQUIPMENT.WoodenSword
+	local aDef = Config.RNG.EQUIPMENT[st and st.equipped.Armor or "LeatherArmor"] or Config.RNG.EQUIPMENT.LeatherArmor
+	return {
+		productionMult = varDef.modifiers.productionMult,
+		soldierCostMult = varDef.modifiers.soldierCostMult,
+		kingDamage = Config.KING_COMBAT.DAMAGE + (wDef.kingDamageBonus or 0),
+		kingMaxHp = Config.KING_COMBAT.MAX_HP + (aDef.kingMaxHpBonus or 0),
+		kingDefense = aDef.kingDefense or 0,
+		kingAttackInterval = Config.KING_COMBAT.ATTACK_COOLDOWN,
+	}
 end
 
 function RNGService.AddShards(player: Player, amount: number)
@@ -151,10 +178,10 @@ function RNGService.RollTable(player: Player, tableId: any, requestId: any?)
 		return false, "Oyuncu durumu bulunamadı", nil
 	end
 
-	-- Pre-validate table weights & content definitions before spending resources (G3.1)
+	-- Pre-validate table weights & general content catalog before spending resources (G3.1 / G4)
 	local totalWeight = 0
 	for _, entry in ipairs(tbl.entries) do
-		if not Config.RNG.KEEP_VARIANTS[entry.contentId] then
+		if not Config.GetContentDef(entry.contentId) then
 			return false, "Roll tablosunda geçersiz içerik tanımı", nil
 		end
 		totalWeight += entry.weight
@@ -166,7 +193,7 @@ function RNGService.RollTable(player: Player, tableId: any, requestId: any?)
 	rollLocks[userId] = true
 	if not EconomyService.TrySpend(player, tbl.cost) then
 		rollLocks[userId] = nil
-		return false, "Yetersiz kaynak (30 Odun, 15 Taş)", nil
+		return false, "Yetersiz kaynak", nil
 	end
 
 	recordRequestId(userId, requestId)
@@ -182,7 +209,7 @@ function RNGService.RollTable(player: Player, tableId: any, requestId: any?)
 		end
 	end
 
-	local chosen = Config.RNG.KEEP_VARIANTS[chosenId]
+	local chosen = Config.GetContentDef(chosenId)
 	local isDuplicate = st.collection[chosen.id] == true
 	local dupShards = tbl.duplicateShards or Config.RNG.DUPLICATE_SHARDS
 	if isDuplicate then
@@ -195,10 +222,51 @@ function RNGService.RollTable(player: Player, tableId: any, requestId: any?)
 	return true, nil, {
 		variantId = chosen.id,
 		variantName = chosen.name,
+		category = chosen.category,
 		rarity = chosen.rarity,
 		isDuplicate = isDuplicate,
 		shardsGained = if isDuplicate then dupShards else 0,
 	}
+end
+
+function RNGService.GrantMobLoot(player: Player, tableId: string)
+	local tbl = Config.RNG.TABLES[tableId]
+	local st = playerStates[player.UserId]
+	if not tbl or not st then
+		return nil
+	end
+	local totalWeight = 0
+	for _, e in ipairs(tbl.entries) do totalWeight += e.weight end
+	if totalWeight <= 0 then return nil end
+	local roll, acc, chosenId = math.random(1, totalWeight), 0, tbl.entries[1].contentId
+	for _, e in ipairs(tbl.entries) do
+		acc += e.weight
+		if roll <= acc then chosenId = e.contentId; break end
+	end
+	local chosen = Config.GetContentDef(chosenId)
+	if not chosen then return nil end
+	local isDup = st.collection[chosen.id] == true
+	if isDup then st.shards += (tbl.duplicateShards or 10) else st.collection[chosen.id] = true end
+	return { id = chosen.id, name = chosen.name, isDuplicate = isDup }
+end
+
+function RNGService.EquipItem(player: Player, slot: any, contentId: any): (boolean, string?)
+	if slot ~= "Weapon" and slot ~= "Armor" then
+		return false, "Geçersiz ekipman yuvası"
+	end
+	if type(contentId) ~= "string" then
+		return false, "Geçersiz ekipman"
+	end
+	local st = playerStates[player.UserId]
+	if not st or not st.collection[contentId] then
+		return false, "Bu ekipmana sahip değilsin"
+	end
+	local def = Config.RNG.EQUIPMENT[contentId]
+	if not def or def.category ~= slot then
+		return false, "Ekipman bu yuvaya uygun değil"
+	end
+	st.equipped[slot] = contentId
+	return true, nil
 end
 
 function RNGService.RollKeepVariant(player: Player, requestId: any?)

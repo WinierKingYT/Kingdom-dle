@@ -15,7 +15,7 @@ local CombatService = require(script.Parent.CombatService)
 
 local PlayerStateService = {}
 
-local SCHEMA_VERSION = 2
+local SCHEMA_VERSION = 3
 local dataStore = nil
 pcall(function()
 	dataStore = DataStoreService:GetDataStore("IdleKingdoms_V1")
@@ -43,6 +43,14 @@ local function migrateSave(data: any): any
 		data.combat = data.combat or { campConquered = false, soldiers = {} }
 		data.rng = data.rng or { collection = { Standard = true }, activeVariant = "Standard", shards = 0 }
 		data.schemaVersion = 2
+	end
+	if ver < 3 then
+		data.rng = data.rng or { collection = { Standard = true }, activeVariant = "Standard", shards = 0 }
+		data.rng.collection = data.rng.collection or { Standard = true }
+		data.rng.collection.WoodenSword = true
+		data.rng.collection.LeatherArmor = true
+		data.rng.equipped = data.rng.equipped or { Weapon = "WoodenSword", Armor = "LeatherArmor" }
+		data.schemaVersion = 3
 	end
 	return data
 end

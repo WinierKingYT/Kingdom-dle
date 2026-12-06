@@ -238,6 +238,10 @@ function CombatService.DamageMob(attackerPlayer: Player, mobId: string, amount: 
 		if mob.reward.Shards and mob.reward.Shards > 0 then
 			RNGService.AddShards(attackerPlayer, mob.reward.Shards)
 		end
+		local eDef = Config.ENEMIES[mob.defId]
+		if eDef and eDef.equipDropTable and math.random() <= (eDef.equipDropChance or 0) then
+			RNGService.GrantMobLoot(attackerPlayer, eDef.equipDropTable)
+		end
 		killed = true
 		if onStateChangedCallback then
 			onStateChangedCallback(attackerPlayer)

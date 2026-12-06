@@ -32,3 +32,39 @@
 - **Seviye:** Bina/birim/oyuncu gelişimi.
 - **RNG:** Nadir varyantlar ve bonuslar (normal gelişimi kilitlemez).
 - **Ortak Erişim Koşulu:** Veri odaklı `unlockRequirements = { minMerge, minAge, requiredBuilding, requiredCollection }`.
+
+---
+
+## 5. V0.3 Ek Tasarım — Civilization Skill Tree & Merge Ayrımı
+*(Tüm sayısal ekonomi değerleri **geçici / provisional** olarak işaretlenmiştir; denge testleriyle güncellenecektir.)*
+
+- **Civilization Skill Tree (Dünya Bazlı):** Yalnızca Kral'a özel RPG ağacı değildir; medeniyetin üretim, inşaat kapasitesi, ekonomi, ordu ve RNG/şans verimini geliştirir. Yeni bir medeniyet/dünya başlatıldığında veya Merge yapıldığında **sıfırlanır** (`activeWorldRun.skills`).
+- **Merge Progression (Kalıcı):** Yeni birim/bina türleri, yeni Skill Tree dalları, yeni teknolojiler, yeni RNG tabloları ve kalıcı başlangıç avantajlarını açar (`permanent.mergeUnlocks`).
+
+## 6. Skill Tree Kategorileri & Veri Odaklı Şema
+- **Kategoriler:** `Production`, `Construction`, `Economy`, `Military`, `Luck`.
+- **Veri Odaklı Düğüm Şeması (`Config.SKILLS` — planlı):**
+  - `id`, `category`, `maxLevel`, `prerequisites`, `unlockRequirements` (Merge/Çağ/Bina), `costPerLevel`, `modifiers = { { scope, stat, op, valuePerLevel } }`.
+- **Üretim Yükseltmeleri:** `WoodGatherSpeed`, `MiningSpeed`, `FoodGatherSpeed`, `WorkerMoveSpeed`, `WorkerCarryCapacity`, `CampProductionEfficiency`, `RareResourceChance`.
+- **Tükenebilir Kaynak Kuralı:** Üretim ve taşıma yükseltmeleri `ResourceService` fiziksel kapasitesini (örn. `50` Odun) asla aşmaz; yalnızca toplama hızını, sefer başına taşınan miktarı veya teslimat bonusunu etkiler.
+
+## 7. Veri Odaklı Bina Sınırları & Kavram Ayrımı
+- **Başlangıç Bina Sınırları *(geçici)*:** `House: 3`, `Barracks: 1`, `LumberCamp: 1`, `MiningCamp: 1`.
+- Sınırlar `Config` üzerinden veri odaklı tanımlanır, Skill Tree (`HouseCapacity` vb.) ile artırılır ve **grid doluluğu / arazi sahipliğinden bağımsız** olarak sunucuda (`BuildingService`) doğrulanır.
+- **Bina Kavram Ayrımı:** Her yapı şu eksenlerde ayrıştırılır: `BuildingType`, `BuildingVariant` (RNG kozmetik/bonus), `BuildingLevel`, `Age`, `Rarity`, `Owner`, `WorldRunId`.
+
+## 8. Altın (`Gold`) & Merkezi Pasif Altın Ekonomisi
+- **Yeni Para Birimi:** `Gold` (`EconomyService` cüzdanına eklenecek; `Wood`, `Stone`, `Food` ile birlikte).
+- **Pasif Altın Üretimi *(geçici)*:** Evler Skill Tree'de ilgili yetenek açıldığında pasif altın üretir (`House Lv.1: 5/dk`, `Lv.2: 10/dk`, `Lv.3: 15/dk`).
+- **Performans & AFK Kuralı:** Bina başına ayrı sonsuz döngü açılmaz; tüm pasif altın tek bir merkezi `EconomyService` döngüsünde hesaplanır. Çevrim dışı kazanç mevcut `PlayerStateService` 8 saat / %50 verim sınırı kurallarına tabidir.
+
+## 9. Ortak Modifier Mimarisi
+- Skill Tree, RNG varyantları, Kral ekipmanı ve Merge bonusları tek bir ortak modifier katmanı üzerinden toplanır:
+  - **Kapsamlar (`scope`):** `Global`, `Worker`, `Soldier`, `King`, `Building`, `ResourceType`, `ProductionCamp`.
+  - **Kural:** Aşırı üssel patlamayı önlemek için varsayılan birleştirme **toplamsal (additive)** ve üst sınırlı (**bounded**) olarak tasarlanır; servisler (`UnitService`, `BuildingService`, `CombatService`, `EconomyService`, `KingService`) ham sabit yerine birleşik efektif değeri okur.
+
+## 10. Gelecek Aşama Planı: P1 — Civilization Progression *(Henüz Uygulanmadı)*
+Tam Skill Tree ve Pasif Altın tek seferde değil, aşamalı olarak uygulanacaktır. **P1** ilk dikey dilim olarak yalnızca **3 temel yetenek** + ortak modifier/bina sınırı çekirdeğini kapsar:
+1. `WoodGatherSpeed` (`Production`)
+2. `WorkerCarryCapacity` (`Production`)
+3. `HouseCapacity` (`Construction` — başlangıç `House: 3` sınırını artırır)

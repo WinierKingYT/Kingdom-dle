@@ -78,3 +78,12 @@
   1. **İnşaat İzni Modeli:** Ana köy güvenli inşaat alanı + açık dünyada bölge izinli üretim kampları (Oduncu/Madenci Kampı) ve kuleler (Yaklaşım 1). Sınırsız dünya inşaatı uygulanmaz.
   2. **Tükenebilir Kaynaklar (`ResourceService`):** Ağaç (`50` Odun) ve Kaya (`60` Taş) atomik kapasite tüketir; tükendiğinde model ve `NavigationService` engeli kaldırılır, yeni benzersiz kimlikle uygun boş noktada yeniden doğar. Tarla (`Farm`) tükenmez düzenli üretim olarak ayrılır.
   3. **Kalıcı Profil vs `WorldRunId`:** Mevcut DataStore şeması bozulmadan W6'da `permanent` + `activeWorldRun` ayrımına geçilecektir; ilk aşamada `TeleportService`/`MemoryStoreService` bağımlılığı eklenmez.
+
+## DEC-014: V0.3 Ek Tasarım — Civilization Skill Tree, Bina Sınırları, Pasif Altın & Modifier Mimarisi
+- **Tarih:** 2026-12-06
+- **Kararlar:**
+  1. **Gelişim Ayrımı:** Civilization Skill Tree dünya bazlıdır (yeni dünya/Merge ile sıfırlanır); Merge Progression kalıcıdır ve yeni Skill Tree dalları/birimler/binalar açar.
+  2. **Bina Sınırları:** Grid/arazi sahipliğinden bağımsız, veri odaklı sınırlar (`House: 3`, `Barracks: 1`, `LumberCamp: 1`, `MiningCamp: 1` — geçici) Skill Tree ile genişletilir.
+  3. **Pasif Altın (`Gold`):** Bina başına ayrı döngü yerine merkezi `EconomyService` tick'i kullanılır (`House Lv.1/2/3 = 5/10/15 Gold/dk` — geçici, Skill Tree ile açılır).
+  4. **Ortak Modifier Katmanı:** `Global`, `Worker`, `Soldier`, `King`, `Building`, `ResourceType`, `ProductionCamp` kapsamlarında toplamsal ve üst sınırlı (additive/bounded) hesaplanır; `ResourceService` fiziksel kaynak kapasitesini aşamaz.
+  5. **Aşamalı Uygulama (P1):** Tam Skill Tree hemen yazılmaz; P1 aşamasında yalnızca ilk 3 yetenek (`WoodGatherSpeed`, `WorkerCarryCapacity`, `HouseCapacity`) uygulanacaktır. Tüm sayısal değerler geçicidir (provisional).

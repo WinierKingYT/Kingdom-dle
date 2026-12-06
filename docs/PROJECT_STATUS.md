@@ -225,3 +225,11 @@
   - Atomik `Consume(nodeId, requestedAmount)`: kapasite asla 0'ın altına düşmez, 50 temel odunu aşmaz; tükenince 3D model, grid doluluğu ve `NavigationService` engeli kaldırılır; uygun boş hücrede **yeni benzersiz kimlikle** yeniden doğar.
   - `UnitService` ve `KingService` ortak `ResourceService.Consume` kullanır; kaynak tükendiğinde işçiler otomatik olarak plot'taki diğer aktif kaynağa geçer veya yoksa `Idle` durumuna geçer.
 - **Manuel / Canlı Studio Testi Gerekenler:** `rojo serve` → Studio `Plugins → Rojo → Connect` ardından Play'de bir ağacın `50/50 → 0/50` tükenmesi, modelin ve engelin kalkması, işçinin 2. ağaca otomatik geçmesi ve `60–120 sn` sonra yeni ağacın doğması doğrulanmalıdır.
+
+---
+
+## 17. V0.3 Ek Tasarım (Civilization Skill Tree, Bina Sınırları & Pasif Altın) — Dokümantasyon (2026-12-06)
+
+- **Güncellenen Dokümanlar:** [GAME_DESIGN_V0.3.md](GAME_DESIGN_V0.3.md) (Bölüm 5–10), [DECISIONS.md](DECISIONS.md) (`DEC-014`), [next.md](../next.md).
+- **Kapsam:** Civilization Skill Tree (dünya bazlı) vs Merge Progression (kalıcı) ayrımı, 5 kategori (`Production`, `Construction`, `Economy`, `Military`, `Luck`), veri odaklı bina sınırları, `Gold` + merkezi pasif altın kuralı, ortak additive/bounded modifier mimarisi ve **P1 — Civilization Progression** (ilk 3 yetenek: `WoodGatherSpeed`, `WorkerCarryCapacity`, `HouseCapacity`) planı tanımlandı.
+- **Durum:** Yalnızca tasarım/mimari dokümantasyonu tamamlandı; P1 ve Pasif Altın henüz kodlanmadı (kullanıcı onayı bekleniyor). G3.1 / G4 / W1 canlı Studio Play doğrulaması hâlâ `rojo serve` senkronizasyonu beklemektedir.

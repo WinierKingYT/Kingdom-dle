@@ -3,7 +3,7 @@
 **Son Güncelleme:** 2026-12-06  
 **Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1`  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **V0.3 — W0 (`b6a8cfe`) ve W1 (Tükenebilir Kaynak Prototipi: `ResourceService`, 50 Odun Ağaç / 60 Taş Kaya, Atomik Tüketim, Engel Kaldırma & Yeniden Doğuş) tamamlandı, `rojo build` hatasız derlendi ve GitHub'a push edildi.** W2'ye (Ortak Dünya & Kaynak Bölgeleri) geçmeden önce `rojo serve` senkronizasyonu ve kullanıcı incelemesi bekleniyor.
+**Genel Durum:** **V0.3 — W0 (`b6a8cfe`), W1 (`e15b181`, Tükenebilir Kaynak Prototipi: `ResourceService`) ve V0.3 Ek Tasarım Dokümantasyonu (Civilization Skill Tree, Bina Sınırları, Pasif Altın & P1 planı) tamamlandı.** G3.1/G4/W1 için canlı Studio Play doğrulaması (`rojo serve` → Studio `Plugins → Rojo → Connect`) ve bir sonraki uygulama aşaması (**W2: Ortak Dünya & Kaynak Bölgeleri** veya **P1: Civilization Progression — ilk 3 yetenek**) için kullanıcı onayı bekleniyor.
 
 ### V0.2 Tamamlanan Sistemler
 - **F0 & F1:** Ortak emir altyapısı (`Move`, `Gather`, `Attack`, `Stop`, `Return`, `HoldPosition`, `ResumeAuto`) + manuel emir koruması.

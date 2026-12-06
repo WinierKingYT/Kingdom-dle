@@ -1,0 +1,145 @@
+# Proje Durumu — Idle Kingdoms (V0.0.2 Doğrulama Raporu)
+
+**Son Güncelleme:** 2026-12-06  
+**Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1` (`103.267` bayt derleme OK)
+
+---
+
+## 1. Uygulanmış vs Doğrulanmış Özellikler
+
+| Sistem | Uygulama Durumu | Doğrulama Durumu | Gerçek Kanıt / Not |
+|---|---|---|---|
+| **S0 — Kurulum & Rojo** | Tamamlandı | **Doğrulandı** | `Rojo 7.7.1`, `default.project.json`, `rojo build` OK. |
+| **S1 — Dünya, Plot, Grid, Kamera** | Tamamlandı | **Doğrulandı (Tek İstemci)** | 4 plot, 12×12 grid, `ScreenPointToRay` isabeti, `StreamingEnabled = false`, `CameraType = Scriptable (FOV 26)`. |
+| **S2 — İnşaat (Ev & Kışla)** | Tamamlandı | **Ev Doğrulandı / Kışla Kısmi** | `BuildHouse2` (`ok=true, PopCap=6`), T06 çakışma/sınır/kaynak reddi doğrulandı. Kışla yerleşimi yeterli taş birikimiyle manuel test edilmeli. |
+| **S3 — Yaşayan Köy (NPC & Ekonomi)** | Tamamlandı | **Doğrulandı** | Gerçek zamanlı teslimat (`11 sn` içinde `Wood +4, Stone +3`), görev değişimi (T04), eş zamanlı 4 yetiştirme isteği (T08: `okCount=2, Pop=4/4, Food=0`), `5 sn` sonra 4 aktif işçi (T07). |
+| **S4 — Gıda, Tarla, Çağ Atlama** | Tamamlandı | **Gıda & Red Doğrulandı / Başarılı Çağ Geçişi Manuel** | `Farm_1` atama (`ok=true`), Gıda ile işçi yetiştirme (`Food 40→20`), eksik koşulda çağ reddi (`En az 2 Ev gerekli`) doğrulandı. Başarılı `Age 1 → Age 2` geçişi + çift geçiş reddi manuel Play testinde doğrulanmalı. |
+| **S4 — Kalıcı Kayıt (DataStore)** | Tamamlandı | **Doğrulanmadı (API Kapalı)** | `StudioAccessToApisNotAllowed` güvenli yakalandı (`pcall`), boş kayıtla ezme engellendi. Gerçek DataStore testi için Studio'da API Services açılmalı. |
+| **S5 — PvE Savaş (Kışla, Asker, Kamp)** | Tamamlandı | **Ön Koşullar Doğrulandı / Tam Fetih Manuel** | `EnemyCamp` oluşumu, Kışlasız asker reddi, askersiz saldırı reddi doğrulandı. Tam fetih, tek seferlik ganimet ve başarısız saldırı sonrası yeniden saldırı manuel Play testinde doğrulanmalı. |
+| **V0.0.1 Cilalama** | Tamamlandı | **Doğrulandı** | Üst barda canlı `+X/dk` üretim hızı, işçi/asker yönelim + yürüyüş sekmesi, gün ışığı. |
+
+---
+
+## 2. T01–T15 Kabul Testleri Matrisi
+
+| ID | Senaryo | Durum | Kanıt / Not |
+|---|---|---|---|
+| **T01** | Yeni oyuncu girişi (plot, kale, ev, 2 işçi, stok) | **Doğrulandı** | `Wood=60, Stone=20, Food=40, Pop=2/4, Workers=2`. |
+| **T02** | Kamera pan/zoom, Köye Dön, UI tıklama izolasyonu | **Doğrulandı** | Kullanıcı tarafından Studio Play'de onaylandı. |
+| **T03** | İşçiyi ağaca / taşa / tarlaya ata → teslimat | **Doğrulandı** | `11 sn` içinde gerçek teslimat: `Wood 60→64 (+4)`, `Stone 20→23 (+3)`. |
+| **T04** | İşçi görevini değiştir (çift üretim yok) | **Doğrulandı** | `Wood → Stone` geçişi temiz; `carryAmount = 0` sıfırlanır. |
+| **T05** | Geçerli ev inşa et | **Doğrulandı** | `BuildHouse2`: `ok=true, PopCap=6`, maliyet düştü. |
+| **T06** | Çakışma, sınır dışı, yetersiz kaynak reddi | **Doğrulandı** | Üçü de `ok=false`, kaynak ve grid değişmedi. |
+| **T07** | İşçi yetiştir / kapasite doluyken red | **Doğrulandı** | `2/4 → 4/4` (5 sn sonra 4 aktif işçi); 5. istek reddedildi. |
+| **T08** | Eş zamanlı tekrar inşaat / yetiştirme isteği | **Doğrulandı** | 4 eş zamanlı `RecruitWorker` → yalnızca `2` kabul (`Pop=4/4, Food=0`). |
+| **T09** | Normal oynanışla 2 → 10 işçiye ulaşma | **Manuel Test** | Ekonomi döngüsü çalışıyor; tam 5–12 dk oynanış testi manuel yapılmalı. |
+| **T10** | İkinci oyuncu katılımı (ayrı plot/kaynak/NPC) | **Manuel Test** | `PlotService` çoklu plot atıyor; 2-Player Test Server ile doğrulanmalı. |
+| **T11** | Başkasının NPC'sine / yapısına işlem gönderme | **Doğrulandı (NPC) / Yapısal (Bina)** | `AssignWorker("Worker_999999")` → `ok=false ("Bu işçi sana ait değil")`. `PlaceBuilding` sunucuda yalnızca oyuncunun kendi plot'unu kullanır. |
+| **T12** | Rota engeli / geçersiz kaynak | **Kapsam İçi Basit** | Sabit kaynak düğümleri düz hat rotası kullanır; geçersiz `resourceId` reddedilir. |
+| **T13** | Oyuncu ayrılır ve tekrar girer (temizlik) | **Uygulandı / Manuel Test** | `PlayerRemoving` tüm servislerde (`Combat`, `Unit`, `Building`, `Economy`, `Plot`) temizlik yapar. |
+| **T14** | Mobil emülasyon ve masaüstü | **Masaüstü Doğrulandı / Mobil Manuel** | Touch pan/pinch/tap kodlandı; `Test → Device` ile manuel doğrulanmalı. |
+| **T15** | 2 oyuncu × 10 işçi performans testi | **Manuel Test** | Studio `2 Players` oturumunda ölçülmeli. |
+
+---
+
+## 3. Manuel Doğrulama Adımları
+
+### A. DataStore Kalıcı Kayıt Testi (S4)
+1. Roblox Studio'da `Home → Game Settings → Security → Enable Studio Access to API Services` seçeneğini açın ve kaydedin.
+2. Play açın → 1 Ev inşa edin, 1 işçiyi Oduna atayın → Stop (`PlayerRemoving` kaydı yazar).
+3. Tekrar Play açın → kurduğunuz evin, kaynakların ve işçi görevinin korunduğunu doğrulayın.
+
+### B. Tam Oynanış Döngüsü (S4 Çağ Atlama + S5 PvE Fetih)
+1. Play açın (hile olmadan): 2 işçiyi Odun/Taş/Gıda'ya atayın.
+2. `50 Odun + 30 Taş` birikince **`İnşa → Kışla`** kurun.
+3. **`Ordu → + Asker Eğit`** ile 2–3 asker eğitin (`10 Odun, 25 Gıda`) ve **`Haydut Kampına Saldır`**'a basın.
+4. Kampın yıkıldığını, `+80 Odun, +50 Taş, +50 Gıda` ödülünün geldiğini ve tekrar saldırınca **"Haydut Kampı zaten fethedildi"** uyarısı verdiğini doğrulayın.
+5. `120 Odun, 60 Taş, 60 Gıda` + `2 Ev` ile **`Çağ Atla`**'ya basın: **Krallık Çağı**, altın kale çatısı ve butonun kaybolması / tekrar basılamaması doğrulanır.
+
+### C. İki Oyunculu Test (`Clients and Servers`)
+1. Studio'da `Test → Clients and Servers → 2 Players → Start`.
+2. `Player1` (`Plot #1`) ve `Player2` (`Plot #2`) ayrı plot, ayrı kaynak ve ayrı işçilerle başladığını; birbirinin arazisine inşa edemediğini doğrulayın.
+
+---
+
+## 4. V0.0.2 Son Doğrulama Sonuçları (2026-12-06 — `StudioTestHook` + Client Remotes)
+
+### Servis & Remote Seviyesi Doğrulananlar (Gerçek Canlı Çalıştırma)
+- **T12 (Geçersiz Düğüm & Boşa Çıkarma):** `AssignWorker(w1, "NonExistentNode")` → `ok=false ("Geçersiz kaynak düğümü")`; `AssignWorker(w1, "Idle")` → `ok=true, state=Idle`.
+- **10 Nüfus Kapasitesi & Kışla:** 4 Ev + Ana Kale → `PopCap=10`; `PlaceBuilding("Barracks", 4, 7)` → `ok=true`.
+- **Başarılı Çağ Geçişi & Mükerrer Red:** `AdvanceAge()` → `ok=true, Age=2 (Krallık Çağı)`, tam kesinti `W:-120, S:-60, F:-60`, kale çatısı altın `(0.85, 0.68, 0.19)`; 2. `AdvanceAge()` → `ok=false ("Zaten son çağdasın")`.
+- **PvE Savaş, Fetih & Tek Seferlik Ganimet:** 2 Asker eğitildi → `AttackCamp()` → **`9 sn`** sonra `CampHP=0`, `campConquered=true`, tam ödül `W:+80, S:+50, F:+50`, `Survivors=2`; 2. `AttackCamp()` → `ok=false ("Haydut Kampı zaten fethedildi")`.
+- **T11 (Gerçek İki Oyunculu Sahiplik — Simüle P2) & T13 (Çıkış Temizliği):** Mock Player 2 (`Plot #2`, gerçek `Worker_3`) oluşturuldu → gerçek Player 1 `Worker_3`'ü yönetmeyi denedi → `ok=false ("Bu işçi sana ait değil")`; Mock Player 2 çıkış temizliği → `PlotReleased=true, WorkersCleared=true`.
+- **Çevrim Dışı Üretim Matematiği (S4):** `PlayerStateService.ComputeOfflineGain` doğrulandı → 2 saat (%50 verim): `W:720, S:480, F:720`; 20 saat (8 saat sınırı): `28800 sn, W:2880`.
+
+### Kullanıcı Arayüzü / Manuel Doğrulama Gerekenler (MCP Dışı)
+1. **Gerçek DataStore Kayıt/Yükleme (Madde 8):** Studio'da `Home → Game Settings → Security → Enable Studio Access to API Services` açılıp Play → Ev kur → Stop → Play ile doğrulanmalıdır.
+2. **Hilesiz 2 → 10 İşçi Tam Oynanış (Madde 2 / T09):** Servis döngüsü doğrulandı; 5–12 dakikalık gerçek oyuncu arayüzü denge testi manuel yapılmalıdır.
+3. **Gerçek 2 İstemcili Test Server (T10, T15) & Mobil Emülasyon (T14):** `Test → Clients and Servers → 2 Players` ve `Test → Device` ile manuel doğrulanmalıdır.
+
+---
+
+## 5. V0.0.3 & Canlı DataStore Doğrulama Sonuçları (2026-12-06)
+
+- **Rojo Derleme:** `rojo build default.project.json` OK (`115.074` bayt).
+- **Canlı DataStore (S4) — ARTIK DOĞRULANDI:** Studio API Services açıldıktan sonra önceki oturumdaki `Krallık Çağı` ve 4 Ev (`PopCap: 10`) hatasız geri yüklendi (`0 DataStore hatası`).
+- **Ev Yükseltme (`Lv.1 → Lv.2`):** `UpgradeBuilding("House_1")` → `ok=true`, `PopCap: 10 → 12`, `WDelta: -60, SDelta: -25`, etiket `Ev Lv.2`, mavi taş çatı görseli; 2. yükseltme denemesi → `ok=false ("Bina zaten maksimum seviyede")`.
+- **Rekabet Tablosu & Köy Ziyareti:** `RequestLeaderboard` → `Count=1 (#1 Eleven · Krallık Çağı · Pop 2/12)`; `[Rekabet]` paneli ve `[Ziyaret]` kamerası eklendi.
+
+---
+
+## 6. V0.2 — F0 & F1 (Ortak Emir Altyapısı) Doğrulama Sonuçları (2026-12-06)
+
+- **Rojo Derleme:** `rojo build default.project.json` OK (`125.799` bayt).
+- **F0:** `docs/GAME_DESIGN_V0.2.md` oluşturuldu; `DEC-003` (özel 2.5D Playable King) ve `DEC-007` (Ortak Emir Altyapısı) kaydedildi.
+- **F1 Studio Play Doğrulaması (`IssueUnitCommand` — 0 script hatası):**
+  - Çoklu `Move` (`{w1, w2}`): `ok=true, applied=2, state=MovingToPoint, src=Manual, auto=false`.
+  - `HoldPosition`: `ok=true, state=Holding`.
+  - `Return`: `ok=true, state=ReturningHome`.
+  - `Gather` (`Tree_1`): `ok=true, state=MovingToResource, type=Wood`.
+  - Yetenek kontrolü (İşçiye `Attack`): `ok=false ("İşçiler saldıramaz")`.
+  - `ResumeAuto`: `ok=true, auto=true, src=Auto`.
+
+---
+
+## 7. V0.2 — F2 (Çift Kontrol Sistemi) Doğrulama Sonuçları (2026-12-06)
+
+- **Rojo Derleme:** `rojo build default.project.json` OK (`139.240` bayt).
+- **Studio Play Doğrulaması (0 script hatası):**
+  - `Mod: Basit` / `Mod: RTS` geçiş butonu aktif; mod değişiminde emirler korunur.
+  - `SimpleAutoBalance` ve `SimpleWorkerAdjust` F1 ortak emir hattını (`UnitService.IssueCommand`) kullanır.
+  - **Manuel Emir Koruması:** `HoldPosition` verilen işçi (`w1State=Holding, auto=false`) `SimpleAutoBalance` tarafından ezilmedi.
+  - **Gelişmiş RTS Modu (`InputController`):** Sol sürükle kutu seçimi (`SelectionBoxFrame` + 3D `SelectionBox`), `Shift` ekleme/çıkarma, sağ tık bağlamsal emirler (`Move`/`Gather`/`Attack`), `X` ile `Stop`.
+
+---
+
+## 8. V0.2 — F3 (RNG & Koleksiyon Temeli — Ana Bina Varyantları) Doğrulama Sonuçları (2026-12-06)
+
+- **Rojo Derleme:** `rojo build default.project.json` OK (`151.260` bayt).
+- **Studio Play Doğrulaması (0 script hatası):**
+  - `BadEquipReject`: `ok=false ("Bu varyanta sahip değilsin")`.
+  - `Roll1`: `ok=true, var=Standard, dup=true, shards=10, WDelta=-30, SDelta=-15`.
+  - `Roll2`: `ok=true, var=Standard, dup=true, shards=20, AgePreserved=true, PopPreserved=true`.
+  - `EquipStandard`: `ok=true, active=Standard` (mevcut çağ, binalar ve grid doluluğu korundu).
+
+---
+
+## 9. V0.2 — F4 (Playable King Temeli) Doğrulama Sonuçları (2026-12-06)
+
+- **Rojo Derleme:** `rojo build default.project.json` OK (`162.383` bayt).
+- **Studio Play Doğrulaması (0 script hatası):**
+  - `KingSpawned = true` (`King_<UserId>` mor pelerin + altın taç ile Plot #1'de doğdu).
+  - `KingMoveInput` ile `1.4 sn` yürüyüş: `MovedDist = 24.6` stud.
+  - `KingGather` (`Farm_1` yakınında): `ok = true, type = Food, amt = 5` doğrudan medeniyet ekonomisine eklendi (NPC otomasyonu bozulmadan devam etti).
+
+---
+
+## 10. V0.2 — F5 (Ordu Genişletmesi) & F6 (Birleşik Oynanabilirlik Testi) Sonuçları (2026-12-06)
+
+- **Rojo Derleme:** `rojo build default.project.json` OK (`165.237` bayt).
+- **F6 Birleşik Studio Play Doğrulaması (Tek Oturum, 0 Script Hatası):**
+  1. **Playable King (F4):** Yürüyüş + `KingGather` → `ok=true, type=Food, amt=5`.
+  2. **Ortak Emir & İşçi (F1/F2):** `IssueUnitCommand({w1}, "Gather", {resourceId="Tree_1"})` → `ok=true, state=MovingToResource`.
+  3. **RNG & Koleksiyon (F3):** `RollKeepVariant()` → `ok=true, var=Standard, shards=30`.
+  4. **Ordu Türleri (F5):** `TrainSoldier("Infantry")` (`ok=true`) + `TrainSoldier("Archer")` (`ok=true`), `Total=2`.
+  5. **PvE Fetih → RNG Ödül Bağlantısı (F5):** `AttackCamp()` → **`9 sn`** sonra `CampHP=0`, `ShardsDelta = +25`.

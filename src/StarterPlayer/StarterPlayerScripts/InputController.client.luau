@@ -1,0 +1,643 @@
+-- StarterPlayer/StarterPlayerScripts/InputController.client.luau
+-- Handles grid hover, cell selection, and S2 building placement preview (desktop + mobile)
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local GridMath = require(Shared:WaitForChild("GridMath"))
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local plotAssignedEvent = Remotes:WaitForChild("PlotAssigned") :: RemoteEvent
+local stateUpdatedEvent = Remotes:WaitForChild("StateUpdated") :: RemoteEvent
+local requestPlotInfoFunc = Remotes:WaitForChild("RequestPlotInfo") :: RemoteFunction
+local requestStateFunc = Remotes:WaitForChild("RequestState") :: RemoteFunction
+local placeBuildingFunc = Remotes:WaitForChild("PlaceBuilding") :: RemoteFunction
+local assignWorkerFunc = Remotes:WaitForChild("AssignWorker") :: RemoteFunction
+local issueUnitCommandFunc = Remotes:WaitForChild("IssueUnitCommand") :: RemoteFunction
+
+local localPlayer = Players.LocalPlayer
+
+local function ensureBindable(name: string): BindableEvent
+	local inst = script.Parent:FindFirstChild(name)
+	if not inst then
+		inst = Instance.new("BindableEvent")
+		inst.Name = name
+		inst.Parent = script.Parent
+	end
+	return inst :: BindableEvent
+end
+
+local cellSelectedEvent = ensureBindable("CellSelectedEvent")
+local buildModeEvent = ensureBindable("BuildModeEvent")
+local feedbackEvent = ensureBindable("FeedbackEvent")
+local controlModeEvent = ensureBindable("ControlModeEvent")
+
+local plotOccupancy: { [number]: { [string]: any } } = {}
+local currentResources = { Wood = 0, Stone = 0 }
+local activeBuildId: string? = nil
+local selectedWorkerId: string? = nil
+local controlMode = "Simple" -- "Simple" | "RTS"
+local selectedUnitIds: { [string]: Model } = {}
+local selectionBoxes: { [string]: SelectionBox } = {}
+local isPlacing = false
+
+-- RTS drag box UI
+local rtsGui = Instance.new("ScreenGui")
+rtsGui.Name = "RTSSelectionOverlay"
+rtsGui.ResetOnSpawn = false
+rtsGui.IgnoreGuiInset = false
+rtsGui.Parent = localPlayer:WaitForChild("PlayerGui")
+
+local boxFrame = Instance.new("Frame")
+boxFrame.Name = "SelectionBoxFrame"
+boxFrame.BackgroundColor3 = Color3.fromRGB(76, 217, 100)
+boxFrame.BackgroundTransparency = 0.78
+boxFrame.BorderColor3 = Color3.fromRGB(76, 217, 100)
+boxFrame.BorderSizePixel = 2
+boxFrame.Visible = false
+boxFrame.Parent = rtsGui
+
+local function clearRTSSelection()
+	for id, sb in pairs(selectionBoxes) do
+		sb:Destroy()
+		selectionBoxes[id] = nil
+	end
+	table.clear(selectedUnitIds)
+end
+
+local function addUnitToRTSSelection(unitId: string, model: Model)
+	if selectedUnitIds[unitId] then
+		return
+	end
+	selectedUnitIds[unitId] = model
+	local sb = Instance.new("SelectionBox")
+	sb.Color3 = Color3.fromRGB(76, 217, 100)
+	sb.LineThickness = 0.08
+	sb.Adornee = model
+	sb.Parent = model
+	selectionBoxes[unitId] = sb
+end
+
+local function removeUnitFromRTSSelection(unitId: string)
+	selectedUnitIds[unitId] = nil
+	if selectionBoxes[unitId] then
+		selectionBoxes[unitId]:Destroy()
+		selectionBoxes[unitId] = nil
+	end
+end
+
+local function getSelectedUnitIdList(): { string }
+	local out = {}
+	for id, model in pairs(selectedUnitIds) do
+		if model.Parent then
+			table.insert(out, id)
+		else
+			removeUnitFromRTSSelection(id)
+		end
+	end
+	return out
+end
+
+controlModeEvent.Event:Connect(function(newMode: string)
+	controlMode = newMode
+	if controlMode ~= "RTS" then
+		clearRTSSelection()
+		boxFrame.Visible = false
+	end
+end)
+
+local function cachePlotDTO(dto: any)
+	if dto and dto.plotId and dto.occupiedCells then
+		plotOccupancy[dto.plotId] = dto.occupiedCells
+	end
+end
+
+local function applyState(state: any)
+	if not state then
+		return
+	end
+	if state.resources then
+		currentResources = state.resources
+	end
+	if state.plotId and state.occupiedCells then
+		plotOccupancy[state.plotId] = state.occupiedCells
+	end
+end
+
+task.spawn(function()
+	local ok, info = pcall(function()
+		return requestPlotInfoFunc:InvokeServer()
+	end)
+	if ok and info and info.allPlots then
+		for _, dto in ipairs(info.allPlots) do
+			cachePlotDTO(dto)
+		end
+	end
+	local ok2, st = pcall(function()
+		return requestStateFunc:InvokeServer()
+	end)
+	if ok2 and st then
+		applyState(st)
+	end
+end)
+
+plotAssignedEvent.OnClientEvent:Connect(cachePlotDTO)
+stateUpdatedEvent.OnClientEvent:Connect(applyState)
+
+-- Hover tile (normal mode)
+local hoverTile = Instance.new("Part")
+hoverTile.Name = "CellHoverHighlight"
+hoverTile.Anchored = true
+hoverTile.CanCollide = false
+hoverTile.CanQuery = false
+hoverTile.CastShadow = false
+hoverTile.Material = Enum.Material.SmoothPlastic
+hoverTile.Color = Color3.fromRGB(255, 255, 255)
+hoverTile.Transparency = 0.72
+hoverTile.Size = Vector3.new(Config.CELL_SIZE - 0.2, 0.08, Config.CELL_SIZE - 0.2)
+hoverTile.Parent = nil
+
+-- Selected cell highlight (normal mode)
+local highlight = Instance.new("Part")
+highlight.Name = "CellHighlight"
+highlight.Anchored = true
+highlight.CanCollide = false
+highlight.CanQuery = false
+highlight.CastShadow = false
+highlight.Material = Enum.Material.Neon
+highlight.Transparency = 0.45
+highlight.Size = Vector3.new(Config.CELL_SIZE - 0.3, 0.12, Config.CELL_SIZE - 0.3)
+highlight.Parent = nil
+
+-- Ghost building preview (build mode)
+local ghostPart = Instance.new("Part")
+ghostPart.Name = "BuildGhostPreview"
+ghostPart.Anchored = true
+ghostPart.CanCollide = false
+ghostPart.CanQuery = false
+ghostPart.CastShadow = false
+ghostPart.Material = Enum.Material.Neon
+ghostPart.Transparency = 0.45
+ghostPart.Size = Vector3.new(Config.CELL_SIZE * 0.82, 4.2, Config.CELL_SIZE * 0.82)
+ghostPart.Parent = nil
+
+local function setBuildMode(defId: string?)
+	activeBuildId = defId
+	if defId then
+		selectedWorkerId = nil
+		hoverTile.Parent = nil
+		highlight.Parent = nil
+	else
+		ghostPart.Parent = nil
+	end
+end
+
+buildModeEvent.Event:Connect(setBuildMode)
+
+local pressStartPos: Vector2? = nil
+local rmbStartPos: Vector2? = nil
+local isBoxDragging = false
+local TAP_MAX_DELTA = 10
+
+local function getOwnUnitModels(): { { id: string, model: Model } }
+	local units = {}
+	local world = workspace:FindFirstChild("World")
+	if not world then
+		return units
+	end
+	local plots = world:FindFirstChild("Plots")
+	if plots then
+		for _, plotModel in ipairs(plots:GetChildren()) do
+			if plotModel:GetAttribute("OwnerUserId") == localPlayer.UserId then
+				local wf = plotModel:FindFirstChild("Workers")
+				if wf then
+					for _, m in ipairs(wf:GetChildren()) do
+						local wid = m:GetAttribute("WorkerId")
+						if m:IsA("Model") and type(wid) == "string" then
+							table.insert(units, { id = wid, model = m })
+						end
+					end
+				end
+			end
+		end
+	end
+	local soldiers = world:FindFirstChild("Soldiers")
+	if soldiers then
+		for _, m in ipairs(soldiers:GetChildren()) do
+			if m:IsA("Model") and m:GetAttribute("OwnerUserId") == localPlayer.UserId then
+				table.insert(units, { id = m.Name, model = m })
+			end
+		end
+	end
+	return units
+end
+
+local function selectUnitsInBox(p1: Vector2, p2: Vector2, additive: boolean)
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	if not additive then
+		clearRTSSelection()
+	end
+	local minX, maxX = math.min(p1.X, p2.X), math.max(p1.X, p2.X)
+	local minY, maxY = math.min(p1.Y, p2.Y), math.max(p1.Y, p2.Y)
+	local count = 0
+	for _, entry in ipairs(getOwnUnitModels()) do
+		if entry.model.PrimaryPart then
+			local sp, onScreen = camera:WorldToScreenPoint(entry.model.PrimaryPart.Position)
+			if onScreen and sp.X >= minX and sp.X <= maxX and sp.Y >= minY and sp.Y <= maxY then
+				addUnitToRTSSelection(entry.id, entry.model)
+				count += 1
+			end
+		end
+	end
+	local total = #getSelectedUnitIdList()
+	if total > 0 then
+		feedbackEvent:Fire({ ok = true, text = string.format("RTS: %d birim seçildi (Sağ tık ile emir ver)", total) })
+	end
+end
+
+local function issueRTSContextCommand(screenPos: Vector2)
+	local ids = getSelectedUnitIdList()
+	if #ids == 0 then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local world = workspace:FindFirstChild("World")
+	if not camera or not world then
+		return
+	end
+
+	local ray = camera:ScreenPointToRay(screenPos.X, screenPos.Y)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Include
+	rp.FilterDescendantsInstances = { world, workspace:FindFirstChild("Baseplate") }
+	local result = workspace:Raycast(ray.Origin, ray.Direction * 700, rp)
+	if not result then
+		return
+	end
+
+	-- 1. Right-click on EnemyCamp -> Attack
+	local camp = world:FindFirstChild("EnemyCamp")
+	if camp and result.Instance:IsDescendantOf(camp) then
+		local ok, res = pcall(function() return issueUnitCommandFunc:InvokeServer(ids, "Attack", nil) end)
+		if ok and res then feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "RTS: Saldırı emri verildi" else (res.reason or "Saldırı reddedildi") }) end
+		return
+	end
+
+	-- 2. Right-click on Resource cell -> Gather
+	local hit = raycastPlotCell(screenPos)
+	if hit and hit.isOwnPlot and hit.cellEntry and hit.cellEntry.kind == "Resource" then
+		local ok, res = pcall(function() return issueUnitCommandFunc:InvokeServer(ids, "Gather", { resourceId = hit.cellEntry.id }) end)
+		if ok and res then feedbackEvent:Fire({ ok = res.ok, text = if res.ok then ("RTS: " .. hit.cellEntry.label .. " toplama emri") else (res.reason or "Toplama reddedildi") }) end
+		return
+	end
+
+	-- 3. Right-click on ground -> Move
+	local ok, res = pcall(function() return issueUnitCommandFunc:InvokeServer(ids, "Move", { position = result.Position }) end)
+	if ok and res then feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "RTS: Hareket emri verildi" else (res.reason or "Hareket reddedildi") }) end
+end
+
+local function raycastPlotCell(screenPos: Vector2)
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return nil
+	end
+
+	local worldFolder = workspace:FindFirstChild("World")
+	local plotsFolder = worldFolder and worldFolder:FindFirstChild("Plots")
+	if not plotsFolder then
+		return nil
+	end
+
+	local ray = camera:ScreenPointToRay(screenPos.X, screenPos.Y)
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Include
+	rayParams.FilterDescendantsInstances = { plotsFolder }
+
+	local result = workspace:Raycast(ray.Origin, ray.Direction * 600, rayParams)
+	if not result or not result.Instance then
+		return nil
+	end
+
+	local current: Instance? = result.Instance
+	local plotModel: Model? = nil
+	while current and current ~= plotsFolder do
+		if current:IsA("Model") and current:GetAttribute("PlotId") ~= nil then
+			plotModel = current
+			break
+		end
+		current = current.Parent
+	end
+
+	if not plotModel or not plotModel.PrimaryPart then
+		return nil
+	end
+
+	local plotId = plotModel:GetAttribute("PlotId") :: number
+	local ownerUserId = (plotModel:GetAttribute("OwnerUserId") or 0) :: number
+	local ownerName = (plotModel:GetAttribute("OwnerName") or "") :: string
+	local origin = plotModel.PrimaryPart.Position
+
+	local gx, gz, inside = GridMath.worldToGrid(origin, result.Position)
+	if not inside then
+		return nil
+	end
+
+	local occMap = plotOccupancy[plotId]
+	local cellEntry = occMap and occMap[GridMath.cellKey(gx, gz)] or nil
+
+	return {
+		plotId = plotId,
+		origin = origin,
+		gx = gx,
+		gz = gz,
+		isOwnPlot = (ownerUserId == localPlayer.UserId),
+		ownerName = ownerName,
+		cellEntry = cellEntry,
+	}
+end
+
+local function canPreviewPlace(hit: any, def: any): (boolean, string?)
+	if not hit.isOwnPlot then
+		return false, "Sadece kendi plot'una inşa edebilirsin"
+	end
+	if not GridMath.isFootprintInside(hit.gx, hit.gz, def.sizeX, def.sizeZ) then
+		return false, "Grid sınırları dışında"
+	end
+	local occMap = plotOccupancy[hit.plotId] or {}
+	for dx = 0, def.sizeX - 1 do
+		for dz = 0, def.sizeZ - 1 do
+			if occMap[GridMath.cellKey(hit.gx + dx, hit.gz + dz)] ~= nil then
+				return false, "Hücre dolu"
+			end
+		end
+	end
+	if currentResources.Wood < (def.cost.Wood or 0) or currentResources.Stone < (def.cost.Stone or 0) then
+		return false, "Yetersiz kaynak"
+	end
+	return true, nil
+end
+
+local function updateGhostAt(screenPos: Vector2)
+	local def = activeBuildId and Config.BUILDINGS[activeBuildId] or nil
+	if not def then
+		ghostPart.Parent = nil
+		return
+	end
+
+	local hit = raycastPlotCell(screenPos)
+	if not hit then
+		ghostPart.Parent = nil
+		return
+	end
+
+	local ok = canPreviewPlace(hit, def)
+	ghostPart.Size = Vector3.new(Config.CELL_SIZE * def.sizeX * 0.85, 4.2, Config.CELL_SIZE * def.sizeZ * 0.85)
+	ghostPart.Color = if ok then Color3.fromRGB(76, 217, 100) else Color3.fromRGB(235, 76, 76)
+	ghostPart.Position = GridMath.footprintToWorld(hit.origin, hit.gx, hit.gz, def.sizeX, def.sizeZ, 2.6)
+	ghostPart.Parent = workspace
+end
+
+local function tryPlaceAt(screenPos: Vector2)
+	if isPlacing or not activeBuildId then
+		return
+	end
+	local def = Config.BUILDINGS[activeBuildId]
+	if not def then
+		return
+	end
+
+	local hit = raycastPlotCell(screenPos)
+	if not hit then
+		feedbackEvent:Fire({ ok = false, text = "Bir plot hücresine tıkla" })
+		return
+	end
+
+	local previewOk, previewReason = canPreviewPlace(hit, def)
+	if not previewOk then
+		feedbackEvent:Fire({ ok = false, text = previewReason or "Buraya inşa edilemez" })
+		return
+	end
+
+	isPlacing = true
+	local ok, res = pcall(function()
+		return placeBuildingFunc:InvokeServer(activeBuildId, hit.gx, hit.gz)
+	end)
+	isPlacing = false
+
+	if not ok or not res then
+		feedbackEvent:Fire({ ok = false, text = "Sunucu hatası" })
+		return
+	end
+
+	if res.state then
+		applyState(res.state)
+	end
+	if res.ok then
+		feedbackEvent:Fire({ ok = true, text = def.name .. " inşa edildi! (+2 Nüfus)" })
+		updateGhostAt(screenPos)
+	else
+		feedbackEvent:Fire({ ok = false, text = res.reason or "İnşa reddedildi" })
+	end
+end
+
+local function trySelectWorkerAt(screenPos: Vector2): boolean
+	local camera = workspace.CurrentCamera
+	local worldFolder = workspace:FindFirstChild("World")
+	local plotsFolder = worldFolder and worldFolder:FindFirstChild("Plots")
+	if not camera or not plotsFolder then
+		return false
+	end
+
+	local ray = camera:ScreenPointToRay(screenPos.X, screenPos.Y)
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Include
+	rayParams.FilterDescendantsInstances = { plotsFolder }
+
+	local result = workspace:Raycast(ray.Origin, ray.Direction * 600, rayParams)
+	if not result or not result.Instance then
+		return false
+	end
+
+	local current: Instance? = result.Instance
+	while current and current ~= plotsFolder do
+		if current:IsA("Model") and current:GetAttribute("WorkerId") ~= nil then
+			local ownerId = current:GetAttribute("OwnerUserId")
+			if ownerId == localPlayer.UserId then
+				selectedWorkerId = current:GetAttribute("WorkerId") :: string
+				feedbackEvent:Fire({ ok = true, text = "İşçi seçildi! Atamak için bir Ağaç veya Kaya'ya tıkla" })
+				return true
+			else
+				feedbackEvent:Fire({ ok = false, text = "Başka oyuncunun işçisini yönetemezsin" })
+				return true
+			end
+		end
+		current = current.Parent
+	end
+	return false
+end
+
+local function trySelectAtScreenPos(screenPos: Vector2)
+	if trySelectWorkerAt(screenPos) then
+		return
+	end
+
+	local hit = raycastPlotCell(screenPos)
+	if not hit then
+		selectedWorkerId = nil
+		highlight.Parent = nil
+		cellSelectedEvent:Fire(nil)
+		return
+	end
+
+	-- If a worker is selected and player clicks a resource on their own plot, assign!
+	if selectedWorkerId and hit.isOwnPlot and hit.cellEntry and hit.cellEntry.kind == "Resource" then
+		local wid = selectedWorkerId
+		selectedWorkerId = nil
+		local ok, res = pcall(function()
+			return assignWorkerFunc:InvokeServer(wid, hit.cellEntry.id)
+		end)
+		if ok and res and res.ok then
+			feedbackEvent:Fire({ ok = true, text = "İşçi " .. hit.cellEntry.label .. " görevine atandı!" })
+		else
+			feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Atama başarısız" })
+		end
+		return
+	end
+
+	selectedWorkerId = nil
+
+	if not hit.isOwnPlot then
+		highlight.Color = Color3.fromRGB(255, 179, 64)
+	elseif hit.cellEntry ~= nil then
+		highlight.Color = Color3.fromRGB(80, 170, 255)
+	else
+		highlight.Color = Color3.fromRGB(76, 217, 100)
+	end
+
+	highlight.Position = GridMath.gridToWorld(hit.origin, hit.gx, hit.gz, 0.58)
+	highlight.Parent = workspace
+
+	cellSelectedEvent:Fire({
+		plotId = hit.plotId,
+		gx = hit.gx,
+		gz = hit.gz,
+		isOwnPlot = hit.isOwnPlot,
+		ownerName = hit.ownerName,
+		cellStatus = if hit.cellEntry then hit.cellEntry.label else "Boş",
+		cellKind = if hit.cellEntry then hit.cellEntry.kind else nil,
+		cellId = if hit.cellEntry then hit.cellEntry.id else nil,
+	})
+end
+
+UserInputService.InputChanged:Connect(function(input, gameProcessed)
+	if gameProcessed then
+		hoverTile.Parent = nil
+		ghostPart.Parent = nil
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseMovement then
+		local pos = Vector2.new(input.Position.X, input.Position.Y)
+		if controlMode == "RTS" and not activeBuildId and pressStartPos then
+			local delta = (pos - pressStartPos).Magnitude
+			if delta > TAP_MAX_DELTA then
+				isBoxDragging = true
+				local minX = math.min(pressStartPos.X, pos.X)
+				local minY = math.min(pressStartPos.Y, pos.Y)
+				boxFrame.Position = UDim2.fromOffset(minX, minY)
+				boxFrame.Size = UDim2.fromOffset(math.abs(pos.X - pressStartPos.X), math.abs(pos.Y - pressStartPos.Y))
+				boxFrame.Visible = true
+				return
+			end
+		end
+		if activeBuildId then
+			hoverTile.Parent = nil
+			updateGhostAt(pos)
+		else
+			ghostPart.Parent = nil
+			local hit = raycastPlotCell(pos)
+			if hit then
+				hoverTile.Position = GridMath.gridToWorld(hit.origin, hit.gx, hit.gz, 0.55)
+				hoverTile.Parent = workspace
+			else
+				hoverTile.Parent = nil
+			end
+		end
+	end
+end)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.Escape then
+		if activeBuildId then buildModeEvent:Fire(nil) end
+		if controlMode == "RTS" then clearRTSSelection() end
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.X and controlMode == "RTS" then
+		local ids = getSelectedUnitIdList()
+		if #ids > 0 then
+			pcall(function() issueUnitCommandFunc:InvokeServer(ids, "Stop", nil) end)
+			feedbackEvent:Fire({ ok = true, text = "RTS: Dur emri verildi" })
+		end
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseButton2 and controlMode == "RTS" and not activeBuildId then
+		rmbStartPos = Vector2.new(input.Position.X, input.Position.Y)
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch
+	then
+		pressStartPos = Vector2.new(input.Position.X, input.Position.Y)
+		isBoxDragging = false
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input, gameProcessed)
+	if input.UserInputType == Enum.UserInputType.MouseButton2 and rmbStartPos then
+		local endPos = Vector2.new(input.Position.X, input.Position.Y)
+		local dist = (endPos - rmbStartPos).Magnitude
+		rmbStartPos = nil
+		if not gameProcessed and dist <= TAP_MAX_DELTA and controlMode == "RTS" and not activeBuildId then
+			issueRTSContextCommand(endPos)
+		end
+		return
+	end
+	if gameProcessed or not pressStartPos then
+		pressStartPos = nil
+		isBoxDragging = false
+		boxFrame.Visible = false
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch
+	then
+		local startPos = pressStartPos
+		local endPos = Vector2.new(input.Position.X, input.Position.Y)
+		local wasBox = isBoxDragging
+		pressStartPos = nil
+		isBoxDragging = false
+		boxFrame.Visible = false
+		if wasBox and controlMode == "RTS" and not activeBuildId then
+			local shift = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+			selectUnitsInBox(startPos, endPos, shift)
+			return
+		end
+		if (endPos - startPos).Magnitude <= TAP_MAX_DELTA then
+			if activeBuildId then
+				tryPlaceAt(endPos)
+			elseif controlMode == "RTS" then
+				local shift = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift)
+				selectUnitsInBox(endPos - Vector2.new(18, 18), endPos + Vector2.new(18, 18), shift)
+			else
+				trySelectAtScreenPos(endPos)
+			end
+		end
+	end
+end)

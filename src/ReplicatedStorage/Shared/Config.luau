@@ -1,0 +1,199 @@
+-- ReplicatedStorage/Shared/Config.luau
+-- Shared configuration for world, plots, grid, camera, buildings, workers, resources, and ages (S4)
+
+local Config = {}
+
+Config.GRID_SIZE = 12
+Config.CELL_SIZE = 6
+Config.PLOT_SIZE = Config.GRID_SIZE * Config.CELL_SIZE
+
+local OFFSET = 58
+Config.PLOT_ORIGINS = {
+	Vector3.new(-OFFSET, 0, -OFFSET),
+	Vector3.new(OFFSET, 0, -OFFSET),
+	Vector3.new(-OFFSET, 0, OFFSET),
+	Vector3.new(OFFSET, 0, OFFSET),
+}
+
+Config.CAMERA = {
+	FOV = 26,
+	YAW_DEG = 45,
+	PITCH_DEG = 45,
+	DEFAULT_DISTANCE = 200,
+	MIN_DISTANCE = 100,
+	MAX_DISTANCE = 320,
+	ZOOM_STEP = 18,
+	PAN_SPEED = 85,
+	SMOOTHNESS = 12,
+	PAN_BOUNDS = {
+		MinX = -140,
+		MaxX = 140,
+		MinZ = -140,
+		MaxZ = 140,
+	},
+}
+
+Config.STARTING_RESOURCES = {
+	Wood = 60,
+	Stone = 20,
+	Food = 40,
+}
+
+Config.BUILDINGS = {
+	Keep = {
+		id = "Keep",
+		name = "Ana Kale",
+		sizeX = 2,
+		sizeZ = 2,
+		populationBonus = 2,
+		cost = { Wood = 0, Stone = 0, Food = 0 },
+		buildable = false,
+	},
+	House = {
+		id = "House",
+		name = "Ev",
+		sizeX = 1,
+		sizeZ = 1,
+		populationBonus = 2,
+		cost = { Wood = 40, Stone = 10, Food = 0 },
+		upgradeCost = { Wood = 60, Stone = 25, Food = 0 },
+		maxLevel = 2,
+		buildable = true,
+	},
+	Barracks = {
+		id = "Barracks",
+		name = "Kışla",
+		sizeX = 1,
+		sizeZ = 1,
+		populationBonus = 0,
+		cost = { Wood = 50, Stone = 30, Food = 0 },
+		buildable = true,
+	},
+}
+
+Config.WORKER = {
+	STARTING_COUNT = 2,
+	RECRUIT_COST = { Wood = 0, Stone = 0, Food = 20 },
+	RECRUIT_TIME = 5,
+	MOVE_SPEED = 12,
+	WOOD_GATHER_TIME = 3.0,
+	WOOD_CARRY_AMOUNT = 4,
+	STONE_GATHER_TIME = 4.0,
+	STONE_CARRY_AMOUNT = 3,
+	FOOD_GATHER_TIME = 3.0,
+	FOOD_CARRY_AMOUNT = 4,
+}
+
+Config.RESOURCE_NODES = {
+	Tree_1 = { id = "Tree_1", resourceType = "Wood", gx = 2, gz = 2 },
+	Tree_2 = { id = "Tree_2", resourceType = "Wood", gx = 3, gz = 2 },
+	Rock_1 = { id = "Rock_1", resourceType = "Stone", gx = 11, gz = 2 },
+	Rock_2 = { id = "Rock_2", resourceType = "Stone", gx = 11, gz = 11 },
+	Farm_1 = { id = "Farm_1", resourceType = "Food", gx = 2, gz = 11 },
+}
+
+Config.AGES = {
+	[1] = {
+		id = 1,
+		name = "Yerleşim Çağı",
+	},
+	[2] = {
+		id = 2,
+		name = "Krallık Çağı",
+		cost = { Wood = 120, Stone = 60, Food = 60 },
+		minHouses = 2,
+	},
+}
+
+Config.OFFLINE = {
+	MAX_SECONDS = 8 * 3600, -- 8 hours cap
+	EFFICIENCY = 0.5,       -- 50% offline efficiency
+	RATES_PER_MIN = {
+		Wood = 12,
+		Stone = 8,
+		Food = 12,
+	},
+}
+
+Config.SOLDIER = {
+	RECRUIT_COST = { Wood = 10, Stone = 0, Food = 25 },
+	MAX_HP = 60,
+	DAMAGE = 15,
+	ATTACK_INTERVAL = 1.0,
+	RANGE = 8,
+	MOVE_SPEED = 14,
+}
+
+Config.SOLDIER_TYPES = {
+	Infantry = {
+		id = "Infantry",
+		name = "Piyade",
+		defaultSquad = 1,
+		cost = { Wood = 10, Stone = 0, Food = 25 },
+		maxHp = 70,
+		damage = 14,
+		attackInterval = 1.0,
+		range = 8,
+		moveSpeed = 14,
+		armorColor = Color3.fromRGB(196, 52, 52),
+	},
+	Archer = {
+		id = "Archer",
+		name = "Okçu",
+		defaultSquad = 2,
+		cost = { Wood = 20, Stone = 0, Food = 20 },
+		maxHp = 40,
+		damage = 12,
+		attackInterval = 0.85,
+		range = 22,
+		moveSpeed = 15,
+		armorColor = Color3.fromRGB(54, 148, 86),
+	},
+}
+
+Config.ENEMY_CAMP = {
+	POSITION = Vector3.new(0, 0.5, 0),
+	MAX_HP = 120,
+	DAMAGE = 8,
+	ATTACK_INTERVAL = 1.2,
+	REWARD = { Wood = 80, Stone = 50, Food = 50 },
+}
+
+Config.RNG = {
+	ROLL_COST = { Wood = 30, Stone = 15, Food = 0 },
+	DUPLICATE_SHARDS = 10,
+	KEEP_VARIANTS = {
+		Standard = {
+			id = "Standard",
+			category = "KeepVariant",
+			name = "Standart Yerleşim",
+			rarity = "Common",
+			weight = 60,
+			bonusText = "Standart",
+			bannerColor = Color3.fromRGB(224, 72, 72),
+			modifiers = { productionMult = 1.0, soldierCostMult = 1.0 },
+		},
+		Economy = {
+			id = "Economy",
+			category = "KeepVariant",
+			name = "Ekonomi Yerleşimi",
+			rarity = "Rare",
+			weight = 25,
+			bonusText = "+%25 Üretim",
+			bannerColor = Color3.fromRGB(64, 198, 96),
+			modifiers = { productionMult = 1.25, soldierCostMult = 1.0 },
+		},
+		Military = {
+			id = "Military",
+			category = "KeepVariant",
+			name = "Askeri Yerleşim",
+			rarity = "Epic",
+			weight = 15,
+			bonusText = "-%20 Asker Maliyeti",
+			bannerColor = Color3.fromRGB(168, 64, 224),
+			modifiers = { productionMult = 1.0, soldierCostMult = 0.8 },
+		},
+	},
+}
+
+return Config

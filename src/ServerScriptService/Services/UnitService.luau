@@ -1,0 +1,579 @@
+-- ServerScriptService/Services/UnitService.luau
+-- Server-authoritative worker NPCs: idle, move, gather, return, deposit, and recruiting
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local GridMath = require(Shared:WaitForChild("GridMath"))
+local UnitCommands = require(Shared:WaitForChild("UnitCommands"))
+
+local PlotService = require(script.Parent.PlotService)
+local EconomyService = require(script.Parent.EconomyService)
+local BuildingService = require(script.Parent.BuildingService)
+local RNGService = require(script.Parent.RNGService)
+
+local UnitService = {}
+
+type WorkerRecord = {
+	id: string,
+	index: number,
+	ownerUserId: number,
+	plotId: number,
+	plotOrigin: Vector3,
+	state: string, -- "Idle" | "MovingToResource" | "Gathering" | "Returning" | "MovingToPoint" | "ReturningHome" | "Holding"
+	activeOrder: string,
+	orderSource: string, -- "Auto" | "Manual"
+	autoEnabled: boolean,
+	moveTargetPos: Vector3?,
+	targetResourceId: string?,
+	resourceType: string?, -- "Wood" | "Stone"
+	targetWorldPos: Vector3?,
+	dropoffWorldPos: Vector3,
+	carryAmount: number,
+	gatherTimer: number,
+	pos: Vector3,
+	model: Model,
+	bodyPart: Part,
+	badgeLabel: TextLabel,
+}
+
+local playerWorkers: { [number]: { WorkerRecord } } = {}
+local pendingRecruits: { [number]: number } = {}
+local nextWorkerSeq = 0
+local onStateChangedCallback: ((Player) -> ())? = nil
+local loopStarted = false
+
+local function makePart(props: { [string]: any }): Part
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.CanCollide = false
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	for k, v in pairs(props) do
+		(part :: any)[k] = v
+	end
+	return part
+end
+
+local function updateWorkerVisual(w: WorkerRecord)
+	if w.resourceType == "Wood" then
+		w.bodyPart.Color = Color3.fromRGB(62, 168, 86)
+	elseif w.resourceType == "Stone" then
+		w.bodyPart.Color = Color3.fromRGB(96, 134, 198)
+	elseif w.resourceType == "Food" then
+		w.bodyPart.Color = Color3.fromRGB(224, 186, 56)
+	else
+		w.bodyPart.Color = Color3.fromRGB(224, 178, 72)
+	end
+
+	local statusText = "Boşta"
+	if w.state == "MovingToResource" then
+		statusText = if w.resourceType == "Wood"
+			then "Oduna gidiyor"
+			elseif w.resourceType == "Stone" then "Taşa gidiyor"
+			else "Tarlaya gidiyor"
+	elseif w.state == "Gathering" then
+		statusText = if w.resourceType == "Wood"
+			then "Odun kesiyor"
+			elseif w.resourceType == "Stone" then "Taş kazıyor"
+			else "Hasat yapıyor"
+	elseif w.state == "Returning" then
+		statusText = string.format("Taşıyor (+%d)", w.carryAmount)
+	elseif w.state == "MovingToPoint" then
+		statusText = "Yürüyor"
+	elseif w.state == "ReturningHome" then
+		statusText = "Köye dönüyor"
+	elseif w.state == "Holding" then
+		statusText = "Pozisyon tutuyor"
+	end
+	w.badgeLabel.Text = "#" .. tostring(w.index) .. " · " .. statusText
+end
+
+local function spawnWorkerModel(plotModel: Model, workerId: string, ownerUserId: number, pos: Vector3): (Model, Part, TextLabel)
+	local workersFolder = plotModel:FindFirstChild("Workers")
+	if not workersFolder then
+		workersFolder = Instance.new("Folder")
+		workersFolder.Name = "Workers"
+		workersFolder.Parent = plotModel
+	end
+
+	local model = Instance.new("Model")
+	model.Name = workerId
+	model:SetAttribute("WorkerId", workerId)
+	model:SetAttribute("OwnerUserId", ownerUserId)
+
+	local body = makePart({
+		Name = "Body",
+		Size = Vector3.new(1.8, 2.4, 1.4),
+		Position = pos + Vector3.new(0, 1.2, 0),
+		Color = Color3.fromRGB(224, 178, 72),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+
+	local head = makePart({
+		Name = "Head",
+		Size = Vector3.new(1.3, 1.3, 1.3),
+		Position = body.Position + Vector3.new(0, 1.85, 0),
+		Color = Color3.fromRGB(246, 214, 180),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "WorkerBadge"
+	billboard.Size = UDim2.fromOffset(115, 24)
+	billboard.StudsOffset = Vector3.new(0, 2.2, 0)
+	billboard.AlwaysOnTop = true
+	billboard.MaxDistance = 260
+	billboard.Parent = head
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundColor3 = Color3.fromRGB(20, 26, 36)
+	label.BackgroundTransparency = 0.25
+	label.TextColor3 = Color3.fromRGB(245, 248, 255)
+	label.Font = Enum.Font.GothamSemibold
+	label.TextSize = 11
+	label.Text = "Boşta"
+	label.Parent = billboard
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = label
+
+	model.PrimaryPart = body
+	model.Parent = workersFolder
+	return model, body, label
+end
+
+local function spawnOneWorker(player: Player)
+	local plot = PlotService.GetPlotForPlayer(player)
+	if not plot then
+		return nil
+	end
+	local plotModel = workspace:FindFirstChild("World")
+		and workspace.World:FindFirstChild("Plots")
+		and workspace.World.Plots:FindFirstChild("Plot_" .. tostring(plot.plotId))
+	if not plotModel or not plotModel:IsA("Model") then
+		return nil
+	end
+
+	local list = playerWorkers[player.UserId]
+	if not list then
+		list = {}
+		playerWorkers[player.UserId] = list
+	end
+
+	nextWorkerSeq += 1
+	local workerId = "Worker_" .. tostring(nextWorkerSeq)
+	local idx = #list + 1
+
+	-- Spawn slightly in front of Keep so workers don't stack on top of each other
+	local angle = (idx - 1) * 0.9
+	local dropoff = plot.origin + Vector3.new(0, 0.5, 8)
+	local spawnPos = dropoff + Vector3.new(math.cos(angle) * 3.5, 0, math.sin(angle) * 2.5)
+
+	local model, bodyPart, badgeLabel = spawnWorkerModel(plotModel, workerId, player.UserId, spawnPos)
+	local record: WorkerRecord = {
+		id = workerId,
+		index = idx,
+		ownerUserId = player.UserId,
+		plotId = plot.plotId,
+		plotOrigin = plot.origin,
+		state = "Idle",
+		activeOrder = "Stop",
+		orderSource = UnitCommands.Source.Auto,
+		autoEnabled = true,
+		moveTargetPos = nil,
+		targetResourceId = nil,
+		resourceType = nil,
+		targetWorldPos = nil,
+		dropoffWorldPos = dropoff,
+		carryAmount = 0,
+		gatherTimer = 0,
+		pos = spawnPos,
+		model = model,
+		bodyPart = bodyPart,
+		badgeLabel = badgeLabel,
+	}
+	updateWorkerVisual(record)
+	table.insert(list, record)
+	return record
+end
+
+local function stepSimulation(dt: number)
+	local speed = Config.WORKER.MOVE_SPEED
+	for userId, list in pairs(playerWorkers) do
+		local player = Players:GetPlayerByUserId(userId)
+		if not player then
+			continue
+		end
+
+		local stateDirty = false
+		for _, w in ipairs(list) do
+			if w.state == "MovingToResource" and w.targetWorldPos then
+				local toTarget = w.targetWorldPos - w.pos
+				local dist = toTarget.Magnitude
+				local step = speed * dt
+				if dist <= step + 0.5 then
+					w.pos = w.targetWorldPos
+					w.state = "Gathering"
+					w.gatherTimer = if w.resourceType == "Wood"
+						then Config.WORKER.WOOD_GATHER_TIME
+						elseif w.resourceType == "Stone" then Config.WORKER.STONE_GATHER_TIME
+						else Config.WORKER.FOOD_GATHER_TIME
+					updateWorkerVisual(w)
+					stateDirty = true
+				else
+					w.pos += toTarget.Unit * step
+				end
+				local bob = math.abs(math.sin(os.clock() * 10 + w.index)) * 0.25
+				local p = w.pos + Vector3.new(0, 1.2 + bob, 0)
+				w.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(toTarget.X, 0, toTarget.Z)))
+			elseif w.state == "Gathering" then
+				w.gatherTimer -= dt
+				if w.gatherTimer <= 0 then
+					w.carryAmount = if w.resourceType == "Wood"
+						then Config.WORKER.WOOD_CARRY_AMOUNT
+						elseif w.resourceType == "Stone" then Config.WORKER.STONE_CARRY_AMOUNT
+						else Config.WORKER.FOOD_CARRY_AMOUNT
+					w.state = "Returning"
+					updateWorkerVisual(w)
+					stateDirty = true
+				end
+			elseif w.state == "Returning" then
+				local toDrop = w.dropoffWorldPos - w.pos
+				local dist = toDrop.Magnitude
+				local step = speed * dt
+				if dist <= step + 0.5 then
+					w.pos = w.dropoffWorldPos
+					-- Deposit resources atomically
+					if w.carryAmount > 0 then
+						local mult = RNGService.GetModifiers(player).productionMult
+						local finalAmt = math.max(1, math.round(w.carryAmount * mult))
+						if w.resourceType == "Wood" then
+							EconomyService.AddResources(player, finalAmt, 0, 0)
+						elseif w.resourceType == "Stone" then
+							EconomyService.AddResources(player, 0, finalAmt, 0)
+						elseif w.resourceType == "Food" then
+							EconomyService.AddResources(player, 0, 0, finalAmt)
+						end
+						w.carryAmount = 0
+					end
+					w.state = "MovingToResource"
+					updateWorkerVisual(w)
+					stateDirty = true
+				else
+					w.pos += toDrop.Unit * step
+				end
+				local bob = math.abs(math.sin(os.clock() * 10 + w.index)) * 0.25
+				local p = w.pos + Vector3.new(0, 1.2 + bob, 0)
+				w.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(toDrop.X, 0, toDrop.Z)))
+			elseif w.state == "MovingToPoint" and w.moveTargetPos then
+				local toPt = w.moveTargetPos - w.pos
+				local dist = toPt.Magnitude
+				local step = speed * dt
+				if dist <= step + 0.4 then
+					w.pos = w.moveTargetPos
+					w.moveTargetPos = nil
+					w.state = "Idle"
+					updateWorkerVisual(w)
+					stateDirty = true
+				else
+					w.pos += toPt.Unit * step
+					local bob = math.abs(math.sin(os.clock() * 10 + w.index)) * 0.25
+					local p = w.pos + Vector3.new(0, 1.2 + bob, 0)
+					w.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(toPt.X, 0, toPt.Z)))
+				end
+			elseif w.state == "ReturningHome" then
+				local toDrop = w.dropoffWorldPos - w.pos
+				local dist = toDrop.Magnitude
+				local step = speed * dt
+				if dist <= step + 0.5 then
+					w.pos = w.dropoffWorldPos
+					w.state = "Idle"
+					updateWorkerVisual(w)
+					stateDirty = true
+				else
+					w.pos += toDrop.Unit * step
+					local bob = math.abs(math.sin(os.clock() * 10 + w.index)) * 0.25
+					local p = w.pos + Vector3.new(0, 1.2 + bob, 0)
+					w.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(toDrop.X, 0, toDrop.Z)))
+				end
+			end
+		end
+
+		if stateDirty and onStateChangedCallback then
+			onStateChangedCallback(player)
+		end
+	end
+end
+
+function UnitService.Start(onStateChanged: (Player) -> ())
+	onStateChangedCallback = onStateChanged
+	if not loopStarted then
+		loopStarted = true
+		RunService.Heartbeat:Connect(stepSimulation)
+	end
+end
+
+function UnitService.InitPlayer(player: Player, savedWorkers: { any }?)
+	playerWorkers[player.UserId] = {}
+	pendingRecruits[player.UserId] = 0
+	if savedWorkers and #savedWorkers > 0 then
+		for _, sw in ipairs(savedWorkers) do
+			local rec = spawnOneWorker(player)
+			if rec and sw.targetResourceId and Config.RESOURCE_NODES[sw.targetResourceId] then
+				UnitService.AssignWorker(player, rec.id, sw.targetResourceId)
+			end
+		end
+	else
+		for _ = 1, Config.WORKER.STARTING_COUNT do
+			spawnOneWorker(player)
+		end
+	end
+end
+
+function UnitService.CleanupPlayer(player: Player)
+	local list = playerWorkers[player.UserId]
+	if list then
+		for _, w in ipairs(list) do
+			if w.model then
+				w.model:Destroy()
+			end
+		end
+	end
+	playerWorkers[player.UserId] = nil
+	pendingRecruits[player.UserId] = nil
+end
+
+function UnitService.GetPopulationUsed(player: Player): number
+	local list = playerWorkers[player.UserId]
+	local active = if list then #list else 0
+	local pending = pendingRecruits[player.UserId] or 0
+	return active + pending
+end
+
+function UnitService.GetWorkersSummary(player: Player)
+	local list = playerWorkers[player.UserId] or {}
+	local out = {}
+	for _, w in ipairs(list) do
+		table.insert(out, {
+			id = w.id,
+			index = w.index,
+			state = w.state,
+			activeOrder = w.activeOrder,
+			orderSource = w.orderSource,
+			autoEnabled = w.autoEnabled,
+			resourceType = w.resourceType,
+			targetResourceId = w.targetResourceId,
+		})
+	end
+	return out, (pendingRecruits[player.UserId] or 0)
+end
+
+function UnitService.IssueCommand(
+	player: Player,
+	workerId: any,
+	commandType: string,
+	payload: any?,
+	source: string?
+): (boolean, string?)
+	if type(workerId) ~= "string" then
+		return false, "Geçersiz birim kimliği"
+	end
+	local list = playerWorkers[player.UserId]
+	if not list then
+		return false, "İşçi bulunamadı"
+	end
+
+	local worker: WorkerRecord? = nil
+	for _, w in ipairs(list) do
+		if w.id == workerId then
+			worker = w
+			break
+		end
+	end
+	if not worker then
+		return false, "Bu işçi sana ait değil"
+	end
+
+	local cmdSource = source or UnitCommands.Source.Manual
+	-- Automation must NEVER override an active manual order
+	if cmdSource == UnitCommands.Source.Auto and not worker.autoEnabled then
+		return false, "Manuel emir devam ediyor"
+	end
+
+	if commandType == UnitCommands.Type.ResumeAuto then
+		worker.autoEnabled = true
+		worker.orderSource = UnitCommands.Source.Auto
+		updateWorkerVisual(worker)
+		return true, nil
+	elseif commandType == UnitCommands.Type.Stop or commandType == UnitCommands.Type.HoldPosition then
+		worker.carryAmount = 0
+		worker.gatherTimer = 0
+		worker.targetResourceId = nil
+		worker.resourceType = nil
+		worker.targetWorldPos = nil
+		worker.moveTargetPos = nil
+		worker.activeOrder = commandType
+		worker.orderSource = cmdSource
+		worker.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
+		worker.state = if commandType == UnitCommands.Type.HoldPosition then "Holding" else "Idle"
+		updateWorkerVisual(worker)
+		return true, nil
+	elseif commandType == UnitCommands.Type.Return then
+		worker.carryAmount = 0
+		worker.gatherTimer = 0
+		worker.targetResourceId = nil
+		worker.resourceType = nil
+		worker.targetWorldPos = nil
+		worker.moveTargetPos = nil
+		worker.activeOrder = commandType
+		worker.orderSource = cmdSource
+		worker.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
+		worker.state = "ReturningHome"
+		updateWorkerVisual(worker)
+		return true, nil
+	elseif commandType == UnitCommands.Type.Move then
+		local pos = payload and payload.position
+		if typeof(pos) ~= "Vector3" then
+			return false, "Geçersiz hedef konum"
+		end
+		worker.carryAmount = 0
+		worker.gatherTimer = 0
+		worker.targetResourceId = nil
+		worker.resourceType = nil
+		worker.targetWorldPos = nil
+		worker.moveTargetPos = Vector3.new(pos.X, 0.5, pos.Z)
+		worker.activeOrder = commandType
+		worker.orderSource = cmdSource
+		worker.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
+		worker.state = "MovingToPoint"
+		updateWorkerVisual(worker)
+		return true, nil
+	elseif commandType == UnitCommands.Type.Gather then
+		local resourceId = payload and payload.resourceId
+		local resDef = type(resourceId) == "string" and Config.RESOURCE_NODES[resourceId]
+		if not resDef then
+			return false, "Geçersiz kaynak düğümü"
+		end
+		worker.carryAmount = 0
+		worker.gatherTimer = 0
+		worker.moveTargetPos = nil
+		worker.targetResourceId = resDef.id
+		worker.resourceType = resDef.resourceType
+		worker.targetWorldPos = GridMath.gridToWorld(worker.plotOrigin, resDef.gx, resDef.gz, 0.5)
+		worker.activeOrder = commandType
+		worker.orderSource = cmdSource
+		worker.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
+		worker.state = "MovingToResource"
+		updateWorkerVisual(worker)
+		return true, nil
+	elseif commandType == UnitCommands.Type.Attack then
+		return false, "İşçiler saldıramaz"
+	end
+
+	return false, "Desteklenmeyen emir"
+end
+
+function UnitService.AssignWorker(player: Player, workerId: any, resourceId: any): (boolean, string?)
+	if resourceId == nil or resourceId == "Idle" then
+		return UnitService.IssueCommand(player, workerId, UnitCommands.Type.Stop, nil, UnitCommands.Source.Manual)
+	end
+	return UnitService.IssueCommand(player, workerId, UnitCommands.Type.Gather, { resourceId = resourceId }, UnitCommands.Source.Manual)
+end
+
+local DEFAULT_NODE_BY_TYPE = {
+	Wood = "Tree_1",
+	Stone = "Rock_1",
+	Food = "Farm_1",
+}
+
+function UnitService.SimpleAdjustResource(player: Player, resourceType: any, delta: any): (boolean, string?)
+	local nodeId = type(resourceType) == "string" and DEFAULT_NODE_BY_TYPE[resourceType]
+	if not nodeId or type(delta) ~= "number" or delta == 0 then
+		return false, "Geçersiz parametre"
+	end
+	local list = playerWorkers[player.UserId]
+	if not list or #list == 0 then
+		return false, "İşçi yok"
+	end
+
+	if delta > 0 then
+		-- Prefer Idle workers first, then any autoEnabled worker on another resource
+		for _, w in ipairs(list) do
+			if w.state == "Idle" and w.resourceType == nil then
+				return UnitService.IssueCommand(player, w.id, UnitCommands.Type.Gather, { resourceId = nodeId }, UnitCommands.Source.Auto)
+			end
+		end
+		return false, "Boşta işçi yok"
+	else
+		for _, w in ipairs(list) do
+			if w.resourceType == resourceType then
+				return UnitService.IssueCommand(player, w.id, UnitCommands.Type.Stop, nil, UnitCommands.Source.Auto)
+			end
+		end
+		return false, "Bu kaynakta çalışan işçi yok"
+	end
+end
+
+function UnitService.SimpleAutoBalance(player: Player): (boolean, string?)
+	local list = playerWorkers[player.UserId]
+	if not list or #list == 0 then
+		return false, "İşçi yok"
+	end
+	local cycle = { "Tree_1", "Rock_1", "Farm_1" }
+	local idx = 0
+	local assigned = 0
+	for _, w in ipairs(list) do
+		-- Never overwrite workers with active manual orders
+		if w.autoEnabled or w.state == "Idle" then
+			idx += 1
+			local nodeId = cycle[((idx - 1) % #cycle) + 1]
+			local ok = UnitService.IssueCommand(player, w.id, UnitCommands.Type.Gather, { resourceId = nodeId }, UnitCommands.Source.Auto)
+			if ok then
+				assigned += 1
+			end
+		end
+	end
+	return assigned > 0, if assigned > 0 then nil else "Dengelenebilir işçi yok"
+end
+
+function UnitService.RecruitWorker(player: Player): (boolean, string?)
+	local popUsed = UnitService.GetPopulationUsed(player)
+	local popCap = BuildingService.GetPopulationCapacity(player)
+	if popUsed >= popCap then
+		return false, "Nüfus kapasitesi dolu (Yeni ev inşa et)"
+	end
+
+	if not EconomyService.TrySpend(player, Config.WORKER.RECRUIT_COST) then
+		return false, "Yetersiz gıda (20 Gıda gerekli)"
+	end
+
+	-- Reserve capacity immediately (no yield between check and reservation)
+	pendingRecruits[player.UserId] = (pendingRecruits[player.UserId] or 0) + 1
+	local userId = player.UserId
+
+	task.delay(Config.WORKER.RECRUIT_TIME, function()
+		if not pendingRecruits[userId] then
+			return -- Player left before training completed
+		end
+		pendingRecruits[userId] = math.max(0, pendingRecruits[userId] - 1)
+		local p = Players:GetPlayerByUserId(userId)
+		if p then
+			spawnOneWorker(p)
+			if onStateChangedCallback then
+				onStateChangedCallback(p)
+			end
+		end
+	end)
+
+	return true, nil
+end
+
+return UnitService

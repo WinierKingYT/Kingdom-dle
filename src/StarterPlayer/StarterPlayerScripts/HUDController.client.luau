@@ -1,0 +1,968 @@
+-- StarterPlayer/StarterPlayerScripts/HUDController.client.luau
+-- S2 HUD: resources, population capacity, build panel, selection/feedback readout, [Köye Dön]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local plotAssignedEvent = Remotes:WaitForChild("PlotAssigned") :: RemoteEvent
+local stateUpdatedEvent = Remotes:WaitForChild("StateUpdated") :: RemoteEvent
+local requestPlotInfoFunc = Remotes:WaitForChild("RequestPlotInfo") :: RemoteFunction
+local requestStateFunc = Remotes:WaitForChild("RequestState") :: RemoteFunction
+local assignWorkerFunc = Remotes:WaitForChild("AssignWorker") :: RemoteFunction
+local recruitWorkerFunc = Remotes:WaitForChild("RecruitWorker") :: RemoteFunction
+local advanceAgeFunc = Remotes:WaitForChild("AdvanceAge") :: RemoteFunction
+local trainSoldierFunc = Remotes:WaitForChild("TrainSoldier") :: RemoteFunction
+local attackCampFunc = Remotes:WaitForChild("AttackCamp") :: RemoteFunction
+local upgradeBuildingFunc = Remotes:WaitForChild("UpgradeBuilding") :: RemoteFunction
+local issueUnitCommandFunc = Remotes:WaitForChild("IssueUnitCommand") :: RemoteFunction
+local simpleWorkerAdjustFunc = Remotes:WaitForChild("SimpleWorkerAdjust") :: RemoteFunction
+local simpleAutoBalanceFunc = Remotes:WaitForChild("SimpleAutoBalance") :: RemoteFunction
+local rollKeepVariantFunc = Remotes:WaitForChild("RollKeepVariant") :: RemoteFunction
+local equipKeepVariantFunc = Remotes:WaitForChild("EquipKeepVariant") :: RemoteFunction
+local kingGatherFunc = Remotes:WaitForChild("KingGather") :: RemoteFunction
+local requestLeaderboardFunc = Remotes:WaitForChild("RequestLeaderboard") :: RemoteFunction
+local leaderboardUpdatedEvent = Remotes:WaitForChild("LeaderboardUpdated") :: RemoteEvent
+
+local focusEvent = script.Parent:WaitForChild("FocusPlotEvent") :: BindableEvent
+local cellSelectedEvent = script.Parent:WaitForChild("CellSelectedEvent") :: BindableEvent
+local buildModeEvent = script.Parent:WaitForChild("BuildModeEvent") :: BindableEvent
+local feedbackEvent = script.Parent:WaitForChild("FeedbackEvent") :: BindableEvent
+local controlModeEvent = script.Parent:WaitForChild("ControlModeEvent") :: BindableEvent
+local kingModeEvent = script.Parent:WaitForChild("KingModeEvent") :: BindableEvent
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "IdleKingdomsHUD"
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = false
+screenGui.Parent = playerGui
+
+local function addCorner(inst: GuiObject, radius: number)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = inst
+end
+
+-- Top resource & plot bar
+local topBar = Instance.new("Frame")
+topBar.Name = "TopBar"
+topBar.Size = UDim2.new(1, -24, 0, 46)
+topBar.Position = UDim2.new(0, 12, 0, 10)
+topBar.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
+topBar.BackgroundTransparency = 0.16
+topBar.Parent = screenGui
+addCorner(topBar, 10)
+
+local topLabel = Instance.new("TextLabel")
+topLabel.Name = "StatusText"
+topLabel.Size = UDim2.new(1, -24, 1, 0)
+topLabel.Position = UDim2.new(0, 12, 0, 0)
+topLabel.BackgroundTransparency = 1
+topLabel.TextXAlignment = Enum.TextXAlignment.Left
+topLabel.Font = Enum.Font.GothamSemibold
+topLabel.TextSize = 15
+topLabel.TextColor3 = Color3.fromRGB(240, 244, 250)
+topLabel.Text = "Yerleşim | Odun: -- | Taş: -- | Nüfus: 0/4"
+topLabel.Parent = topBar
+
+-- Contextual [Yükselt Lv.2] button (shown when own Lv.1 House is selected)
+local upgradeBtn = Instance.new("TextButton")
+upgradeBtn.Name = "UpgradeHouseButton"
+upgradeBtn.Size = UDim2.new(0, 230, 0, 42)
+upgradeBtn.Position = UDim2.new(0, 12, 1, -106)
+upgradeBtn.BackgroundColor3 = Color3.fromRGB(58, 124, 214)
+upgradeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+upgradeBtn.Font = Enum.Font.GothamBold
+upgradeBtn.TextSize = 13
+upgradeBtn.Text = "Evi Yükselt Lv.2 (60 Odun, 25 Taş)"
+upgradeBtn.Visible = false
+upgradeBtn.Parent = screenGui
+addCorner(upgradeBtn, 8)
+
+-- Playable King toggle button (independent of Simple/RTS mode)
+local kingBtn = Instance.new("TextButton")
+kingBtn.Name = "KingModeButton"
+kingBtn.Size = UDim2.new(0, 126, 0, 34)
+kingBtn.Position = UDim2.new(1, -482, 0, 64)
+kingBtn.BackgroundColor3 = Color3.fromRGB(98, 42, 152)
+kingBtn.TextColor3 = Color3.fromRGB(255, 244, 210)
+kingBtn.Font = Enum.Font.GothamBold
+kingBtn.TextSize = 13
+kingBtn.Text = "Kral: Kapalı (K)"
+kingBtn.Parent = screenGui
+addCorner(kingBtn, 8)
+
+local kingGatherBtn = Instance.new("TextButton")
+kingGatherBtn.Name = "KingGatherButton"
+kingGatherBtn.Size = UDim2.new(0, 146, 0, 42)
+kingGatherBtn.Position = UDim2.new(0.5, -73, 1, -110)
+kingGatherBtn.BackgroundColor3 = Color3.fromRGB(118, 48, 178)
+kingGatherBtn.TextColor3 = Color3.fromRGB(255, 240, 182)
+kingGatherBtn.Font = Enum.Font.GothamBold
+kingGatherBtn.TextSize = 14
+kingGatherBtn.Text = "Kaynak Topla (E)"
+kingGatherBtn.Visible = false
+kingGatherBtn.Parent = screenGui
+addCorner(kingGatherBtn, 10)
+
+local isKingActive = false
+local function toggleKingMode()
+	isKingActive = not isKingActive
+	kingBtn.Text = if isKingActive then "Kral: Aktif (K)" else "Kral: Kapalı (K)"
+	kingBtn.BackgroundColor3 = if isKingActive then Color3.fromRGB(148, 68, 214) else Color3.fromRGB(98, 42, 152)
+	kingGatherBtn.Visible = isKingActive
+	kingModeEvent:Fire(isKingActive)
+	feedbackEvent:Fire({
+		ok = true,
+		text = if isKingActive
+			then "Kral Kontrolü: WASD ile yürü, kaynağa yaklaşıp E ile topla (NPC'ler çalışmaya devam eder)"
+			else "Serbest Medeniyet Kamerasına dönüldü",
+	})
+end
+
+local function doKingGather()
+	local ok, res = pcall(function() return kingGatherFunc:InvokeServer() end)
+	if ok and res and res.ok and res.gained then
+		feedbackEvent:Fire({ ok = true, text = string.format("Kral +%d %s topladı!", res.gained.amount, res.gained.resourceType) })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Toplanamadı" })
+	end
+end
+
+kingBtn.Activated:Connect(toggleKingMode)
+kingGatherBtn.Activated:Connect(doKingGather)
+
+game:GetService("UserInputService").InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode == Enum.KeyCode.K then
+		toggleKingMode()
+	elseif input.KeyCode == Enum.KeyCode.E and isKingActive then
+		doKingGather()
+	end
+end)
+
+-- RNG & Collection panel (top-right toggle)
+local rngBtn = Instance.new("TextButton")
+rngBtn.Name = "RNGToggleButton"
+rngBtn.Size = UDim2.new(0, 88, 0, 34)
+rngBtn.Position = UDim2.new(1, -348, 0, 64)
+rngBtn.BackgroundColor3 = Color3.fromRGB(132, 62, 186)
+rngBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+rngBtn.Font = Enum.Font.GothamBold
+rngBtn.TextSize = 13
+rngBtn.Text = "RNG"
+rngBtn.Parent = screenGui
+addCorner(rngBtn, 8)
+
+local rngPanel = Instance.new("Frame")
+rngPanel.Name = "RNGPanel"
+rngPanel.Size = UDim2.new(0, 310, 0, 230)
+rngPanel.Position = UDim2.new(1, -322, 0, 104)
+rngPanel.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
+rngPanel.BackgroundTransparency = 0.1
+rngPanel.Visible = false
+rngPanel.Parent = screenGui
+addCorner(rngPanel, 10)
+
+local rngOddsLabel = Instance.new("TextLabel")
+rngOddsLabel.Size = UDim2.new(1, -16, 0, 34)
+rngOddsLabel.Position = UDim2.new(0, 8, 0, 6)
+rngOddsLabel.BackgroundTransparency = 1
+rngOddsLabel.TextWrapped = true
+rngOddsLabel.Font = Enum.Font.Gotham
+rngOddsLabel.TextSize = 11
+rngOddsLabel.TextColor3 = Color3.fromRGB(210, 220, 236)
+rngOddsLabel.Text = "Oranlar: Standart %60 · Ekonomi %25 (+%25 Üretim) · Askeri %15 (-%20 Asker)"
+rngOddsLabel.Parent = rngPanel
+
+local rollBtn = Instance.new("TextButton")
+rollBtn.Name = "RollKeepButton"
+rollBtn.Size = UDim2.new(1, -16, 0, 36)
+rollBtn.Position = UDim2.new(0, 8, 0, 44)
+rollBtn.BackgroundColor3 = Color3.fromRGB(148, 68, 206)
+rollBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+rollBtn.Font = Enum.Font.GothamBold
+rollBtn.TextSize = 13
+rollBtn.Text = "Roll Yap (30 Odun, 15 Taş)"
+rollBtn.Parent = rngPanel
+addCorner(rollBtn, 8)
+
+local shardsLabel = Instance.new("TextLabel")
+shardsLabel.Size = UDim2.new(1, -16, 0, 20)
+shardsLabel.Position = UDim2.new(0, 8, 0, 84)
+shardsLabel.BackgroundTransparency = 1
+shardsLabel.Font = Enum.Font.GothamSemibold
+shardsLabel.TextSize = 12
+shardsLabel.TextColor3 = Color3.fromRGB(235, 204, 110)
+shardsLabel.Text = "Parça (Shard): 0"
+shardsLabel.Parent = rngPanel
+
+local variantButtons: { [string]: TextButton } = {}
+for idx, vid in ipairs({ "Standard", "Economy", "Military" }) do
+	local def = Config.RNG.KEEP_VARIANTS[vid]
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, -16, 0, 34)
+	b.Position = UDim2.new(0, 8, 0, 108 + (idx - 1) * 38)
+	b.BackgroundColor3 = Color3.fromRGB(40, 48, 64)
+	b.TextColor3 = Color3.fromRGB(240, 244, 250)
+	b.Font = Enum.Font.GothamSemibold
+	b.TextSize = 12
+	b.Text = def.name .. " (" .. def.bonusText .. ")"
+	b.Parent = rngPanel
+	addCorner(b, 6)
+	b.Activated:Connect(function()
+		local ok, res = pcall(function() return equipKeepVariantFunc:InvokeServer(vid) end)
+		if ok and res and res.ok then
+			feedbackEvent:Fire({ ok = true, text = def.name .. " aktif edildi!" })
+		else
+			feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Kuşanılamadı" })
+		end
+	end)
+	variantButtons[vid] = b
+end
+
+rngBtn.Activated:Connect(function()
+	compPanel.Visible = false
+	rngPanel.Visible = not rngPanel.Visible
+end)
+
+rollBtn.Activated:Connect(function()
+	local ok, res = pcall(function() return rollKeepVariantFunc:InvokeServer() end)
+	if ok and res and res.ok and res.roll then
+		local r = res.roll
+		local msg = if r.isDuplicate
+			then string.format("Roll: %s (Tekrar · +%d Parça)", r.variantName, r.shardsGained)
+			else string.format("Yeni Varyant Açıldı: %s (%s)!", r.variantName, r.rarity)
+		feedbackEvent:Fire({ ok = true, text = msg })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Roll başarısız" })
+	end
+end)
+
+-- Control Mode toggle button (Simple <-> RTS)
+local modeBtn = Instance.new("TextButton")
+modeBtn.Name = "ControlModeButton"
+modeBtn.Size = UDim2.new(0, 120, 0, 34)
+modeBtn.Position = UDim2.new(1, -252, 0, 64)
+modeBtn.BackgroundColor3 = Color3.fromRGB(44, 68, 96)
+modeBtn.TextColor3 = Color3.fromRGB(240, 244, 255)
+modeBtn.Font = Enum.Font.GothamBold
+modeBtn.TextSize = 13
+modeBtn.Text = "Mod: Basit"
+modeBtn.Parent = screenGui
+addCorner(modeBtn, 8)
+
+local currentControlMode = "Simple"
+modeBtn.Activated:Connect(function()
+	currentControlMode = if currentControlMode == "Simple" then "RTS" else "Simple"
+	modeBtn.Text = if currentControlMode == "Simple" then "Mod: Basit" else "Mod: RTS"
+	modeBtn.BackgroundColor3 = if currentControlMode == "Simple" then Color3.fromRGB(44, 68, 96) else Color3.fromRGB(52, 134, 78)
+	controlModeEvent:Fire(currentControlMode)
+	feedbackEvent:Fire({
+		ok = true,
+		text = if currentControlMode == "RTS"
+			then "Gelişmiş RTS Modu: Sol sürükle kutu seçimi, Sağ tık emir, X dur"
+			else "Basit Kontrol Modu aktif (Mevcut emirler korundu)",
+	})
+end)
+
+-- Competition / Leaderboard panel (top-right toggle)
+local compBtn = Instance.new("TextButton")
+compBtn.Name = "CompetitionToggleButton"
+compBtn.Size = UDim2.new(0, 112, 0, 34)
+compBtn.Position = UDim2.new(1, -124, 0, 64)
+compBtn.BackgroundColor3 = Color3.fromRGB(36, 46, 66)
+compBtn.TextColor3 = Color3.fromRGB(240, 244, 255)
+compBtn.Font = Enum.Font.GothamBold
+compBtn.TextSize = 13
+compBtn.Text = "Rekabet"
+compBtn.Parent = screenGui
+addCorner(compBtn, 8)
+
+local compPanel = Instance.new("Frame")
+compPanel.Name = "CompetitionPanel"
+compPanel.Size = UDim2.new(0, 310, 0, 200)
+compPanel.Position = UDim2.new(1, -322, 0, 104)
+compPanel.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
+compPanel.BackgroundTransparency = 0.12
+compPanel.Visible = false
+compPanel.Parent = screenGui
+addCorner(compPanel, 10)
+
+local compScroll = Instance.new("ScrollingFrame")
+compScroll.Size = UDim2.new(1, -12, 1, -12)
+compScroll.Position = UDim2.new(0, 6, 0, 6)
+compScroll.BackgroundTransparency = 1
+compScroll.BorderSizePixel = 0
+compScroll.ScrollBarThickness = 4
+compScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+compScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+compScroll.Parent = compPanel
+
+local compLayout = Instance.new("UIListLayout")
+compLayout.Padding = UDim.new(0, 6)
+compLayout.Parent = compScroll
+
+local selectedHouseId: string? = nil
+
+-- Bottom-left selection / feedback readout
+local infoBox = Instance.new("Frame")
+infoBox.Name = "SelectionInfo"
+infoBox.Size = UDim2.new(0, 340, 0, 44)
+infoBox.Position = UDim2.new(0, 12, 1, -56)
+infoBox.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
+infoBox.BackgroundTransparency = 0.18
+infoBox.Parent = screenGui
+addCorner(infoBox, 10)
+
+local infoLabel = Instance.new("TextLabel")
+infoLabel.Name = "InfoText"
+infoLabel.Size = UDim2.new(1, -20, 1, 0)
+infoLabel.Position = UDim2.new(0, 10, 0, 0)
+infoLabel.BackgroundTransparency = 1
+infoLabel.TextXAlignment = Enum.TextXAlignment.Left
+infoLabel.Font = Enum.Font.Gotham
+infoLabel.TextSize = 14
+infoLabel.TextColor3 = Color3.fromRGB(226, 232, 240)
+infoLabel.Text = "Hücre seçmek için plot'a tıkla veya İnşa'yı aç"
+infoLabel.Parent = infoBox
+
+-- Build panel (hidden until [İnşa] clicked)
+local buildPanel = Instance.new("Frame")
+buildPanel.Name = "BuildPanel"
+buildPanel.Size = UDim2.new(0, 260, 0, 158)
+buildPanel.Position = UDim2.new(1, -272, 1, -224)
+buildPanel.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
+buildPanel.BackgroundTransparency = 0.12
+buildPanel.Visible = false
+buildPanel.Parent = screenGui
+addCorner(buildPanel, 10)
+
+local houseDef = Config.BUILDINGS.House
+local houseBtn = Instance.new("TextButton")
+houseBtn.Name = "BuildHouseButton"
+houseBtn.Size = UDim2.new(1, -16, 0, 42)
+houseBtn.Position = UDim2.new(0, 8, 0, 8)
+houseBtn.BackgroundColor3 = Color3.fromRGB(48, 156, 92)
+houseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+houseBtn.Font = Enum.Font.GothamBold
+houseBtn.TextSize = 13
+houseBtn.Text = string.format("Ev (%d Odun, %d Taş · +%d Nüfus)", houseDef.cost.Wood, houseDef.cost.Stone, houseDef.populationBonus)
+houseBtn.Parent = buildPanel
+addCorner(houseBtn, 8)
+
+local barracksDef = Config.BUILDINGS.Barracks
+local barracksBtn = Instance.new("TextButton")
+barracksBtn.Name = "BuildBarracksButton"
+barracksBtn.Size = UDim2.new(1, -16, 0, 42)
+barracksBtn.Position = UDim2.new(0, 8, 0, 56)
+barracksBtn.BackgroundColor3 = Color3.fromRGB(168, 56, 56)
+barracksBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+barracksBtn.Font = Enum.Font.GothamBold
+barracksBtn.TextSize = 13
+barracksBtn.Text = string.format("Kışla (%d Odun, %d Taş)", barracksDef.cost.Wood, barracksDef.cost.Stone)
+barracksBtn.Parent = buildPanel
+addCorner(barracksBtn, 8)
+
+local cancelBtn = Instance.new("TextButton")
+cancelBtn.Name = "CancelBuildButton"
+cancelBtn.Size = UDim2.new(1, -16, 0, 38)
+cancelBtn.Position = UDim2.new(0, 8, 0, 108)
+cancelBtn.BackgroundColor3 = Color3.fromRGB(92, 98, 112)
+cancelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+cancelBtn.Font = Enum.Font.GothamSemibold
+cancelBtn.TextSize = 14
+cancelBtn.Text = "İptal (ESC)"
+cancelBtn.Parent = buildPanel
+addCorner(cancelBtn, 8)
+
+-- Worker panel (hidden until [İşçiler] clicked)
+local workerPanel = Instance.new("Frame")
+workerPanel.Name = "WorkerPanel"
+workerPanel.Size = UDim2.new(0, 290, 0, 260)
+workerPanel.Position = UDim2.new(1, -302, 1, -326)
+workerPanel.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
+workerPanel.BackgroundTransparency = 0.12
+workerPanel.Visible = false
+workerPanel.Parent = screenGui
+addCorner(workerPanel, 10)
+
+local recruitBtn = Instance.new("TextButton")
+recruitBtn.Name = "RecruitWorkerButton"
+recruitBtn.Size = UDim2.new(1, -16, 0, 36)
+recruitBtn.Position = UDim2.new(0, 8, 0, 8)
+recruitBtn.BackgroundColor3 = Color3.fromRGB(214, 146, 42)
+recruitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+recruitBtn.Font = Enum.Font.GothamBold
+recruitBtn.TextSize = 13
+recruitBtn.Text = string.format("+ İşçi Yetiştir (%d Gıda · %dsn)", Config.WORKER.RECRUIT_COST.Food, Config.WORKER.RECRUIT_TIME)
+recruitBtn.Parent = workerPanel
+addCorner(recruitBtn, 8)
+
+-- Simple Control quick bar (Auto-balance + Wood/Stone/Food +/-)
+local autoBalBtn = Instance.new("TextButton")
+autoBalBtn.Name = "AutoBalanceButton"
+autoBalBtn.Size = UDim2.new(1, -16, 0, 30)
+autoBalBtn.Position = UDim2.new(0, 8, 0, 50)
+autoBalBtn.BackgroundColor3 = Color3.fromRGB(54, 128, 214)
+autoBalBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+autoBalBtn.Font = Enum.Font.GothamBold
+autoBalBtn.TextSize = 12
+autoBalBtn.Text = "Otomatik Dengeli Dağıt"
+autoBalBtn.Parent = workerPanel
+addCorner(autoBalBtn, 6)
+autoBalBtn.Activated:Connect(function()
+	local ok, res = pcall(function() return simpleAutoBalanceFunc:InvokeServer() end)
+	if ok and res then feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "İşçiler dengeli dağıtıldı" else (res.reason or "Dağıtılamadı") }) end
+end)
+
+local simpleCountsLabel = Instance.new("TextLabel")
+simpleCountsLabel.Size = UDim2.new(1, -16, 0, 20)
+simpleCountsLabel.Position = UDim2.new(0, 8, 0, 84)
+simpleCountsLabel.BackgroundTransparency = 1
+simpleCountsLabel.Font = Enum.Font.GothamSemibold
+simpleCountsLabel.TextSize = 12
+simpleCountsLabel.TextColor3 = Color3.fromRGB(210, 224, 240)
+simpleCountsLabel.Text = "Boşta: 0 | Odun: 0 | Taş: 0 | Gıda: 0"
+simpleCountsLabel.Parent = workerPanel
+
+local workerScroll = Instance.new("ScrollingFrame")
+workerScroll.Name = "WorkerList"
+workerScroll.Size = UDim2.new(1, -16, 1, -114)
+workerScroll.Position = UDim2.new(0, 8, 0, 108)
+workerScroll.BackgroundTransparency = 1
+workerScroll.BorderSizePixel = 0
+workerScroll.ScrollBarThickness = 5
+workerScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+workerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+workerScroll.Parent = workerPanel
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 6)
+listLayout.Parent = workerScroll
+
+-- Bottom-right action buttons: [İşçiler], [İnşa], [Köye Dön]
+-- Army panel (hidden until [Ordu] clicked)
+local armyPanel = Instance.new("Frame")
+armyPanel.Name = "ArmyPanel"
+armyPanel.Size = UDim2.new(0, 270, 0, 212)
+armyPanel.Position = UDim2.new(1, -282, 1, -278)
+armyPanel.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
+armyPanel.BackgroundTransparency = 0.12
+armyPanel.Visible = false
+armyPanel.Parent = screenGui
+addCorner(armyPanel, 10)
+
+local armyStatusLabel = Instance.new("TextLabel")
+armyStatusLabel.Size = UDim2.new(1, -16, 0, 44)
+armyStatusLabel.Position = UDim2.new(0, 8, 0, 8)
+armyStatusLabel.BackgroundTransparency = 1
+armyStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+armyStatusLabel.TextWrapped = true
+armyStatusLabel.Font = Enum.Font.GothamSemibold
+armyStatusLabel.TextSize = 12
+armyStatusLabel.TextColor3 = Color3.fromRGB(240, 244, 250)
+armyStatusLabel.Text = "Piyade: 0 · Okçu: 0 | Kamp: 120/120"
+armyStatusLabel.Parent = armyPanel
+
+local trainBtn = Instance.new("TextButton")
+trainBtn.Name = "TrainInfantryButton"
+trainBtn.Size = UDim2.new(1, -16, 0, 38)
+trainBtn.Position = UDim2.new(0, 8, 0, 56)
+trainBtn.BackgroundColor3 = Color3.fromRGB(186, 62, 62)
+trainBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+trainBtn.Font = Enum.Font.GothamBold
+trainBtn.TextSize = 13
+trainBtn.Text = "+ Piyade Eğit (10 Odun, 25 Gıda)"
+trainBtn.Parent = armyPanel
+addCorner(trainBtn, 8)
+
+local trainArcherBtn = Instance.new("TextButton")
+trainArcherBtn.Name = "TrainArcherButton"
+trainArcherBtn.Size = UDim2.new(1, -16, 0, 38)
+trainArcherBtn.Position = UDim2.new(0, 8, 0, 100)
+trainArcherBtn.BackgroundColor3 = Color3.fromRGB(54, 148, 86)
+trainArcherBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+trainArcherBtn.Font = Enum.Font.GothamBold
+trainArcherBtn.TextSize = 13
+trainArcherBtn.Text = "+ Okçu Eğit (20 Odun, 20 Gıda)"
+trainArcherBtn.Parent = armyPanel
+addCorner(trainArcherBtn, 8)
+
+local attackBtn = Instance.new("TextButton")
+attackBtn.Name = "AttackCampButton"
+attackBtn.Size = UDim2.new(1, -16, 0, 42)
+attackBtn.Position = UDim2.new(0, 8, 0, 152)
+attackBtn.BackgroundColor3 = Color3.fromRGB(214, 104, 38)
+attackBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+attackBtn.Font = Enum.Font.GothamBold
+attackBtn.TextSize = 14
+attackBtn.Text = "Haydut Kampına Saldır"
+attackBtn.Parent = armyPanel
+addCorner(attackBtn, 8)
+
+local ageBtn = Instance.new("TextButton")
+ageBtn.Name = "AdvanceAgeButton"
+ageBtn.Size = UDim2.new(0, 110, 0, 46)
+ageBtn.Position = UDim2.new(1, -636, 1, -58)
+ageBtn.BackgroundColor3 = Color3.fromRGB(154, 86, 212)
+ageBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ageBtn.Font = Enum.Font.GothamBold
+ageBtn.TextSize = 15
+ageBtn.Text = "Çağ Atla"
+ageBtn.Parent = screenGui
+addCorner(ageBtn, 10)
+
+local armyBtn = Instance.new("TextButton")
+armyBtn.Name = "ArmyToggleButton"
+armyBtn.Size = UDim2.new(0, 108, 0, 46)
+armyBtn.Position = UDim2.new(1, -518, 1, -58)
+armyBtn.BackgroundColor3 = Color3.fromRGB(178, 54, 54)
+armyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+armyBtn.Font = Enum.Font.GothamBold
+armyBtn.TextSize = 16
+armyBtn.Text = "Ordu"
+armyBtn.Parent = screenGui
+addCorner(armyBtn, 10)
+
+local workersBtn = Instance.new("TextButton")
+workersBtn.Name = "WorkersToggleButton"
+workersBtn.Size = UDim2.new(0, 116, 0, 46)
+workersBtn.Position = UDim2.new(1, -400, 1, -58)
+workersBtn.BackgroundColor3 = Color3.fromRGB(214, 146, 42)
+workersBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+workersBtn.Font = Enum.Font.GothamBold
+workersBtn.TextSize = 16
+workersBtn.Text = "İşçiler"
+workersBtn.Parent = screenGui
+addCorner(workersBtn, 10)
+
+local buildBtn = Instance.new("TextButton")
+buildBtn.Name = "BuildToggleButton"
+buildBtn.Size = UDim2.new(0, 116, 0, 46)
+buildBtn.Position = UDim2.new(1, -276, 1, -58)
+buildBtn.BackgroundColor3 = Color3.fromRGB(48, 156, 92)
+buildBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+buildBtn.Font = Enum.Font.GothamBold
+buildBtn.TextSize = 16
+buildBtn.Text = "İnşa"
+buildBtn.Parent = screenGui
+addCorner(buildBtn, 10)
+
+local homeBtn = Instance.new("TextButton")
+homeBtn.Name = "ReturnHomeButton"
+homeBtn.Size = UDim2.new(0, 140, 0, 46)
+homeBtn.Position = UDim2.new(1, -152, 1, -58)
+homeBtn.BackgroundColor3 = Color3.fromRGB(54, 128, 214)
+homeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+homeBtn.Font = Enum.Font.GothamBold
+homeBtn.TextSize = 16
+homeBtn.Text = "Köye Dön (H)"
+homeBtn.Parent = screenGui
+addCorner(homeBtn, 10)
+
+local currentPlotId: number? = nil
+local currentState = { resources = { Wood = 0, Stone = 0, Food = 0 }, popUsed = 0, popCap = 4, age = 1, ageName = "Yerleşim Çağı" }
+
+local function refreshTopBar()
+	local ageTag = currentState.ageName or "Yerleşim Çağı"
+	local wRate, sRate, fRate = 0, 0, 0
+	for _, w in ipairs(currentState.workers or {}) do
+		if w.resourceType == "Wood" then
+			wRate += Config.OFFLINE.RATES_PER_MIN.Wood
+		elseif w.resourceType == "Stone" then
+			sRate += Config.OFFLINE.RATES_PER_MIN.Stone
+		elseif w.resourceType == "Food" then
+			fRate += Config.OFFLINE.RATES_PER_MIN.Food
+		end
+	end
+	topLabel.Text = string.format(
+		"%s  |  Odun: %d (+%d/dk)  |  Taş: %d (+%d/dk)  |  Gıda: %d (+%d/dk)  |  Nüfus: %d/%d",
+		ageTag,
+		currentState.resources.Wood or 0, wRate,
+		currentState.resources.Stone or 0, sRate,
+		currentState.resources.Food or 0, fRate,
+		currentState.popUsed or 0,
+		currentState.popCap or 4
+	)
+	ageBtn.Visible = (currentState.age or 1) < #Config.AGES
+end
+
+homeBtn.Activated:Connect(function()
+	focusEvent:Fire()
+end)
+
+buildBtn.Activated:Connect(function()
+	workerPanel.Visible = false
+	armyPanel.Visible = false
+	buildPanel.Visible = not buildPanel.Visible
+	if not buildPanel.Visible then
+		buildModeEvent:Fire(nil)
+	end
+end)
+
+workersBtn.Activated:Connect(function()
+	buildPanel.Visible = false
+	armyPanel.Visible = false
+	buildModeEvent:Fire(nil)
+	workerPanel.Visible = not workerPanel.Visible
+end)
+
+armyBtn.Activated:Connect(function()
+	buildPanel.Visible = false
+	workerPanel.Visible = false
+	buildModeEvent:Fire(nil)
+	armyPanel.Visible = not armyPanel.Visible
+end)
+
+barracksBtn.Activated:Connect(function()
+	buildModeEvent:Fire("Barracks")
+	infoLabel.TextColor3 = Color3.fromRGB(255, 196, 160)
+	infoLabel.Text = "İnşaat modu: Kışla yerleştirmek için boş bir hücreye tıkla"
+end)
+
+trainBtn.Activated:Connect(function()
+	local ok, res = pcall(function()
+		return trainSoldierFunc:InvokeServer("Infantry")
+	end)
+	if ok and res and res.ok then
+		feedbackEvent:Fire({ ok = true, text = "Yeni Piyade eğitildi!" })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Piyade eğitilemedi" })
+	end
+end)
+
+trainArcherBtn.Activated:Connect(function()
+	local ok, res = pcall(function()
+		return trainSoldierFunc:InvokeServer("Archer")
+	end)
+	if ok and res and res.ok then
+		feedbackEvent:Fire({ ok = true, text = "Yeni Okçu eğitildi!" })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Okçu eğitilemedi" })
+	end
+end)
+
+attackBtn.Activated:Connect(function()
+	local ok, res = pcall(function()
+		return attackCampFunc:InvokeServer()
+	end)
+	if ok and res and res.ok then
+		feedbackEvent:Fire({ ok = true, text = "Askerler Haydut Kampına yürüyüşe geçti!" })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Saldırı başlatılamadı" })
+	end
+end)
+
+ageBtn.Activated:Connect(function()
+	local ok, res = pcall(function()
+		return advanceAgeFunc:InvokeServer()
+	end)
+	if ok and res and res.ok then
+		feedbackEvent:Fire({ ok = true, text = "Krallık Çağı'na geçildi!" })
+	else
+		local nextAge = Config.AGES[2]
+		local hint = string.format(" (%d Odun, %d Taş, %d Gıda, %d Ev)", nextAge.cost.Wood, nextAge.cost.Stone, nextAge.cost.Food, nextAge.minHouses)
+		feedbackEvent:Fire({ ok = false, text = ((res and res.reason) or "Çağ atlanamadı") .. hint })
+	end
+end)
+
+recruitBtn.Activated:Connect(function()
+	local ok, res = pcall(function()
+		return recruitWorkerFunc:InvokeServer()
+	end)
+	if ok and res and res.ok then
+		feedbackEvent:Fire({ ok = true, text = "Yeni işçi yetiştiriliyor (5 sn)..." })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "İşçi yetiştirilemedi" })
+	end
+end)
+
+houseBtn.Activated:Connect(function()
+	buildModeEvent:Fire("House")
+	infoLabel.TextColor3 = Color3.fromRGB(160, 235, 180)
+	infoLabel.Text = "İnşaat modu: Ev yerleştirmek için boş bir hücreye tıkla"
+end)
+
+cancelBtn.Activated:Connect(function()
+	buildPanel.Visible = false
+	buildModeEvent:Fire(nil)
+	infoLabel.TextColor3 = Color3.fromRGB(226, 232, 240)
+	infoLabel.Text = "İnşaat modu kapatıldı"
+end)
+
+buildModeEvent.Event:Connect(function(defId)
+	if not defId then
+		buildPanel.Visible = false
+	end
+end)
+
+feedbackEvent.Event:Connect(function(fb)
+	if not fb then
+		return
+	end
+	infoLabel.TextColor3 = if fb.ok
+		then Color3.fromRGB(120, 235, 145)
+		else Color3.fromRGB(255, 128, 128)
+	infoLabel.Text = fb.text or ""
+end)
+
+compBtn.Activated:Connect(function()
+	compPanel.Visible = not compPanel.Visible
+end)
+
+upgradeBtn.Activated:Connect(function()
+	if not selectedHouseId then
+		return
+	end
+	local ok, res = pcall(function()
+		return upgradeBuildingFunc:InvokeServer(selectedHouseId)
+	end)
+	if ok and res and res.ok then
+		upgradeBtn.Visible = false
+		selectedHouseId = nil
+		feedbackEvent:Fire({ ok = true, text = "Ev Lv.2'ye yükseltildi! (+2 Nüfus)" })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Yükseltme başarısız" })
+	end
+end)
+
+local function refreshLeaderboard(rows: { any })
+	for _, c in ipairs(compScroll:GetChildren()) do
+		if c:IsA("Frame") then
+			c:Destroy()
+		end
+	end
+	for rank, r in ipairs(rows or {}) do
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -6, 0, 42)
+		row.BackgroundColor3 = Color3.fromRGB(34, 42, 56)
+		row.Parent = compScroll
+		addCorner(row, 6)
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -82, 1, 0)
+		lbl.Position = UDim2.new(0, 8, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextWrapped = true
+		lbl.Font = Enum.Font.GothamSemibold
+		lbl.TextSize = 11
+		lbl.TextColor3 = Color3.fromRGB(235, 240, 248)
+		lbl.Text = string.format("#%d %s · %s\nNüfus:%d/%d · Asker:%d · +%d/dk",
+			rank, r.displayName, r.ageName, r.popUsed, r.popCap, r.soldierCount, r.prodPerMin)
+		lbl.Parent = row
+
+		local visitBtn = Instance.new("TextButton")
+		visitBtn.Size = UDim2.new(0, 68, 0, 28)
+		visitBtn.Position = UDim2.new(1, -74, 0.5, -14)
+		visitBtn.BackgroundColor3 = Color3.fromRGB(54, 128, 214)
+		visitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		visitBtn.Font = Enum.Font.GothamBold
+		visitBtn.TextSize = 11
+		visitBtn.Text = "Ziyaret"
+		visitBtn.Parent = row
+		addCorner(visitBtn, 6)
+		visitBtn.Activated:Connect(function()
+			focusEvent:Fire(r.origin)
+		end)
+	end
+end
+
+cellSelectedEvent.Event:Connect(function(sel)
+	infoLabel.TextColor3 = Color3.fromRGB(226, 232, 240)
+	upgradeBtn.Visible = false
+	selectedHouseId = nil
+	if not sel then
+		infoLabel.Text = "Hücre seçmek için plot'a tıkla"
+		return
+	end
+	if sel.isOwnPlot and sel.cellKind == "Building" and sel.cellId and string.sub(sel.cellId, 1, 6) == "House_" and sel.cellStatus == "Ev" then
+		selectedHouseId = sel.cellId
+		upgradeBtn.Visible = true
+	end
+	local ownerTag = if sel.isOwnPlot
+		then "Kendi Köyün"
+		elseif sel.ownerName ~= "" then (sel.ownerName .. " Köyü")
+		else "Boş Arazi"
+	local statusTag = sel.cellStatus or "Boş"
+	infoLabel.Text = string.format("Plot #%d · (%d, %d) · %s · %s", sel.plotId, sel.gx, sel.gz, statusTag, ownerTag)
+end)
+
+local function applyPlotData(plotData: any)
+	if plotData and plotData.plotId then
+		currentPlotId = plotData.plotId
+		refreshTopBar()
+	end
+end
+
+local function refreshWorkerList()
+	for _, child in ipairs(workerScroll:GetChildren()) do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+
+	local workers = currentState.workers or {}
+	local idleC, woodC, stoneC, foodC = 0, 0, 0, 0
+	for _, w in ipairs(workers) do
+		if w.resourceType == "Wood" then woodC += 1
+		elseif w.resourceType == "Stone" then stoneC += 1
+		elseif w.resourceType == "Food" then foodC += 1
+		else idleC += 1 end
+	end
+	simpleCountsLabel.Text = string.format("Boşta: %d | Odun: %d | Taş: %d | Gıda: %d", idleC, woodC, stoneC, foodC)
+	for _, w in ipairs(workers) do
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -6, 0, 36)
+		row.BackgroundColor3 = Color3.fromRGB(34, 42, 56)
+		row.Parent = workerScroll
+		addCorner(row, 6)
+
+		local roleText = if w.resourceType == "Wood"
+			then "Oduncu"
+			elseif w.resourceType == "Stone" then "Madenci"
+			elseif w.resourceType == "Food" then "Çiftçi"
+			else "Boşta"
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -158, 1, 0)
+		lbl.Position = UDim2.new(0, 8, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Font = Enum.Font.GothamSemibold
+		lbl.TextSize = 12
+		lbl.TextColor3 = Color3.fromRGB(235, 240, 248)
+		lbl.Text = string.format("#%d · %s", w.index or 0, roleText)
+		lbl.Parent = row
+
+		local woodBtn = Instance.new("TextButton")
+		woodBtn.Size = UDim2.new(0, 46, 0, 26)
+		woodBtn.Position = UDim2.new(1, -148, 0.5, -13)
+		woodBtn.BackgroundColor3 = Color3.fromRGB(54, 152, 78)
+		woodBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		woodBtn.Font = Enum.Font.GothamBold
+		woodBtn.TextSize = 11
+		woodBtn.Text = "Odun"
+		woodBtn.Parent = row
+		addCorner(woodBtn, 6)
+		woodBtn.Activated:Connect(function()
+			local ok, res = pcall(function()
+				return assignWorkerFunc:InvokeServer(w.id, "Tree_1")
+			end)
+			if ok and res and res.ok then
+				feedbackEvent:Fire({ ok = true, text = "İşçi #" .. tostring(w.index) .. " oduna atandı" })
+			end
+		end)
+
+		local stoneBtn = Instance.new("TextButton")
+		stoneBtn.Size = UDim2.new(0, 46, 0, 26)
+		stoneBtn.Position = UDim2.new(1, -98, 0.5, -13)
+		stoneBtn.BackgroundColor3 = Color3.fromRGB(82, 118, 182)
+		stoneBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		stoneBtn.Font = Enum.Font.GothamBold
+		stoneBtn.TextSize = 11
+		stoneBtn.Text = "Taş"
+		stoneBtn.Parent = row
+		addCorner(stoneBtn, 6)
+		stoneBtn.Activated:Connect(function()
+			local ok, res = pcall(function()
+				return assignWorkerFunc:InvokeServer(w.id, "Rock_1")
+			end)
+			if ok and res and res.ok then
+				feedbackEvent:Fire({ ok = true, text = "İşçi #" .. tostring(w.index) .. " taşa atandı" })
+			end
+		end)
+
+		local foodBtn = Instance.new("TextButton")
+		foodBtn.Size = UDim2.new(0, 46, 0, 26)
+		foodBtn.Position = UDim2.new(1, -48, 0.5, -13)
+		foodBtn.BackgroundColor3 = Color3.fromRGB(204, 162, 42)
+		foodBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		foodBtn.Font = Enum.Font.GothamBold
+		foodBtn.TextSize = 11
+		foodBtn.Text = "Gıda"
+		foodBtn.Parent = row
+		addCorner(foodBtn, 6)
+		foodBtn.Activated:Connect(function()
+			local ok, res = pcall(function()
+				return assignWorkerFunc:InvokeServer(w.id, "Farm_1")
+			end)
+			if ok and res and res.ok then
+				feedbackEvent:Fire({ ok = true, text = "İşçi #" .. tostring(w.index) .. " tarlaya atandı" })
+			end
+		end)
+	end
+end
+
+local function applyState(st: any)
+	if st then
+		currentState = st
+		if st.plotId then
+			currentPlotId = st.plotId
+		end
+		refreshTopBar()
+		refreshWorkerList()
+		if st.rng then
+			shardsLabel.Text = "Parça (Shard): " .. tostring(st.rng.shards or 0)
+			for vid, btn in pairs(variantButtons) do
+				local def = Config.RNG.KEEP_VARIANTS[vid]
+				local owned = st.rng.collection and st.rng.collection[vid]
+				local isActive = st.rng.activeVariant == vid
+				if isActive then
+					btn.BackgroundColor3 = Color3.fromRGB(48, 146, 86)
+					btn.Text = def.name .. " · AKTİF (" .. def.bonusText .. ")"
+				elseif owned then
+					btn.BackgroundColor3 = Color3.fromRGB(54, 96, 162)
+					btn.Text = def.name .. " · Kuşan (" .. def.bonusText .. ")"
+				else
+					btn.BackgroundColor3 = Color3.fromRGB(40, 46, 58)
+					btn.Text = def.name .. " · Kilitli (" .. def.bonusText .. ")"
+				end
+			end
+		end
+		if st.combat then
+			local campStr = if st.combat.campConquered
+				then "Fethedildi! (+80 Odun, +50 Taş, +50 Gıda)"
+				else string.format("Can: %d/%d", st.combat.campHp, st.combat.campMaxHp)
+			armyStatusLabel.Text = string.format("Piyade: %d · Okçu: %d | Kamp: %s", st.combat.infantryCount or 0, st.combat.archerCount or 0, campStr)
+			attackBtn.Text = if st.combat.campConquered then "Kamp Fethedildi" else "Haydut Kampına Saldır"
+		end
+		if st.offlineGain and (st.offlineGain.Wood > 0 or st.offlineGain.Stone > 0 or st.offlineGain.Food > 0) then
+			feedbackEvent:Fire({
+				ok = true,
+				text = string.format("Çevrim dışı kazanç: +%d Odun, +%d Taş, +%d Gıda", st.offlineGain.Wood, st.offlineGain.Stone, st.offlineGain.Food),
+			})
+		end
+	end
+end
+
+task.spawn(function()
+	local ok, info = pcall(function()
+		return requestPlotInfoFunc:InvokeServer()
+	end)
+	if ok and info and info.myPlot then
+		applyPlotData(info.myPlot)
+	end
+	local ok2, st = pcall(function()
+		return requestStateFunc:InvokeServer()
+	end)
+	if ok2 and st then
+		applyState(st)
+	end
+	local ok3, rows = pcall(function()
+		return requestLeaderboardFunc:InvokeServer()
+	end)
+	if ok3 and rows then
+		refreshLeaderboard(rows)
+	end
+end)
+
+plotAssignedEvent.OnClientEvent:Connect(applyPlotData)
+stateUpdatedEvent.OnClientEvent:Connect(applyState)
+leaderboardUpdatedEvent.OnClientEvent:Connect(refreshLeaderboard)

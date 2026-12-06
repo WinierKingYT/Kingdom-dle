@@ -1,0 +1,44 @@
+# Teknik Kararlar (ADR)
+
+## DEC-001: Rojo 7.7.1 + Roblox Studio MCP Hibrit Akış
+- **Tarih:** 2026-12-06
+- **Bağlam:** Proje başlangıcında Rojo kurulu değildi; kullanıcı onayıyla `Rojo 7.7.1` ve Studio eklentisi kuruldu.
+- **Karar:** Kaynak kodların tek doğruluk kaynağı `src/` + `default.project.json` olacak; Rojo (`rojo serve`) ile Studio senkronize edilebilir, canlı Play/doğrulama için Roblox Studio MCP kullanılmaya devam edilir.
+- **Gerekçe:** Git sürüm takibi, temiz dosya yapısı ve gerektiğinde tek komutla `.rbxlx` derleme imkânı sağlar.
+
+## DEC-002: İzometrik Kamera İçin Dar FOV `Scriptable` Perspektif Fallback
+- **Tarih:** 2026-12-06
+- **Doğrulama:** Studio `0.749.0.7491426` üzerinde `Enum.CameraType.Orthographic` (`false`) ve `Camera.ProjectionMode` (`false`) test edildi; gerçek ortografik kamera API'si mevcut değil.
+- **Karar:** `Enum.CameraType.Scriptable` + dar görüş açısı (`FieldOfView = 22`) + sabit izometrik açı (45° yaw, 42° pitch) kullanılacak.
+- **Gerekçe:** Tüm Roblox istemcilerinde (masaüstü ve mobil) kararlı çalışır, yayınlanabilir ve izometrik 2.5D hissini temiz biçimde verir.
+
+## DEC-003: Varsayılan Avatarın Devre Dışı Bırakılması
+- **Tarih:** 2026-12-06
+- **Karar:** `Players.CharacterAutoLoads = false` olarak ayarlanacak.
+- **Gerekçe:** Oyuncu köyünü üstten/izometrik kamerayla yönetir; avatar doğması gereksiz fizik, kamera çakışması ve kontrol karmaşıklığı yaratır.
+
+## DEC-004: NPC Görsel Katmanı (S3 İçin Hazırlık)
+- **Tarih:** 2026-12-06
+- **Doğrulama:** `BillboardGui` + `ImageLabel` (`ImageRectSize` / `ImageRectOffset`) desteklendiği doğrulandı.
+- **Karar:** S1'de NPC uygulanmayacak. S3'te oyun mantığı sunucuda, görsel sunum istemcide/BillboardGui veya hafif placeholder modellerle ayrıştırılmış olacak.
+
+## DEC-005: 4 Plot'lu Dünya ve 12×12 Yerel Grid
+- **Tarih:** 2026-12-06
+- **Karar:** Dünya merkezde boş rezerv alanı bırakacak şekilde 2×2 yerleşimli 4 plot içerir. Her plot `12×12` grid (`CELL_SIZE = 6` stud, toplam `72×72` stud) kullanır. Tüm koordinatlar plot merkezine göre yerel grid `(gx, gz)` olarak hesaplanır.
+- **Gerekçe:** İki oyunculu test ve gelecekteki 4+ oyunculu genişleme ile kalıcı kayıt (S4) için dünya konumundan bağımsız grid koordinatları gereklidir.
+
+## DEC-006: MCP `execute_luau` Modül Önbelleği ve Studio-Only Test Hook
+- **Tarih:** 2026-12-06
+- **Teknik Bulgu:** Roblox Studio'da MCP `execute_luau(datamodel_type="Server")` komutu, `ServerScriptService.Bootstrap`'ın çalıştığı canlı sunucu VM'sinden ayrı bir `require()` önbelleği kullanır. Bu nedenle `execute_luau` içinden doğrudan `require(EconomyService)` çağrıldığında canlı oyuncu state'ine erişilemez.
+- **Karar:** `Bootstrap.server.luau` içine yalnızca `if RunService:IsStudio() then` korumasıyla `ServerScriptService.StudioTestHook` (`BindableFunction`) eklendi. Yayınlanmış (production) Roblox sunucularında hiç oluşturulmaz ve istemciden erişilemez.
+- **Gerekçe:** Üretim oyununa hiçbir arka kapı/hile eklemeden, canlı sunucu state'i üzerinde güvenilir servis seviyesi doğrulama yapılmasını sağlar.
+
+## DEC-007: Ortak Emir & Birim Altyapısı (V0.2 — F1)
+- **Tarih:** 2026-12-06
+- **Bağlam:** V0.2 tasarımında Basit Kontrol, Gelişmiş RTS Kontrol ve Otomasyon'un ayrı simülasyonlar yerine tek bir emir hattı kullanması gerekiyor.
+- **Karar:** `ReplicatedStorage/Shared/UnitCommands.luau` ortak emir tiplerini (`Move`, `Gather`, `Attack`, `Stop`, `Return`, `HoldPosition`) tanımlar. Sunucu tek bir `IssueUnitCommand(unitIds, commandType, payload)` girişiyle hem `UnitService` (işçiler) hem `CombatService` (askerler) birimlerini yönetir. Manuel emirler `orderSource = "Manual"` olarak işaretlenir; otomasyon manuel emri izinsiz değiştiremez.
+- **Gerekçe:** Mevcut çalışan `UnitService` ve `CombatService` bozulmadan F2 (Çift Kontrol), F4 (Playable King) ve F5 (Squad/Ordu) için temiz genişleme zemini sağlar.
+
+## DEC-003 (Güncelleme — V0.2): Özel 2.5D Playable King
+- **Tarih:** 2026-12-06
+- **Güncelleme:** `Players.CharacterAutoLoads = false` ve `Scriptable` kamera kararları korunur; ancak F4 aşamasında klasik Roblox avatarı yerine NPC'lerle aynı ölçekte özel bir 2.5D hükümdar karakteri eklenecektir.

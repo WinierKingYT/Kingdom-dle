@@ -1,0 +1,163 @@
+-- ServerScriptService/Services/PlayerStateService.luau
+-- Versioned DataStore persistence, offline production calculation, and Age progression (S4)
+
+local DataStoreService = game:GetService("DataStoreService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local EconomyService = require(script.Parent.EconomyService)
+local BuildingService = require(script.Parent.BuildingService)
+local UnitService = require(script.Parent.UnitService)
+local PlotService = require(script.Parent.PlotService)
+local RNGService = require(script.Parent.RNGService)
+
+local PlayerStateService = {}
+
+local SCHEMA_VERSION = 1
+local dataStore = nil
+pcall(function()
+	dataStore = DataStoreService:GetDataStore("IdleKingdoms_V1")
+end)
+
+local playerAges: { [number]: number } = {}
+local loadSucceeded: { [number]: boolean } = {}
+
+local function getKey(userId: number): string
+	return "player_" .. tostring(userId)
+end
+
+local function computeOfflineGain(savedData: any): { seconds: number, Wood: number, Stone: number, Food: number }
+	local zero = { seconds = 0, Wood = 0, Stone = 0, Food = 0 }
+	if not savedData or type(savedData.lastSavedAt) ~= "number" or type(savedData.workers) ~= "table" then
+		return zero
+	end
+
+	local elapsed = math.max(0, os.time() - savedData.lastSavedAt)
+	if elapsed < 15 then
+		return zero
+	end
+
+	local capped = math.min(elapsed, Config.OFFLINE.MAX_SECONDS)
+	local minutes = capped / 60
+	local eff = Config.OFFLINE.EFFICIENCY
+
+	local wood, stone, food = 0, 0, 0
+	for _, w in ipairs(savedData.workers) do
+		local node = w.targetResourceId and Config.RESOURCE_NODES[w.targetResourceId]
+		if node then
+			local rate = Config.OFFLINE.RATES_PER_MIN[node.resourceType] or 0
+			local gained = math.floor(minutes * rate * eff)
+			if node.resourceType == "Wood" then
+				wood += gained
+			elseif node.resourceType == "Stone" then
+				stone += gained
+			elseif node.resourceType == "Food" then
+				food += gained
+			end
+		end
+	end
+
+	return { seconds = capped, Wood = wood, Stone = stone, Food = food }
+end
+
+function PlayerStateService.ComputeOfflineGain(savedData: any): { seconds: number, Wood: number, Stone: number, Food: number }
+	return computeOfflineGain(savedData)
+end
+
+function PlayerStateService.LoadPlayer(player: Player): (any?, any?)
+	local userId = player.UserId
+	playerAges[userId] = 1
+	loadSucceeded[userId] = false
+
+	if not dataStore then
+		-- Local Studio without API Services: treat as fresh session without failing
+		loadSucceeded[userId] = false
+		return nil, nil
+	end
+
+	local ok, data = pcall(function()
+		return dataStore:GetAsync(getKey(userId))
+	end)
+
+	if not ok then
+		warn("[IdleKingdoms] DataStore load failed for", player.Name, "— will not overwrite on save")
+		loadSucceeded[userId] = false
+		return nil, nil
+	end
+
+	loadSucceeded[userId] = true
+	if type(data) ~= "table" then
+		return nil, nil
+	end
+
+	playerAges[userId] = math.clamp(tonumber(data.age) or 1, 1, #Config.AGES)
+	local offlineGain = computeOfflineGain(data)
+	return data, offlineGain
+end
+
+function PlayerStateService.SavePlayer(player: Player)
+	local userId = player.UserId
+	if not dataStore or not loadSucceeded[userId] then
+		return
+	end
+
+	local workersSummary = UnitService.GetWorkersSummary(player)
+	local savedWorkers = {}
+	for _, w in ipairs(workersSummary) do
+		table.insert(savedWorkers, {
+			targetResourceId = w.targetResourceId,
+		})
+	end
+
+	local payload = {
+		schemaVersion = SCHEMA_VERSION,
+		lastSavedAt = os.time(),
+		age = playerAges[userId] or 1,
+		resources = EconomyService.GetResources(player),
+		buildings = BuildingService.SerializeBuildings(player),
+		workers = savedWorkers,
+		rng = RNGService.Serialize(player),
+	}
+
+	local ok, err = pcall(function()
+		dataStore:SetAsync(getKey(userId), payload)
+	end)
+	if not ok then
+		warn("[IdleKingdoms] DataStore save failed for", player.Name, err)
+	end
+end
+
+function PlayerStateService.GetAge(player: Player): number
+	return playerAges[player.UserId] or 1
+end
+
+function PlayerStateService.CleanupPlayer(player: Player)
+	playerAges[player.UserId] = nil
+	loadSucceeded[player.UserId] = nil
+end
+
+function PlayerStateService.TryAdvanceAge(player: Player): (boolean, string?)
+	local currentAge = PlayerStateService.GetAge(player)
+	local nextAgeDef = Config.AGES[currentAge + 1]
+	if not nextAgeDef then
+		return false, "Zaten son çağdasın"
+	end
+
+	local houseCount = BuildingService.GetHouseCount(player)
+	if houseCount < (nextAgeDef.minHouses or 0) then
+		return false, string.format("En az %d Ev gerekli (Mevcut: %d)", nextAgeDef.minHouses, houseCount)
+	end
+
+	if not EconomyService.TrySpend(player, nextAgeDef.cost) then
+		return false, "Çağ atlamak için yetersiz kaynak"
+	end
+
+	playerAges[player.UserId] = nextAgeDef.id
+	local plot = PlotService.GetPlotForPlayer(player)
+	if plot then
+		PlotService.ApplyKeepAgeVisual(plot.plotId, nextAgeDef.id)
+	end
+	return true, nil
+end
+
+return PlayerStateService

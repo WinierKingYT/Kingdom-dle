@@ -1,0 +1,9 @@
+# Roblox Studio binaries & locks
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+
+# OS files
+.DS_Store
+Thumbs.db

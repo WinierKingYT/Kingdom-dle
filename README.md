@@ -2,9 +2,9 @@
 
 RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2.5D çok oyunculu köy kurma, açık dünya kaynak/kamp yönetimi, askeri otomasyon ve medeniyet geliştirme oyunu prototipi.
 
-- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-021`)
-- **Güncel Aşama:** **P2.1 (Plot/Kayıt Güvenliği) & W4 (Military Automation & Camp Guards)** tamamlandı ve canlı Studio Play'de doğrulandı.
-- **Sıradaki Aşama:** **W5** (Savunma Kuleleri & Dış Dünya Saldırı Mekanikleri — kullanıcı onayıyla başlatılacak).
+- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-023`)
+- **Güncel Aşama:** **W4.1 (Savaş/Navigasyon/Footprint İyileştirmeleri) & W5 (World Threats & Defense Structures)** tamamlandı ve canlı Studio Play'de doğrulandı.
+- **Sıradaki Aşama:** **W6** (`WorldRunId` & Kalıcı Profil Ayrımı / Merge Altyapısı — kullanıcı onayıyla başlatılacak).
 
 ## Temel Sistemler
 
@@ -12,10 +12,11 @@ RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2
 - **Tükenebilir Kaynaklar & Açık Dünya Bölgeleri:** Tükenebilir Ağaç (`50` Odun) ve Kaya (`60` Taş), tükenmez Tarla (`Farm`), `SharedForest` & `SharedQuarry` ortak bölgeleri ve izinli dış dünya üretim kampları (`LumberCamp`, `MiningCamp`, `CampPanel`, `pendingPlacement` güvenli yeniden yerleşim).
 - **Ekonomi & Pasif Altın (P2):** Sunucu otoriteli atomik `Wood`, `Stone`, `Food`, `Gold` cüzdanı (`EconomyService`), ana köydeki Evlerden (`Lv.1/2/3`: `5/10/15 Gold/dk`) tek merkezi sunucu döngüsüyle kesirli pasif altın üretimi (`PassiveIncomeService`).
 - **Civilization Skill Tree & Ortak Modifier (P1–P2):** Veri odaklı `SkillService` + `ModifierService` + `SkillTreeUI` (`WoodGatherSpeed`, `WorkerCarryCapacity`, `HouseCapacity`, `Taxation`, `TaxEfficiency`) ve veri odaklı bina sınırları.
-- **Askeri Otomasyon & Kamp Muhafızları (W4):** Üretim kamplarına muhafız atama (`maks 5/kamp`, `24 stud` savunma yarıçapı, `36 stud` takip sınırı), otomatik tehdit algılama ve göreve dönüş, çok hedefli PvE moblar (`Slime`, `ForestSlime`, `QuarrySlime`) + köy güvenli alan koruması, RTS sağ tık kamp muhafızlığı ve `CampPanel` savunma yönetimi.
+- **Askeri Otomasyon & Kamp Muhafızları (W4 / W4.1):** Üretim kamplarına muhafız atama (`maks 5/kamp`, `24 stud` savunma yarıçapı, `36 stud` takip sınırı), kontrollü rota geri çekilmesi & sticky hedef taraması, güvenli köy plot kaçınmalı A\* ve RTS sağ tık kamp muhafızlığı.
+- **Dünya Tehditleri & Savunma Yapıları (W5):** Bölge yağmacıları (`CampRaiderForest`, `CampRaiderQuarry`), kamp tehdit durum makinesi (`Safe/Threatened/UnderAttack/Recovering`, işçi yükü korunarak üretim kesintisi & otomatik toparlanma), ilk savunma kulesi `ArcherTower` (`1×1`, `80W+60S`, `12` hasar, `1.5 sn`, `24 stud` menzil, maks `2`, merkezi PvE-only kule döngüsü), `24 stud` menzil önizlemesi ve `TowerPanel`.
 - **RNG & Koleksiyon:** Ana Kale varyantları (`KeepVariantBanner`) + Kral silah/zırh ekipmanları (`EquipmentBanner`), Shard ile doğrudan açma ve Slime ganimeti.
 - **Çift Kontrol & Playable King:** Basit + RTS kutu seçimi/sağ tık emir hattı (`UnitCommands`), 2.5D Playable King (`WASD`, `E`, `F`, `K`), Piyade & Okçu, Haydut Kampı PvE.
-- **Kalıcı Kayıt:** Schema v5 DataStore, `playerInitialized` koruması, `ReleaseSessionLockOnly`, atomik `UpdateAsync` oturum kilidi + `saveRevision` ve Studio izolasyonu (`IdleKingdoms_Studio_V1`).
+- **Kalıcı Kayıt:** Schema v6 DataStore (`defenses` dahil, `v1–v5` geri uyumlu migration), `playerInitialized` koruması, `ReleaseSessionLockOnly`, atomik `UpdateAsync` oturum kilidi + `saveRevision` ve Studio izolasyonu (`IdleKingdoms_Studio_V1`).
 
 ## Geliştirme Ortamı ve Çalıştırma
 
@@ -65,7 +66,7 @@ src/
 
 ## Dokümanlar
 
-- [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) — V0.3 Dünya, Kaynak, Skill Tree, Pasif Altın & W4 tasarımı
-- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-021`)
+- [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) — V0.3 Dünya, Kaynak, Skill Tree, Pasif Altın, W4 & W5 tasarımı
+- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-023`)
 - [PROJECT_STATUS.md](docs/PROJECT_STATUS.md) — Aşama durumu ve doğrulama kanıtları
 - [next.md](next.md) — Güncel dosya envanteri ve sıradaki aşamalar

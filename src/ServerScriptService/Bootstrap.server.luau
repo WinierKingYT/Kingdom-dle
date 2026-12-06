@@ -52,6 +52,9 @@ local kingGatherFunc = ensureRemote("RemoteFunction", "KingGather") :: RemoteFun
 local kingAttackFunc = ensureRemote("RemoteFunction", "KingAttack") :: RemoteFunction
 local placeWorldCampFunc = ensureRemote("RemoteFunction", "PlaceWorldCamp") :: RemoteFunction
 local relocatePendingCampFunc = ensureRemote("RemoteFunction", "RelocatePendingCamp") :: RemoteFunction
+local placeDefenseFunc = ensureRemote("RemoteFunction", "PlaceDefenseStructure") :: RemoteFunction
+local relocatePendingDefenseFunc = ensureRemote("RemoteFunction", "RelocatePendingDefense") :: RemoteFunction
+local towerShotEvent = ensureRemote("RemoteEvent", "TowerShot") :: RemoteEvent
 local campAdjustWorkerFunc = ensureRemote("RemoteFunction", "CampAdjustWorker") :: RemoteFunction
 local campAdjustGuardFunc = ensureRemote("RemoteFunction", "CampAdjustGuard") :: RemoteFunction
 local assignGuardsToCampFunc = ensureRemote("RemoteFunction", "AssignGuardsToCamp") :: RemoteFunction
@@ -106,6 +109,17 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 			nearCount, nearRem = ResourceService.GetRegionAreaStats(c.regionId, c.resourceType, c.worldPos, c.searchRadius)
 		end
 		local gSum = CombatService.GetCampGuardSummary(player, c.id)
+		local nearbyTowers = if not c.pendingPlacement
+			then BuildingService.GetNearbyOwnTowersCount(player, c.regionId, c.worldPos, 42)
+			else 0
+		local pauseReason: string? = nil
+		if c.pendingPlacement then
+			pauseReason = "Yerleşim bekleniyor"
+		elseif not c.active then
+			pauseReason = "Oyuncu tarafından durduruldu"
+		elseif BuildingService.IsCampProductionBlockedByThreat(c) then
+			pauseReason = if c.threatState == "Recovering" then "Toparlanıyor" else "Düşman tehdidi"
+		end
 		table.insert(campList, {
 			id = c.id,
 			definitionId = c.definitionId,
@@ -114,6 +128,10 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 			regionId = c.regionId,
 			resourceType = c.resourceType,
 			active = c.active,
+			threatState = c.threatState or "Safe",
+			productionBlockedByThreat = BuildingService.IsCampProductionBlockedByThreat(c),
+			productionPauseReason = pauseReason,
+			nearbyTowers = nearbyTowers,
 			pendingPlacement = c.pendingPlacement == true,
 			workerCount = UnitService.GetCampWorkerCount(player, c.id),
 			workerCapacity = c.workerCapacity,
@@ -124,6 +142,22 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 			nearbyNodes = nearCount,
 			nearbyRemaining = nearRem,
 			worldPos = c.worldPos,
+		})
+	end
+	local defenseList = {}
+	for _, d in ipairs(BuildingService.GetPlayerDefenses(player)) do
+		local def = Config.BUILDINGS[d.definitionId]
+		table.insert(defenseList, {
+			id = d.id,
+			definitionId = d.definitionId,
+			name = def and def.name or d.definitionId,
+			level = d.level,
+			regionId = d.regionId,
+			worldPos = d.worldPos,
+			pendingPlacement = d.pendingPlacement == true,
+			damage = ModifierService.GetTowerDamage(player, d.definitionId),
+			range = ModifierService.GetTowerRange(player, d.definitionId),
+			attackInterval = ModifierService.GetTowerAttackInterval(player, d.definitionId),
 		})
 	end
 	return {
@@ -139,12 +173,15 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		ageName = ageDef.name,
 		workers = workers,
 		camps = campList,
+		defenses = defenseList,
 		skills = SkillService.GetSummary(player),
 		buildingCounts = {
 			House = BuildingService.GetBuildingCount(player, "House"),
 			HouseCap = BuildingService.GetBuildingLimit(player, "House") or 3,
 			Barracks = BuildingService.GetBuildingCount(player, "Barracks"),
 			BarracksCap = BuildingService.GetBuildingLimit(player, "Barracks") or 1,
+			ArcherTower = BuildingService.GetBuildingCount(player, "ArcherTower"),
+			ArcherTowerCap = ModifierService.GetTowerCapacity(player, "ArcherTower"),
 		},
 		pendingRecruits = pending,
 		hasBarracks = BuildingService.HasBuilding(player, "Barracks"),
@@ -213,7 +250,8 @@ end)
 CombatService.Start(
 	function(player) pushState(player, nil) end,
 	function(userId, dmg) KingService.DamageKing(userId, dmg) end,
-	function(userId) return KingService.GetPosition(userId) end
+	function(userId) return KingService.GetPosition(userId) end,
+	function(fromPos, toPos) towerShotEvent:FireAllClients(fromPos, toPos) end
 )
 KingService.Start(function(player)
 	pushState(player, nil)
@@ -320,6 +358,7 @@ local function onPlayerAdded(player: Player)
 		SkillService.InitPlayer(player, savedData and savedData.civilizationSkills or nil)
 		BuildingService.InitPlayer(player, savedData and savedData.buildings or nil)
 		BuildingService.InitCamps(player, savedData and savedData.camps or nil)
+		BuildingService.InitDefenses(player, savedData and savedData.defenses or nil)
 		PassiveIncomeService.InitPlayer(player, savedData and savedData.passiveIncome or nil)
 		UnitService.InitPlayer(player, savedData and savedData.workers or nil)
 		CombatService.InitPlayer(player, savedData and savedData.combat or nil)
@@ -630,6 +669,28 @@ relocatePendingCampFunc.OnServerInvoke = function(player: Player, campId: any, w
 		stateUpdatedEvent:FireClient(player, st)
 	end
 	return { ok = ok, reason = reason, campId = camp and camp.id or nil, state = st }
+end
+
+placeDefenseFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, rec = BuildingService.TryPlaceDefenseStructure(player, definitionId, worldPos)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, defenseId = rec and rec.id or nil, state = st }
+end
+
+relocatePendingDefenseFunc.OnServerInvoke = function(player: Player, defenseId: any, worldPos: any)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, rec = BuildingService.TryRelocatePendingDefense(player, defenseId, worldPos)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, defenseId = rec and rec.id or nil, state = st }
 end
 
 campAdjustWorkerFunc.OnServerInvoke = function(player: Player, campId: any, delta: any)

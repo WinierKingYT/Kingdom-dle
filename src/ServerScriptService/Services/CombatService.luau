@@ -77,9 +77,13 @@ type MobRecord = {
 	scanTimer: number,
 	repathTimer: number,
 	unreachableRetryTimer: number,
-	currentTargetKind: string?, -- "King" | "Soldier"
+	currentTargetKind: string?, -- "King" | "Soldier" | "Camp"
 	currentTargetUserId: number?,
 	currentTargetUnitId: string?,
+	currentTargetCampId: string?,
+	canThreatenCamps: boolean,
+	regionId: string?,
+	campThreatRange: number,
 	lastTargetPos: Vector3?,
 	returningHome: boolean,
 	path: { Vector3 }?,
@@ -94,10 +98,14 @@ local mobs: { [string]: MobRecord } = {}
 local campHpByUser: { [number]: number } = {}
 local campConqueredByUser: { [number]: boolean } = {}
 local campAttackTimerByUser: { [number]: number } = {}
+local towerCooldowns: { [string]: number } = {}
+local towerTargets: { [string]: { mobId: string, spawnGen: number } } = {}
+local campThreatScanTimer = 0
 local nextSoldierSeq = 0
 local onStateChangedCallback: ((Player) -> ())? = nil
 local damageKingCallback: ((number, number) -> ())? = nil
 local getKingPosCallback: ((number) -> Vector3?)? = nil
+local onTowerShotCallback: ((Vector3, Vector3) -> ())? = nil
 local loopStarted = false
 
 local perfStepTotalSec = 0
@@ -115,13 +123,19 @@ function CombatService.ResetPerfMetrics()
 	perfTargetScans = 0
 end
 
-function CombatService.GetPerfMetrics(): { totalMs: number, avgStepMs: number, steps: number, targetScans: number }
+function CombatService.GetPerfMetrics(): { totalMs: number, avgStepMs: number, steps: number, targetScans: number, activeTowers: number, activeMobs: number }
 	local avg = if perfStepCount > 0 then (perfStepTotalSec / perfStepCount) * 1000 else 0
+	local activeMobs = 0
+	for _, m in pairs(mobs) do
+		if m.alive then activeMobs += 1 end
+	end
 	return {
 		totalMs = math.floor(perfStepTotalSec * 100000) / 100,
 		avgStepMs = math.floor(avg * 1000) / 1000,
 		steps = perfStepCount,
 		targetScans = perfTargetScans,
+		activeTowers = #BuildingService.GetAllActiveDefenses(),
+		activeMobs = activeMobs,
 	}
 end
 
@@ -173,8 +187,9 @@ local function spawnMobRecord(mobId: string, defId: string, customPos: Vector3?)
 	mModel.Name = mobId
 	mModel:SetAttribute("MobId", mobId)
 
-	local bodyColor = if defId == "ForestSlime"
-		then Color3.fromRGB(52, 168, 72)
+	local bodyColor = if sDef.enemyRole == "CampRaider"
+		then Color3.fromRGB(168, 62, 54)
+		elseif defId == "ForestSlime" then Color3.fromRGB(52, 168, 72)
 		elseif defId == "QuarrySlime" then Color3.fromRGB(116, 134, 152)
 		else Color3.fromRGB(76, 212, 88)
 
@@ -237,6 +252,10 @@ local function spawnMobRecord(mobId: string, defId: string, customPos: Vector3?)
 		currentTargetKind = nil,
 		currentTargetUserId = nil,
 		currentTargetUnitId = nil,
+		currentTargetCampId = nil,
+		canThreatenCamps = sDef.canThreatenCamps == true,
+		regionId = sDef.regionId,
+		campThreatRange = sDef.campThreatRange or 36,
 		lastTargetPos = nil,
 		returningHome = false,
 		path = nil,
@@ -919,6 +938,7 @@ local function stepCombat(dt: number)
 				mob.currentTargetKind = nil
 				mob.currentTargetUserId = nil
 				mob.currentTargetUnitId = nil
+				mob.currentTargetCampId = nil
 				mob.hpLabel.Text = string.format("%s · %d/%d", mob.name, mob.hp, mob.maxHp)
 				mob.model:PivotTo(CFrame.new(mob.pos + Vector3.new(0, 1.2, 0)))
 			end
@@ -979,13 +999,26 @@ local function stepCombat(dt: number)
 				mob.currentTargetUnitId = nil
 				mob.path = nil
 			end
+		elseif mob.currentTargetKind == "Camp" and mob.currentTargetCampId then
+			local camp = BuildingService.GetCamp(mob.currentTargetCampId)
+			if camp and not camp.pendingPlacement and (camp.worldPos - mob.spawnPos).Magnitude <= mob.leashRange then
+				-- If a live King or Soldier is now in aggroRange, switch from threatening camp to fighting defender
+				bestKind = "Camp"
+				bestUserId = camp.ownerUserId
+				bestPos = camp.dropoffPos
+			else
+				mob.currentTargetKind = nil
+				mob.currentTargetCampId = nil
+				mob.path = nil
+			end
 		end
 
-		-- Only scan all candidates when no valid sticky target AND scanTimer elapsed (W4.1 Section 3)
-		if not bestKind and mob.scanTimer <= 0 then
+		-- Only scan candidates when no combat target (or CampRaider checking for defenders) AND scanTimer elapsed (W4.1 / W5)
+		if (not bestKind or bestKind == "Camp") and mob.scanTimer <= 0 then
 			mob.scanTimer = MOB_SCAN_INTERVAL
 			perfTargetScans += 1
 			local bestDist = mob.aggroRange
+			local foundFighter = false
 			if getKingPosCallback then
 				for _, p in ipairs(Players:GetPlayers()) do
 					local kPos = getKingPosCallback(p.UserId)
@@ -996,6 +1029,7 @@ local function stepCombat(dt: number)
 							bestKind = "King"
 							bestUserId = p.UserId
 							bestPos = kPos
+							foundFighter = true
 						end
 					end
 				end
@@ -1012,23 +1046,63 @@ local function stepCombat(dt: number)
 							bestSoldierList = sList
 							bestSoldierIdx = idx
 							bestPos = s.pos
+							foundFighter = true
 						end
 					end
 				end
 			end
-			if bestKind then
+
+			if foundFighter then
 				mob.currentTargetKind = bestKind
 				mob.currentTargetUserId = bestUserId
 				mob.currentTargetUnitId = if bestSoldierRef then bestSoldierRef.id else nil
+				mob.currentTargetCampId = nil
 				mob.unreachableRetryTimer = 0
+			elseif not bestKind and mob.canThreatenCamps then
+				-- W5: CampRaider targets nearest physically placed open-world camp in its region (capped per camp)
+				local maxPerCamp = (Config.CAMP_THREAT and Config.CAMP_THREAT.MAX_RAIDERS_PER_CAMP) or 2
+				local bestCampDist = mob.campThreatRange
+				local chosenCamp: BuildingService.CampRecord? = nil
+				for _, camp in ipairs(BuildingService.GetAllActiveCamps()) do
+					if (not mob.regionId or camp.regionId == mob.regionId) then
+						local d = (camp.worldPos - mob.pos).Magnitude
+						if d <= bestCampDist and (camp.worldPos - mob.spawnPos).Magnitude <= mob.leashRange then
+							local assignedCount = 0
+							for _, other in pairs(mobs) do
+								if other.alive and other.currentTargetCampId == camp.id then
+									assignedCount += 1
+								end
+							end
+							if assignedCount < maxPerCamp then
+								bestCampDist = d
+								chosenCamp = camp
+							end
+						end
+					end
+				end
+				if chosenCamp then
+					bestKind = "Camp"
+					bestUserId = chosenCamp.ownerUserId
+					bestPos = chosenCamp.dropoffPos
+					mob.currentTargetKind = "Camp"
+					mob.currentTargetUserId = chosenCamp.ownerUserId
+					mob.currentTargetUnitId = nil
+					mob.currentTargetCampId = chosenCamp.id
+					mob.unreachableRetryTimer = 0
+				end
 			end
 		end
 
 		if bestKind and bestUserId and bestPos then
 			mob.returningHome = false
 			local delta = bestPos - mob.pos
-			if delta.Magnitude <= mob.range then
+			local stopDist = if bestKind == "Camp" then math.min(mob.range + 4, (Config.CAMP_THREAT and Config.CAMP_THREAT.ATTACK_RADIUS or 14) - 2) else mob.range
+			if delta.Magnitude <= stopDist then
 				mob.path = nil
+				if bestKind == "Camp" then
+					-- Raider holds perimeter around camp, keeping camp UnderAttack until driven off or killed (W5 Section 10: no camp destruction)
+					continue
+				end
 				mob.attackTimer -= dt
 				if mob.attackTimer <= 0 then
 					-- Re-verify target validity & safe-plot boundary right before applying damage (W4.1 Section 3 & 4)
@@ -1104,6 +1178,125 @@ local function stepCombat(dt: number)
 		end
 	end
 
+	-- Centralized Camp Threat Evaluator (W5 Section 8: zero per-camp loops, throttled every SCAN_INTERVAL)
+	local ctCfg = Config.CAMP_THREAT
+	campThreatScanTimer -= dt
+	if campThreatScanTimer <= 0 then
+		local scanDt = (ctCfg and ctCfg.SCAN_INTERVAL) or 0.5
+		campThreatScanTimer = scanDt
+		local atkRad = (ctCfg and ctCfg.ATTACK_RADIUS) or 14
+		local thrRad = (ctCfg and ctCfg.THREAT_RADIUS) or 26
+		local recDur = (ctCfg and ctCfg.RECOVER_DURATION) or 3.0
+
+		for _, camp in ipairs(BuildingService.GetAllActiveCamps()) do
+			local prevState = camp.threatState
+			local minMobDist = math.huge
+			for _, mob in pairs(mobs) do
+				if mob.alive and not ResourceService.IsInsideAnyPlot(mob.pos) then
+					local d = (mob.pos - camp.worldPos).Magnitude
+					if d < minMobDist then
+						minMobDist = d
+					end
+				end
+			end
+
+			if minMobDist <= atkRad then
+				camp.threatState = "UnderAttack"
+				camp.recoverTimer = recDur
+			elseif minMobDist <= thrRad then
+				if camp.threatState == "UnderAttack" then
+					camp.threatState = "Recovering"
+				elseif camp.threatState ~= "Recovering" then
+					camp.threatState = "Threatened"
+				end
+			else
+				if camp.threatState == "UnderAttack" or camp.threatState == "Recovering" then
+					camp.threatState = "Recovering"
+					camp.recoverTimer -= scanDt
+					if camp.recoverTimer <= 0 then
+						camp.recoverTimer = 0
+						camp.threatState = "Safe"
+					end
+				else
+					camp.threatState = "Safe"
+					camp.recoverTimer = 0
+				end
+			end
+
+			if camp.threatState ~= prevState then
+				local ownerP = Players:GetPlayerByUserId(camp.ownerUserId)
+				if ownerP then
+					dirtyPlayers[camp.ownerUserId] = ownerP
+				end
+			end
+		end
+	end
+
+	-- Centralized Defense Structures (ArcherTower) combat loop (W5 Section 12 & 16: zero per-tower Heartbeats)
+	for _, tower in ipairs(BuildingService.GetAllActiveDefenses()) do
+		local cd = (towerCooldowns[tower.id] or 0) - dt
+		if cd > 0 then
+			towerCooldowns[tower.id] = cd
+			continue
+		end
+
+		local ownerPlayer = Players:GetPlayerByUserId(tower.ownerUserId)
+		local ownerRef: any = ownerPlayer or { UserId = tower.ownerUserId }
+		local range = ModifierService.GetTowerRange(ownerRef, tower.definitionId)
+		local dmg = ModifierService.GetTowerDamage(ownerRef, tower.definitionId)
+		local interval = ModifierService.GetTowerAttackInterval(ownerRef, tower.definitionId)
+		if range <= 0 or dmg <= 0 then
+			continue
+		end
+
+		-- Validate sticky PvE mob target first (NEVER targets players, Kings, workers, or soldiers — W5-T09)
+		local chosenMob: MobRecord? = nil
+		local cached = towerTargets[tower.id]
+		if cached then
+			local m = mobs[cached.mobId]
+			if m and m.alive and m.spawnGen == cached.spawnGen and not ResourceService.IsInsideAnyPlot(m.pos) and (m.pos - tower.worldPos).Magnitude <= range then
+				chosenMob = m
+			else
+				towerTargets[tower.id] = nil
+			end
+		end
+
+		if not chosenMob then
+			perfTargetScans += 1
+			local bestDist = range
+			for _, m in pairs(mobs) do
+				if m.alive and not ResourceService.IsInsideAnyPlot(m.pos) then
+					local d = (m.pos - tower.worldPos).Magnitude
+					if d <= bestDist then
+						bestDist = d
+						chosenMob = m
+					end
+				end
+			end
+			if chosenMob then
+				towerTargets[tower.id] = { mobId = chosenMob.id, spawnGen = chosenMob.spawnGen }
+			end
+		end
+
+		if chosenMob then
+			-- Re-verify range & liveness right before server-authoritative shot
+			if chosenMob.alive and (chosenMob.pos - tower.worldPos).Magnitude <= range then
+				towerCooldowns[tower.id] = interval
+				local okHit, _, killed = CombatService.DamageMob(ownerRef, chosenMob.id, dmg)
+				if okHit and onTowerShotCallback then
+					onTowerShotCallback(tower.worldPos + Vector3.new(0, 7.5, 0), chosenMob.pos + Vector3.new(0, 1.5, 0))
+				end
+				if killed then
+					towerTargets[tower.id] = nil
+				end
+			else
+				towerTargets[tower.id] = nil
+			end
+		else
+			towerCooldowns[tower.id] = 0.25 -- Brief idle poll backoff when no mob in range
+		end
+	end
+
 	if onStateChangedCallback then
 		for _, p in pairs(dirtyPlayers) do
 			onStateChangedCallback(p)
@@ -1114,10 +1307,16 @@ local function stepCombat(dt: number)
 	perfStepCount += 1
 end
 
-function CombatService.Start(onStateChanged: (Player) -> (), onDamageKing: ((number, number) -> ())?, onGetKingPos: ((number) -> Vector3?)?)
+function CombatService.Start(
+	onStateChanged: (Player) -> (),
+	onDamageKing: ((number, number) -> ())?,
+	onGetKingPos: ((number) -> Vector3?)?,
+	onTowerShot: ((Vector3, Vector3) -> ())?
+)
 	onStateChangedCallback = onStateChanged
 	damageKingCallback = onDamageKing
 	getKingPosCallback = onGetKingPos
+	onTowerShotCallback = onTowerShot
 	if not loopStarted then
 		loopStarted = true
 		RunService.Heartbeat:Connect(stepCombat)
@@ -1478,6 +1677,21 @@ function CombatService.CleanupPlayer(player: Player)
 	campHpByUser[player.UserId] = nil
 	campConqueredByUser[player.UserId] = nil
 	campAttackTimerByUser[player.UserId] = nil
+
+	-- Clear tower combat state & any mob aggro targeting this player's leaving camps/units (W5-T20)
+	for _, d in ipairs(BuildingService.GetPlayerDefenses(player)) do
+		towerCooldowns[d.id] = nil
+		towerTargets[d.id] = nil
+	end
+	for _, mob in pairs(mobs) do
+		if mob.currentTargetUserId == player.UserId then
+			mob.currentTargetKind = nil
+			mob.currentTargetUserId = nil
+			mob.currentTargetUnitId = nil
+			mob.currentTargetCampId = nil
+			mob.path = nil
+		end
+	end
 end
 
 function CombatService.GetSummary(player: Player)

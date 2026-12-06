@@ -72,7 +72,13 @@
 - **Savunmacı Döngü & Çok Hedefli Moblar:** Muhafızlar `NavigationService` ile kamp çevresindeki ayrı görev noktalarına yürür, savunma alanındaki geçerli mobları (`Slime`, `ForestSlime`, `QuarrySlime`) otomatik hedefler, menzile girip savaşır; hedef ölünce veya `36` stud sınırını aşınca kamp görevine döner (kalıcı muhafızlık niyeti korunur). Moblar köy güvenli alanları dışındaki Kral, asker ve muhafızları hedefleyebilir ve engelleri dikkate alarak yuvalarına döner.
 - **Emir Önceliği:** Manuel RTS emirleri (`Move`, `Attack`, `Stop`, `HoldPosition`, `Return`) otomasyonu durdurur ama kamp üyeliğini silmez (`ResumeAuto` ile geri döner). Genel `AttackCamp` komutu varsayılan olarak kamp muhafızlarını korur.
 
-## 11. Onaylanan Geliştirme Sıralaması (W4 Sonrası)
-1. ~~**P1.1, P2, P2.1 & W4 (Military Automation & Camp Guards):**~~ Tamamlandı ve doğrulandı.
-2. **W5 — Savunma Kuleleri & Dış Dünya Saldırı Mekanikleri** *(kullanıcı onayıyla başlatılacak)*.
-3. **W6 — `WorldRunId` & Kalıcı Profil Ayrımı / Merge Altyapısı.**
+## 11. W5 — Dünya Tehditleri & Savunma Yapıları (Uygulandı)
+- **Bölge Yağmacıları (`CampRaiderForest`, `CampRaiderQuarry`):** Açık dünya bölgelerinde (`SharedForest`, `SharedQuarry`) konumlanan `canThreatenCamps = true` düşmanları, aynı bölgedeki fiziksel olarak yerleştirilmiş kamplara yaklaşır (kamp başına maks `2` yağmacı) ve yakında savaşçı (Kral/asker/muhafız) varsa anında savunmacıya döner. Yağmacılar kampları veya binaları yok etmez, işçileri kalıcı öldürmez; keşif ganimeti (`Shards = 0`, `equipDropChance = 0`) standart keşif moblarından ayrı tutulur.
+- **Kamp Tehdit Durum Makinesi (`Config.CAMP_THREAT`):** Oyuncunun manuel durdurmasından (`camp.active`) ayrı olarak her kamp merkezi `0.5 sn` taramayla `Safe | Threatened | UnderAttack | Recovering` durumlarını yönetir (`ATTACK_RADIUS = 14`, `THREAT_RADIUS = 26`, `RECOVER_DURATION = 3.0 sn`). `UnderAttack` veya `Recovering` sırasında yeni kaynak toplama durur; işçilerin taşınan yükü (`carryAmount`), `WaitingForDropoff` teslimat koruması, kamp üyeliği ve manuel RTS emirleri bozulmaz. Tehdit kalktığında yalnızca `camp.active == true` kamplar otomatik devam eder.
+- **Savunma Yapıları & İlk Kule (`ArcherTower`):** Üretim kamplarından ayrı `DefenseStructure` kaydı olarak yönetilir (`1×1` footprint, maliyet `80 Odun + 60 Taş`, hasar `12`, atış aralığı `1.5 sn`, menzil `24 stud`, maks `2`, kendi kampına maks `42 stud`). Kule savaşı merkezi `CombatService` döngüsünde tekil hedef/ödül atomikliğiyle (yalnızca PvE moblar, sıfır dost ateşi) çalışır; kule başına ayrı `Heartbeat` açılmaz.
+- **Erişim Politikası:** Uzun vadeli kilit `unlockRequirements = { minMerge = 2 }` veri olarak tanımlıdır; mevcut prototipte sunucu kontrollü `Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER = true` bayrağı ile erken test erişimi sağlanır.
+
+## 12. Onaylanan Geliştirme Sıralaması (W5 Sonrası)
+1. ~~**P1.1, P2, P2.1, W4, W4.1 & W5 (World Threats & Defense Structures):**~~ Tamamlandı ve doğrulandı.
+2. **W6 — `WorldRunId` & Kalıcı Profil Ayrımı / Merge Altyapısı** *(kullanıcı onayıyla başlatılacak)*.
+3. **M1 — İlk Merge / Prestige Döngüsü & Kule/Yetenek Kilit Entegrasyonu.**

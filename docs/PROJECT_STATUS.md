@@ -343,3 +343,40 @@
 ### E. Client UI & Açık Manuel Testler
 - **Client UI Doğrulananlar:** `RequestState` canlı kamp DTO'su (`guardCount = 2`, `guardCapacity = 5`, `autoDefenseActive = true`, `guardStatusText = "Nöbette: 2"`); `CampPanel` üzerinde `CampDefenseLabel`, `CampAddGuardButton` (`+1 Muhafız`) ve `CampRemoveGuardButton` (`-1 Muhafız`) bileşenleri doğrulandı.
 - **Gerçekleştirilmeyen / Manuel Test Kalanlar:** Gerçek fare tıklamasıyla `CampPanel` açıp `+1/-1 Muhafız` butonlarına basma ve RTS modunda kutu seçili askerleri kendi kampına sağ tıkla atama görsel kontrolü; gerçek 2 istemcili Test Server (`T10/T15`) ve mobil emülasyon (`T14`).
+
+---
+
+## 23. W4.1 Combat Refinement & W5 World Threats / Defense Structures Doğrulama Sonuçları (2026-12-06)
+
+### A. Rojo Derleme, Mükerrer Fonksiyon Taraması & Studio Senkronizasyonu
+- **W4.1 (`6c87606`):** `rojo build default.project.json` OK (`439.699` bayt); canlı Studio Play doğrulandı (`0` script hatası).
+- **W5:** `rojo build default.project.json` OK (`507.465` bayt); `src/` altındaki tüm 22 Luau dosyasında **0 mükerrer fonksiyon** (`DUP_COUNT=0`) doğrulandı; canlı Rojo senkronizasyonu doğrulandı.
+
+### B. W4.1 Savaş, Navigasyon & Footprint Doğrulaması (`RunW41VerifyRefinements` — Canlı Studio Play)
+- **Ulaşılamayan Hedef Geri Çekilmesi:** `unreachablePathsIn3s = 6` (`unreachableThrottledOk = true`) — her kare rota hesabı yok.
+- **Güvenli Plot Kaçınması:** `safePlotPathFound = true`, `safePlotNeverEntered = true` — mob A\* rotası ana köy plotlarından geçmedi.
+- **Sıfır Kaymalı Kamp Yeniden Yüklemesi:** `campReloadZeroDrift = true` (`dx = 0`, `dz = 0`).
+- **W4 Regresyon Tekrarı (`RunW4VerifySuite`):** `21/21 PASS`, `0` script hatası.
+
+### C. W5 Kabul Testleri (`W5-T01..T24`), P2 Regresyonu & 14 Adımlı Senaryo (Canlı Studio Play)
+- **Servis & İzole DataStore Testleri (`RunW5VerifySuite` — 22/22 PASS, 0 Script Hatası):**
+  - `T01` (`ArcherTower` geçerli yerleşim), `T02/T03` (yasak bölge, ana köy ve korunan yol reddi), `T04` (`80W + 60S` kesintisi & `maxCount = 2` sınırı), `T05` (başka oyuncu kule yönetimi reddi), `T06/T07/T08` (`24 stud` menzil içi `12` hasar / `1.5 sn`, menzil dışı `0` hasar), `T09` (dost askerlere sıfır hasar), `T10/T11/T12` (muhafız + Kral + kule ortak savaşı, tekil `10` Odun ölüm ödülü, `spawnGen` takibi & ölü moba 2. hasar reddi), `T13/T14/T15/T16` (tehdit üretimi `UnderAttack` ile durdurdu, temizlenince `Recovering → Safe` otomatik döndü, manuel durdurulan kamp otomatik açılmadı, işçi kamp üyeliği/yükü korundu), `T17` (güvenli köy plot koruması), `T18/T19/T20` (Schema v6 izole DataStore kalıcılığı, dolu konum yeniden yüklemede `pendingPlacement` + güvenli taşıma, çıkış temizliği), `T23` (pasif Gold, Skill Tree & RNG regresyonsuz), `T24` (`ALLOW_ARCHER_TOWER = false` sunucu kilit reddi).
+- **P2 Pasif Ekonomi Regresyonu (`RunP2VerifySuite`):** 100% **PASS**.
+- **14 Adımlı Gerçek Oynanabilir Senaryo (`RunW5PlayableScenario` — Canlı Studio Play):**
+  - `SharedQuarry` `MiningCamp` kurulumu + işçi taş teslimatı (`step3_stoneDelivered = true`) → savunmasız kampa `CampRaider` tehdidi (`step5_interruptedState = "UnderAttack"`, `step5_productionBlocked = true`) → muhafız atama & yağmacıyı alt etme (`step7_guardDefeatedRaider1 = true`) → `Recovering → Safe` dönüşü (`step8_recoveredToSafe = true`) → `ArcherTower` kurulumu + kule/muhafız ortak zaferi ve tekil ödül (`step11_towerAndGuardDefeatedRaider2 = true`, `step12_singleRewardExact = true`) → aktif pasif Gold, Kral ve Skill Tree (`step14_goldAndKingActive = true`).
+
+### D. W5 Performans, Kararlılık & Savunma Ekonomik Etkisi Ölçümleri (Canlı Studio Play)
+- **60 Saniyelik Baseline & Savunmalı vs Savunmasız Kamp Karşılaştırması (`RunW5PerfBaseline60s`):**
+  - **Kare Süreleri (`60.11 sn`, `3.603` kare):** Ortalama **`16.68 ms`**, P95 **`18.05 ms`**, Maks **`39.26 ms`**.
+  - **NPC & Savaş CPU:** `CombatService` = **`0.06 ms/kare`** (`218.76 ms` toplam), `UnitService` = **`0.231 ms/kare`** (`833.8 ms` toplam).
+  - **Navigasyon & Tarama:** `228` rota (**`3.79 rota/sn`**), **`0` başarısız rota**, **`26.33 hedef taraması/sn`** (`activeTowers = 2`, `activeMobs = 5`).
+  - **Ekonomik Karşılaştırma (60 sn):** Savunmalı `LumberCamp` (muhafızlar + 2 `ArcherTower`) = **`+216 Odun`**; Savunmasız `MiningCamp` (`CampRaiderQuarry` aktif) = **`0 Taş`** (`unprotectedBlockedSec = 59 sn / 60 sn`). Pasif altın: **`+45 Gold`**.
+- **30 Saniyelik Ağır Yük Stres Testi (`RunW5PerfStress30s` — 4 Plot):**
+  - **Ölçülen Aktif Varlıklar:** `26` aktif işçi (`20` gerçek oyuncu + `6` mock başlangıç; *not: `UnitService` 5 sn eğitim kuyruğu yalnızca gerçek `Player` oturumlarında işlendiğinden mock oyuncular 10 yerine 2 başlangıç işçisiyle kaldı*), `20` asker, `8` `ArcherTower`, `10` spawn edilen mob (`6` ölçüm sonunda hayatta).
+  - **Kare Süreleri (`30.03 sn`, `1.801` kare):** Ortalama **`16.67 ms`**, P95 **`18.02 ms`**, Maks **`42.18 ms`**.
+  - **NPC & Navigasyon:** `CombatService` = **`0.187 ms/kare`**, `UnitService` = **`0.006 ms/kare`**, `122` rota (**`4.06 rota/sn`**), `15` başarısız rota (kontrollü geri çekilmeli), **`63.89 hedef taraması/sn`**.
+- **Studio Konsol Çıktısı (`get_console_output`):** **`0` script hatası**.
+
+### E. Client UI & Gerçekleştirilmeyen / Manuel Testler
+- **Client UI Doğrulananlar:** `PlayerGui.IdleKingdomsHUD` üzerinde `BuildArcherTowerButton`, `TowerPanel` ve `CampDefenseLabel` doğrulandı; `RequestState:InvokeServer()` canlı DTO'sunda `defenses` (`ArcherTower`, `range=24, damage=12, attackInterval=1.5`), `camps[].threatState = "UnderAttack"`, `productionBlockedByThreat = true`, `productionPauseReason = "Düşman tehdidi"`, `nearbyTowers = 1`, `buildingCounts.ArcherTower = 1 / ArcherTowerCap = 2` doğrulandı.
+- **Gerçekleştirilmeyen / Manuel Test Kalanlar:** Gerçek fare tıklamasıyla `BuildArcherTowerButton` seçip `24 stud` yarıçaplı menzil önizlemesiyle kule yerleştirme ve `TowerPanel` tıklama görsel kontrolü; kozmetik `TowerShot` ok ışını efektinin canlı görsel kontrolü; `40` gerçek oyuncu işçisiyle 4 gerçek istemcili yük testi, 2 istemcili Test Server ve mobil emülasyon.

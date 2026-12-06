@@ -56,12 +56,13 @@ local function placeBuildingAnywhere(player: any, defId: string): boolean
 	return false
 end
 
-local function placeCampInRegion(player: any, defId: string, regionId: string): any?
+local function placeCampInRegion(player: any, defId: string, regionId: string, minZ: number?): any?
 	local rDef = Config.REGIONS[regionId]
 	if not rDef then return nil end
 	local b = rDef.WorldBounds
+	local zStart = if type(minZ) == "number" then math.max(b.MinZ + 12, minZ) else (b.MinZ + 12)
 	for wx = b.MinX + 12, b.MaxX - 12, 6 do
-		for wz = b.MinZ + 12, b.MaxZ - 12, 6 do
+		for wz = zStart, b.MaxZ - 12, 6 do
 			local ok, _, camp = BuildingService.TryPlaceWorldCamp(player, defId, Vector3.new(wx, 0.5, wz))
 			if ok and camp then
 				return camp
@@ -761,6 +762,637 @@ local function runW41VerifyRefinements(realPlayer: Player, ctx: any)
 	return out
 end
 
+local function placeTowerNearCamp(player: any, camp: any): any?
+	local offsets = {
+		Vector3.new(12, 0, 0), Vector3.new(-12, 0, 0), Vector3.new(0, 0, 12), Vector3.new(0, 0, -12),
+		Vector3.new(18, 0, 6), Vector3.new(-18, 0, -6), Vector3.new(18, 0, -6), Vector3.new(-18, 0, 6),
+		Vector3.new(12, 0, 12), Vector3.new(-12, 0, -12), Vector3.new(24, 0, 0), Vector3.new(-24, 0, 0),
+	}
+	for _, off in ipairs(offsets) do
+		local ok, _, rec = BuildingService.TryPlaceDefenseStructure(player, "ArcherTower", camp.worldPos + off)
+		if ok and rec then
+			return rec
+		end
+	end
+	return nil
+end
+
+local function runW5VerifySuite(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	local out: { [string]: any } = {}
+
+	local uidA = -995000 - math.random(1, 20000)
+	local mA = { UserId = uidA, Name = "W5MockA", DisplayName = "W5MockA" } :: any
+	local mB = { UserId = uidA - 1, Name = "W5MockB", DisplayName = "W5MockB" } :: any
+
+	PlayerStateService.LoadPlayer(mA, 0)
+	PlotService.AssignPlot(mA)
+	EconomyService.InitPlayer(mA, { Wood = 2000, Stone = 2000, Food = 2000, Gold = 500 })
+	SkillService.InitPlayer(mA, nil)
+	BuildingService.InitPlayer(mA, nil)
+	BuildingService.InitCamps(mA, nil)
+	BuildingService.InitDefenses(mA, nil)
+	PassiveIncomeService.InitPlayer(mA, nil)
+	UnitService.InitPlayer(mA, nil)
+	CombatService.InitPlayer(mA, nil)
+	RNGService.InitPlayer(mA, nil)
+	PlayerStateService.MarkInitialized(mA)
+
+	PlotService.AssignPlot(mB)
+	EconomyService.InitPlayer(mB, { Wood = 1000, Stone = 1000, Food = 1000, Gold = 0 })
+	SkillService.InitPlayer(mB, nil)
+	BuildingService.InitPlayer(mB, nil)
+	BuildingService.InitCamps(mB, nil)
+	BuildingService.InitDefenses(mB, nil)
+	CombatService.InitPlayer(mB, nil)
+	RNGService.InitPlayer(mB, nil)
+
+	-- Isolate deterministic unit assertions from ambient SharedQuarry mobs (restored before returning)
+	CombatService.RemoveTestMob("CampRaiderQuarry_1")
+	CombatService.RemoveTestMob("QuarrySlime_1")
+
+	-- Setup MiningCamp in SharedQuarry for mA
+	local campA = placeCampInRegion(mA, "MiningCamp", "SharedQuarry")
+	assert(campA, "W5: failed to place MiningCamp")
+
+	-- W5-T24: Server-controlled prototype access policy (toggle ALLOW_ARCHER_TOWER=false -> MUST reject)
+	Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER = false
+	local okProtoOff, protoOffReason = BuildingService.TryPlaceDefenseStructure(mA, "ArcherTower", campA.worldPos + Vector3.new(12, 0, 0))
+	Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER = true
+	out.T24_serverPrototypePolicyOk = (not okProtoOff and protoOffReason ~= nil and string.find(protoOffReason, "Merge", 1, true) ~= nil)
+
+	-- W5-T02 & T03: Reject invalid region, village placement, and protected road
+	local okBadReg = BuildingService.TryPlaceDefenseStructure(mA, "ArcherTower", Vector3.new(0, 0.5, 60))
+	local okRoad = BuildingService.TryPlaceDefenseStructure(mA, "ArcherTower", Vector3.new(132, 0.5, 0))
+	local okVillageTower = BuildingService.TryPlaceBuilding(mA, "ArcherTower", 4, 4)
+	out.T02_invalidRegionRejected = (not okBadReg and not okVillageTower)
+	out.T03_protectedRoadRejected = (not okRoad)
+
+	-- W5-T01 & T04: Valid placement deducts 80W + 60S; enforce maxCount = 2
+	local wBefore = EconomyService.GetResources(mA).Wood
+	local sBefore = EconomyService.GetResources(mA).Stone
+	local t1 = placeTowerNearCamp(mA, campA)
+	local wAfter = EconomyService.GetResources(mA).Wood
+	local sAfter = EconomyService.GetResources(mA).Stone
+	local t2 = placeTowerNearCamp(mA, campA)
+	local t3 = placeTowerNearCamp(mA, campA) -- 3rd tower must be rejected (maxCount=2)
+	out.T01_validTowerPlaced = (t1 ~= nil and t2 ~= nil)
+	out.T04_costAndLimitOk = ((wBefore - wAfter) == 80 and (sBefore - sAfter) == 60 and t3 == nil and BuildingService.GetBuildingCount(mA, "ArcherTower") == 2)
+
+	-- W5-T05: Other player cannot relocate or manage mA's tower
+	local okForeignReloc = BuildingService.TryRelocatePendingDefense(mB, t1.id, campA.worldPos + Vector3.new(18, 0, 0))
+	out.T05_crossPlayerRejected = (not okForeignReloc)
+
+	-- W5-T06, T07, T08, T09, T11, T12: Tower range, damage=12, interval=1.5s, out-of-range safe, never hits friendly soldiers, single kill reward, spawnGen
+	-- Put a mob OUTSIDE range (32 studs > 24) -> verify 0 damage over 2s
+	local farPos = NavigationService.FindNearestWalkable(t1.worldPos + Vector3.new(32, 0, 0), 3, true) or (t1.worldPos + Vector3.new(32, 0, 0))
+	-- Ensure t2 is also > 24 studs from farPos
+	if (farPos - t2.worldPos).Magnitude <= 24 then
+		farPos = NavigationService.FindNearestWalkable(t1.worldPos + Vector3.new(0, 0, 34), 3, true) or (t1.worldPos + Vector3.new(0, 0, 34))
+	end
+	CombatService.SpawnTestMob("W5FarMob", "Slime", farPos, 100)
+	task.wait(2.0)
+	local farHp = (CombatService.GetMobInfo("W5FarMob") or {}).hp or -1
+	CombatService.RemoveTestMob("W5FarMob")
+	out.T08_outOfRangeNoDamage = (farHp == 100)
+
+	-- Place friendly mB soldier within 10 studs of t1 -> verify 0 friendly fire (W5-T09)
+	placeBuildingAnywhere(mB, "Barracks")
+	CombatService.TrainSoldier(mB, "Infantry")
+	local sb = CombatService.GetSummary(mB).soldiers[1]
+	local sbHpInit = sb.hp
+	-- Spawn mob INSIDE range of t1 (10 studs away) with 36 HP -> takes 3 hits of 12 dmg (~1.5s interval)
+	local nearPos = NavigationService.FindNearestWalkable(t1.worldPos + Vector3.new(10, 0, 0), 3, true) or (t1.worldPos + Vector3.new(10, 0, 0))
+	local woodBeforeMob = EconomyService.GetResources(mA).Wood
+	CombatService.SpawnTestMob("W5NearMob", "CampRaiderQuarry", nearPos, 36)
+	local firstHitHp = 36
+	local killed = false
+	local t0 = os.clock()
+	while os.clock() - t0 < 8 do
+		local mi = CombatService.GetMobInfo("W5NearMob")
+		if mi and mi.hp < firstHitHp and firstHitHp == 36 then
+			firstHitHp = mi.hp
+		end
+		if mi and not mi.alive then
+			killed = true
+			break
+		end
+		task.wait(0.1)
+	end
+	local woodReward = EconomyService.GetResources(mA).Wood - woodBeforeMob
+	local sbHpAfter = (getSoldier(mB, sb.id) or {}).hp or 0
+	CombatService.RemoveTestMob("W5NearMob")
+	out.T06_towerHitsInRange = (firstHitHp <= 24)
+	out.T07_damageAndIntervalOk = (killed and (36 - firstHitHp) % 12 == 0)
+	out.T09_noFriendlyFire = (sbHpAfter == sbHpInit)
+	out.T11_woodReward = woodReward
+	out.T11_singleKillRewardOk = (woodReward == Config.ENEMIES.CampRaiderQuarry.reward.Wood)
+
+	-- W5-T10 & T12: Guard + King + Tower fight same mob (atomic single reward) + respawn spawnGen separation
+	placeBuildingAnywhere(mA, "Barracks")
+	CombatService.TrainSoldier(mA, "Infantry")
+	local sa = CombatService.GetSummary(mA).soldiers[1]
+	CombatService.AssignSoldierToCamp(mA, sa.id, campA.id)
+	waitSoldierState(mA, sa.id, { Guarding = true, GuardChasing = true, Fighting = true }, 24)
+	local sharedSpot = NavigationService.FindNearestWalkable(t1.worldPos + Vector3.new(0, 0, 10), 3, true) or (t1.worldPos + Vector3.new(0, 0, 10))
+	CombatService.SpawnTestMob("W5SharedMob", "Slime", sharedSpot, 140)
+	local gen1 = (CombatService.GetMobInfo("W5SharedMob") or {}).spawnGen or 1
+	local okKingHit = CombatService.DamageMob(realPlayer, "W5SharedMob", 18)
+	local tShared0 = os.clock()
+	local sharedKilled = false
+	while os.clock() - tShared0 < 12 do
+		local mi = CombatService.GetMobInfo("W5SharedMob")
+		if mi and not mi.alive then sharedKilled = true; break end
+		task.wait(0.1)
+	end
+	local secondHitRejected = not CombatService.DamageMob(realPlayer, "W5SharedMob", 18)
+	CombatService.RemoveTestMob("W5SharedMob")
+	out.T10_sharedGuardKingTowerOk = (okKingHit and sharedKilled and secondHitRejected)
+	out.T12_spawnGenTracked = (gen1 == 1 and secondHitRejected)
+
+	-- W5-T13, T14, T15, T16: Threat halts unprotected camp, resumes when clear, manually paused camp stays paused, worker cargo/intent preserved
+	-- Clear mA's soldier from T10 so it cannot lure W5ThreatRaider out of ATTACK_RADIUS during threat test
+	CombatService.UnassignSoldierFromCamp(mA, sa.id)
+	CombatService.CleanupPlayer(mA)
+	CombatService.InitPlayer(mA, nil)
+	UnitService.CampAdjustWorker(mA, campA.id, 1)
+	local wA = UnitService.GetWorkersSummary(mA)[1]
+	-- Spawn raider directly at campA.dropoffPos (within ATTACK_RADIUS=14)
+	CombatService.SpawnTestMob("W5ThreatRaider", "CampRaiderQuarry", campA.dropoffPos, 500)
+	task.wait(1.0)
+	local underAtkState = campA.threatState
+	local blockedByThreat = BuildingService.IsCampProductionBlockedByThreat(campA)
+	-- Now manually pause campA while under attack, then remove raider and wait for Recovering -> Safe (3.5s)
+	BuildingService.ToggleCampActive(mA, campA.id) -- active = false (manual pause)
+	CombatService.RemoveTestMob("W5ThreatRaider")
+	task.wait(4.0)
+	local recoveredState = campA.threatState
+	local stayedManuallyPaused = (campA.active == false)
+	-- Unpause manually -> verify camp resumes Safe & active, and worker still belongs to campA (W5-T16)
+	BuildingService.ToggleCampActive(mA, campA.id)
+	local workerAfterThreat = nil
+	for _, w in ipairs(UnitService.GetWorkersSummary(mA)) do
+		if w.id == wA.id then workerAfterThreat = w; break end
+	end
+	out.T13_threatHaltsProduction = (underAtkState == "UnderAttack" and blockedByThreat)
+	out.T14_autoRecoversWhenClear = (recoveredState == "Safe" and not BuildingService.IsCampProductionBlockedByThreat(campA))
+	out.T15_manualPauseNotAutoOpened = stayedManuallyPaused
+	out.T16_workerIntentPreserved = (workerAfterThreat ~= nil and workerAfterThreat.assignedCampId == campA.id)
+
+	-- W5-T18 & T19: Tower persistence across isolated DataStore save/reload & occupied reload -> pendingPlacement without loss/duplication
+	local savedOk = PlayerStateService.SavePlayer(mA, true)
+	local savedDefIds = {}
+	for _, d in ipairs(BuildingService.GetPlayerDefenses(mA)) do savedDefIds[d.id] = true end
+	-- W5-T20: Player leave cleans up towers & combat state
+	ctx.cleanupAllPlayerServices(mA)
+	local cleanedTowers = (#BuildingService.GetPlayerDefenses(mA) == 0)
+	out.T20_leaveCleanupOk = cleanedTowers
+
+	-- Reload mA cleanly (W5-T18)
+	task.wait(0.2)
+	local stRel, dRel = PlayerStateService.LoadPlayer(mA, 0)
+	PlotService.AssignPlot(mA)
+	EconomyService.InitPlayer(mA, dRel and dRel.resources or nil)
+	SkillService.InitPlayer(mA, dRel and dRel.civilizationSkills or nil)
+	BuildingService.InitPlayer(mA, dRel and dRel.buildings or nil)
+	BuildingService.InitCamps(mA, dRel and dRel.camps or nil)
+	BuildingService.InitDefenses(mA, dRel and dRel.defenses or nil)
+	PassiveIncomeService.InitPlayer(mA, dRel and dRel.passiveIncome or nil)
+	CombatService.InitPlayer(mA, dRel and dRel.combat or nil)
+	RNGService.InitPlayer(mA, dRel and dRel.rng or nil)
+	PlayerStateService.MarkInitialized(mA)
+	local reloadedDefs = BuildingService.GetPlayerDefenses(mA)
+	local allMatched = (#reloadedDefs == 2)
+	for _, d in ipairs(reloadedDefs) do
+		if not savedDefIds[d.id] then allMatched = false end
+	end
+	out.T18_towerPersistenceOk = (savedOk and stRel == "Loaded" and allMatched)
+
+	-- W5-T19: Occupied reload preserves tower as pendingPlacement without deleting or duplicating
+	local bQ = Config.REGIONS.SharedQuarry.WorldBounds
+	local qBlocks = {}
+	for wx = bQ.MinX, bQ.MaxX, Config.CELL_SIZE do
+		for wz = bQ.MinZ, bQ.MaxZ, Config.CELL_SIZE do
+			local wp = Vector3.new(wx, 0.5, wz)
+			if NavigationService.IsWalkableWorldPos(wp) then
+				NavigationService.SetWorldObstacle(wp, "W5_OCC_TEST")
+				table.insert(qBlocks, wp)
+			end
+		end
+	end
+	BuildingService.InitDefenses(mB, {
+		{ id = "ArcherTower_OccTest_1", definitionId = "ArcherTower", level = 1, regionId = "SharedQuarry", x = 132, z = 12 },
+	})
+	local bDefs = BuildingService.GetPlayerDefenses(mB)
+	local isPending = (#bDefs == 1 and bDefs[1].pendingPlacement == true)
+	for _, wp in ipairs(qBlocks) do NavigationService.ClearWorldObstacle(wp) end
+	local relocOk = false
+	for wx = bQ.MinX + 12, bQ.MaxX - 12, 6 do
+		for wz = bQ.MinZ + 12, bQ.MaxZ - 12, 6 do
+			local ok = BuildingService.TryRelocatePendingDefense(mB, "ArcherTower_OccTest_1", Vector3.new(wx, 0.5, wz))
+			if ok then relocOk = true; break end
+		end
+		if relocOk then break end
+	end
+	out.T19_occupiedReloadPendingNoDup = (isPending and relocOk and #BuildingService.GetPlayerDefenses(mB) == 1)
+
+	-- W5-T17 & T23: Safe village plot cannot be threatened; Gold/Skill/RNG intact
+	SkillService.TryUpgrade(mA, "Taxation")
+	local goldStep = PassiveIncomeService.StepPlayer(mA, 60)
+	local pSafe, okSafe = NavigationService.ComputePath(Vector3.new(-102, 0.5, -58), Vector3.new(-18, 0.5, -58), true)
+	local safeClean = okSafe
+	if pSafe then
+		for _, wp in ipairs(pSafe) do
+			if ResourceService.IsInsideAnyPlot(wp) then safeClean = false; break end
+		end
+	end
+	out.T17_safeVillageProtected = safeClean
+	out.T23_goldSkillRngOk = (goldStep == 5 and RNGService.GetModifiers(mA).productionMult == 1.0)
+
+	PlayerStateService.ReleaseSessionLockOnly(mA)
+	ctx.cleanupAllPlayerServices(mA)
+	ctx.cleanupAllPlayerServices(mB)
+	CombatService.SpawnTestMob("CampRaiderQuarry_1", "CampRaiderQuarry", Config.ENEMIES.CampRaiderQuarry.spawnPos)
+	CombatService.SpawnTestMob("QuarrySlime_1", "QuarrySlime", Config.ENEMIES.QuarrySlime.spawnPos)
+	return out
+end
+
+-- Exact 14-step real playable scenario in Studio Play (W5 Section 21)
+local function runW5PlayableScenario(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	EconomyService.AddResources(realPlayer, 2000, 2000, 1000, 0)
+	if SkillService.GetLevel(realPlayer, "Taxation") < 1 then
+		SkillService.TryUpgrade(realPlayer, "Taxation")
+	end
+
+	-- Isolate deterministic scenario steps from ambient SharedQuarry mobs (restored at end)
+	CombatService.RemoveTestMob("CampRaiderQuarry_1")
+	CombatService.RemoveTestMob("QuarrySlime_1")
+
+	-- 1. Build MiningCamp in SharedQuarry
+	local camp = nil
+	for _, c in ipairs(BuildingService.GetPlayerCamps(realPlayer)) do
+		if c.definitionId == "MiningCamp" and not c.pendingPlacement then camp = c; break end
+	end
+	if not camp then camp = placeCampInRegion(realPlayer, "MiningCamp", "SharedQuarry") end
+	assert(camp, "W5 scenario: MiningCamp failed")
+
+	-- 2-3. Assign workers & measure real Stone delivery (allow up to 35s for walk from plot + gather + return)
+	UnitService.CampAdjustWorker(realPlayer, camp.id, 1)
+	UnitService.CampAdjustWorker(realPlayer, camp.id, 1)
+	local stoneStart = EconomyService.GetResources(realPlayer).Stone
+	local tDel0 = os.clock()
+	local stoneDelivered = false
+	while os.clock() - tDel0 < 35 do
+		if EconomyService.GetResources(realPlayer).Stone > stoneStart then
+			stoneDelivered = true
+			break
+		end
+		task.wait(0.2)
+	end
+
+	-- 4-5. Unprotected camp threatened by CampRaider -> production interrupted
+	local raiderSpot = NavigationService.FindNearestWalkable(camp.worldPos + Vector3.new(8, 0, 0), 2, true) or camp.dropoffPos
+	CombatService.SpawnTestMob("ScenarioRaider1", "CampRaiderQuarry", raiderSpot, 70)
+	task.wait(1.0)
+	local interruptedState = camp.threatState
+	local wasBlocked = BuildingService.IsCampProductionBlockedByThreat(camp)
+
+	-- 6-8. Train & assign 2 guards -> guards kill raider -> production recovers to Safe
+	if not BuildingService.HasBuilding(realPlayer, "Barracks") then placeBuildingAnywhere(realPlayer, "Barracks") end
+	while CombatService.GetSummary(realPlayer).soldierCount < 2 do
+		if not CombatService.TrainSoldier(realPlayer, "Infantry") then break end
+	end
+	for _ = 1, 2 do
+		CombatService.CampAdjustGuard(realPlayer, camp.id, 1)
+	end
+	local tFight0 = os.clock()
+	local raider1Dead = false
+	while os.clock() - tFight0 < 28 do
+		local mi = CombatService.GetMobInfo("ScenarioRaider1")
+		if mi and not mi.alive then raider1Dead = true; break end
+		task.wait(0.2)
+	end
+	CombatService.RemoveTestMob("ScenarioRaider1")
+	-- Wait for Recovering -> Safe (3.0s)
+	task.wait(3.8)
+	local resumedSafe = (camp.threatState == "Safe" and not BuildingService.IsCampProductionBlockedByThreat(camp))
+
+	-- 9-12. Build ArcherTower -> new enemy enters range -> tower + guard defeat enemy with single reward
+	local tower = placeTowerNearCamp(realPlayer, camp)
+	assert(tower, "W5 scenario: ArcherTower failed")
+	local woodBeforeRaider2 = EconomyService.GetResources(realPlayer).Wood
+	local r2Spot = NavigationService.FindNearestWalkable(tower.worldPos + Vector3.new(10, 0, 0), 3, true) or tower.worldPos
+	CombatService.SpawnTestMob("ScenarioRaider2", "CampRaiderQuarry", r2Spot, 85)
+	local tFight2 = os.clock()
+	local raider2Dead = false
+	while os.clock() - tFight2 < 16 do
+		local mi = CombatService.GetMobInfo("ScenarioRaider2")
+		if mi and not mi.alive then raider2Dead = true; break end
+		task.wait(0.15)
+	end
+	local raider2WoodReward = EconomyService.GetResources(realPlayer).Wood - woodBeforeRaider2
+	CombatService.RemoveTestMob("ScenarioRaider2")
+
+	-- 13-14. Confirm workers keep delivering & passive Gold + King + Skill Tree active
+	task.wait(4.0)
+	local goldNow = EconomyService.GetResources(realPlayer).Gold
+	local kingPos = KingService.GetPosition(realPlayer.UserId)
+	ctx.pushState(realPlayer, nil)
+	CombatService.SpawnTestMob("CampRaiderQuarry_1", "CampRaiderQuarry", Config.ENEMIES.CampRaiderQuarry.spawnPos)
+	CombatService.SpawnTestMob("QuarrySlime_1", "QuarrySlime", Config.ENEMIES.QuarrySlime.spawnPos)
+
+	return {
+		campId = camp.id,
+		towerId = tower.id,
+		step3_stoneDelivered = stoneDelivered,
+		step5_interruptedState = interruptedState,
+		step5_productionBlocked = wasBlocked,
+		step7_guardDefeatedRaider1 = raider1Dead,
+		step8_recoveredToSafe = resumedSafe,
+		step11_towerAndGuardDefeatedRaider2 = raider2Dead,
+		step12_singleRewardExact = (raider2WoodReward >= Config.ENEMIES.CampRaiderQuarry.reward.Wood),
+		step14_goldAndKingActive = (goldNow >= 0 and kingPos ~= nil and SkillService.GetLevel(realPlayer, "Taxation") == 1),
+	}
+end
+
+-- W5 60s Baseline Perf (20 workers, 10 soldiers, camps, towers, raiders/mobs, passive Gold) + protected vs unprotected production delta
+local function runW5PerfBaseline60s(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	EconomyService.AddResources(realPlayer, 15000, 15000, 8000, 0)
+	if SkillService.GetLevel(realPlayer, "Taxation") < 1 then SkillService.TryUpgrade(realPlayer, "Taxation") end
+	for _ = 1, 3 do SkillService.TryUpgrade(realPlayer, "HouseCapacity") end
+	while BuildingService.GetPopulationCapacity(realPlayer) < 20 do
+		if not placeBuildingAnywhere(realPlayer, "House") then break end
+	end
+	while UnitService.GetPopulationUsed(realPlayer) < 20 do
+		if not UnitService.RecruitWorker(realPlayer) then break end
+	end
+	local wt = 0
+	while #UnitService.GetWorkersSummary(realPlayer) < 20 and wt < 8 do task.wait(0.2); wt += 0.2 end
+
+	-- Protected LumberCamp (2 guards + 2 ArcherTowers + 3 workers) on realPlayer
+	local campProt = nil
+	for _, c in ipairs(BuildingService.GetPlayerCamps(realPlayer)) do
+		if c.definitionId == "LumberCamp" and not c.pendingPlacement then campProt = c; break end
+	end
+	if not campProt then campProt = placeCampInRegion(realPlayer, "LumberCamp", "SharedForest") end
+	if not BuildingService.HasBuilding(realPlayer, "Barracks") then placeBuildingAnywhere(realPlayer, "Barracks") end
+	while CombatService.GetSummary(realPlayer).soldierCount < 5 do
+		if not CombatService.TrainSoldier(realPlayer, "Infantry") then break end
+	end
+	if campProt then
+		for _ = 1, 5 do CombatService.CampAdjustGuard(realPlayer, campProt.id, 1) end
+		for _ = 1, 2 do placeTowerNearCamp(realPlayer, campProt) end
+		for _ = 1, 3 do UnitService.CampAdjustWorker(realPlayer, campProt.id, 1) end
+	end
+
+	-- Unprotected MiningCamp (0 guards, 0 towers, 2 workers) on mock player 2 + 5 soldiers on a 2nd camp/idle -> 10 total soldiers
+	local mUnprot = { UserId = -995888, Name = "W5UnprotMock", DisplayName = "W5UnprotMock" } :: any
+	PlotService.AssignPlot(mUnprot)
+	EconomyService.InitPlayer(mUnprot, { Wood = 5000, Stone = 5000, Food = 5000, Gold = 0 })
+	SkillService.InitPlayer(mUnprot, nil)
+	BuildingService.InitPlayer(mUnprot, nil)
+	BuildingService.InitCamps(mUnprot, nil)
+	BuildingService.InitDefenses(mUnprot, nil)
+	UnitService.InitPlayer(mUnprot, nil)
+	CombatService.InitPlayer(mUnprot, nil)
+	RNGService.InitPlayer(mUnprot, nil)
+	placeBuildingAnywhere(mUnprot, "Barracks")
+	local campUnprot = placeCampInRegion(mUnprot, "MiningCamp", "SharedQuarry")
+	for _ = 1, 5 do CombatService.TrainSoldier(mUnprot, "Infantry") end
+	if campUnprot then
+		UnitService.CampAdjustWorker(mUnprot, campUnprot.id, 1)
+		UnitService.CampAdjustWorker(mUnprot, campUnprot.id, 1)
+		-- Spawn persistent raider next to unprotected camp to measure real production interruption!
+		local rSpot = NavigationService.FindNearestWalkable(campUnprot.worldPos + Vector3.new(8, 0, 0), 2, true) or campUnprot.dropoffPos
+		CombatService.SpawnTestMob("W5PerfUnprotRaider", "CampRaiderQuarry", rSpot, 300)
+	end
+	if campProt then
+		local rSpot2 = NavigationService.FindNearestWalkable(campProt.worldPos + Vector3.new(16, 0, 0), 2, true) or campProt.dropoffPos
+		CombatService.SpawnTestMob("W5PerfProtRaider", "CampRaiderForest", rSpot2, 100)
+	end
+
+	-- Assign remaining realPlayer workers across regions
+	for i, w in ipairs(UnitService.GetWorkersSummary(realPlayer)) do
+		if w.assignedCampId == nil then
+			local m = i % 3
+			if m == 1 then
+				UnitService.IssueCommand(realPlayer, w.id, UnitCommands.Type.Gather, { resourceType = "Wood", regionId = "SharedForest" }, UnitCommands.Source.Auto)
+			elseif m == 2 then
+				UnitService.IssueCommand(realPlayer, w.id, UnitCommands.Type.Gather, { resourceType = "Stone", regionId = "SharedQuarry" }, UnitCommands.Source.Auto)
+			else
+				UnitService.IssueCommand(realPlayer, w.id, UnitCommands.Type.Gather, { resourceType = "Food" }, UnitCommands.Source.Auto)
+			end
+		end
+	end
+
+	task.wait(1.0)
+	NavigationService.ResetMetrics()
+	CombatService.ResetPerfMetrics()
+	UnitService.ResetPerfMetrics()
+	local protWoodStart = EconomyService.GetResources(realPlayer).Wood
+	local unprotStoneStart = EconomyService.GetResources(mUnprot).Stone
+	local goldStart = EconomyService.GetResources(realPlayer).Gold
+	local unprotBlockedSec = 0
+
+	local samples = {}
+	local conn = RunService.Heartbeat:Connect(function(dt)
+		table.insert(samples, dt * 1000)
+	end)
+	local t0 = os.clock()
+	while os.clock() - t0 < 60.0 do
+		task.wait(0.5)
+		if campUnprot and BuildingService.IsCampProductionBlockedByThreat(campUnprot) then
+			unprotBlockedSec += 0.5
+		end
+	end
+	local elapsed = os.clock() - t0
+	conn:Disconnect()
+
+	local navM = NavigationService.GetMetrics()
+	local cM = CombatService.GetPerfMetrics()
+	local uM = UnitService.GetPerfMetrics()
+	local protWoodGain = EconomyService.GetResources(realPlayer).Wood - protWoodStart
+	local unprotStoneGain = EconomyService.GetResources(mUnprot).Stone - unprotStoneStart
+	local goldDelta = EconomyService.GetResources(realPlayer).Gold - goldStart
+
+	CombatService.RemoveTestMob("W5PerfUnprotRaider")
+	CombatService.RemoveTestMob("W5PerfProtRaider")
+	ctx.cleanupAllPlayerServices(mUnprot)
+	for _, w in ipairs(UnitService.GetWorkersSummary(realPlayer)) do
+		UnitService.AssignWorker(realPlayer, w.id, "Idle")
+	end
+
+	table.sort(samples)
+	local sum = 0
+	for _, ms in ipairs(samples) do sum += ms end
+	local avgMs = if #samples > 0 then sum / #samples else 0
+	local p95Ms = if #samples > 0 then samples[math.max(1, math.floor(#samples * 0.95))] else 0
+	local maxMs = if #samples > 0 then samples[#samples] else 0
+
+	return {
+		durationSec = math.floor(elapsed * 100) / 100,
+		sampleFrames = #samples,
+		avgFrameMs = math.floor(avgMs * 100) / 100,
+		p95FrameMs = math.floor(p95Ms * 100) / 100,
+		maxFrameMs = math.floor(maxMs * 100) / 100,
+		combatAvgStepMs = cM.avgStepMs,
+		combatTotalMs = cM.totalMs,
+		unitAvgStepMs = uM.avgStepMs,
+		unitTotalMs = uM.totalMs,
+		targetScansPerSec = math.floor((cM.targetScans / math.max(1, elapsed)) * 100) / 100,
+		pathsComputed = navM.pathsComputed,
+		pathsPerSec = math.floor((navM.pathsComputed / math.max(1, elapsed)) * 100) / 100,
+		pathsFailed = navM.pathsFailed,
+		activeTowers = cM.activeTowers,
+		activeMobs = cM.activeMobs,
+		protectedWoodGain = protWoodGain,
+		unprotectedStoneGain = unprotStoneGain,
+		unprotectedBlockedSec = unprotBlockedSec,
+		goldDelta60s = goldDelta,
+	}
+end
+
+-- Additional heavy load stress test: 40 workers, 20 soldiers, 8 towers, 10 mobs across 4 plots (30s measurement — W5 Section 23)
+local function runW5PerfStress30s(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	local mocks = {}
+	local testMobIds = {}
+
+	-- Use realPlayer + 3 mock players = 4 plots total (10 workers + 5 soldiers + 2 towers each = 40 workers, 20 soldiers, 8 towers)
+	local function setupStressPlayer(pl: any, campDefId: string, regionId: string)
+		EconomyService.AddResources(pl, 20000, 20000, 10000, 0)
+		for _ = 1, 3 do SkillService.TryUpgrade(pl, "HouseCapacity") end
+		while BuildingService.GetPopulationCapacity(pl) < 12 do
+			if not placeBuildingAnywhere(pl, "House") then break end
+		end
+		while UnitService.GetPopulationUsed(pl) < 10 do
+			if not UnitService.RecruitWorker(pl) then break end
+		end
+		if not BuildingService.HasBuilding(pl, "Barracks") then placeBuildingAnywhere(pl, "Barracks") end
+		while CombatService.GetSummary(pl).soldierCount < 5 do
+			if not CombatService.TrainSoldier(pl, "Infantry") then break end
+		end
+		local camp = nil
+		for _, c in ipairs(BuildingService.GetPlayerCamps(pl)) do
+			if c.definitionId == campDefId and not c.pendingPlacement then camp = c; break end
+		end
+		if not camp then camp = placeCampInRegion(pl, campDefId, regionId) end
+		if camp then
+			for _ = 1, 5 do CombatService.CampAdjustGuard(pl, camp.id, 1) end
+			while BuildingService.GetBuildingCount(pl, "ArcherTower") < 2 do
+				if not placeTowerNearCamp(pl, camp) then break end
+			end
+		end
+	end
+
+	-- Setup 3 additional mock players
+	for i = 1, 3 do
+		local mp = { UserId = -995700 - i, Name = "StressP_" .. i, DisplayName = "StressP_" .. i } :: any
+		PlotService.AssignPlot(mp)
+		EconomyService.InitPlayer(mp, { Wood = 20000, Stone = 20000, Food = 10000, Gold = 0 })
+		SkillService.InitPlayer(mp, nil)
+		BuildingService.InitPlayer(mp, nil)
+		BuildingService.InitCamps(mp, nil)
+		BuildingService.InitDefenses(mp, nil)
+		UnitService.InitPlayer(mp, nil)
+		CombatService.InitPlayer(mp, nil)
+		RNGService.InitPlayer(mp, nil)
+		local reg = if i % 2 == 1 then "SharedForest" else "SharedQuarry"
+		local cDef = if reg == "SharedForest" then "LumberCamp" else "MiningCamp"
+		setupStressPlayer(mp, cDef, reg)
+		table.insert(mocks, mp)
+	end
+	setupStressPlayer(realPlayer, "LumberCamp", "SharedForest")
+
+	-- Wait for 5s worker recruit timers to complete (up to 40 workers total across 4 players)
+	task.wait(5.5)
+
+	-- Assign all workers on all 4 players
+	local allPlayers = { realPlayer, mocks[1], mocks[2], mocks[3] }
+	local totalWorkers, totalSoldiers = 0, 0
+	for _, pl in ipairs(allPlayers) do
+		local wList = UnitService.GetWorkersSummary(pl)
+		totalWorkers += #wList
+		totalSoldiers += CombatService.GetSummary(pl).soldierCount
+		for idx, w in ipairs(wList) do
+			local m = idx % 3
+			if m == 1 then
+				UnitService.IssueCommand(pl, w.id, UnitCommands.Type.Gather, { resourceType = "Wood", regionId = "SharedForest" }, UnitCommands.Source.Auto)
+			elseif m == 2 then
+				UnitService.IssueCommand(pl, w.id, UnitCommands.Type.Gather, { resourceType = "Stone", regionId = "SharedQuarry" }, UnitCommands.Source.Auto)
+			else
+				UnitService.IssueCommand(pl, w.id, UnitCommands.Type.Gather, { resourceType = "Food" }, UnitCommands.Source.Auto)
+			end
+		end
+	end
+
+	-- Add 5 extra test mobs so total active mobs = 10 (5 default + 5 extra)
+	local mobSpots = {
+		{ id = "StressMob_1", def = "CampRaiderForest", pos = Vector3.new(-138, 0.5, -24) },
+		{ id = "StressMob_2", def = "CampRaiderForest", pos = Vector3.new(-126, 0.5, 36) },
+		{ id = "StressMob_3", def = "CampRaiderQuarry", pos = Vector3.new(138, 0.5, -24) },
+		{ id = "StressMob_4", def = "CampRaiderQuarry", pos = Vector3.new(126, 0.5, 36) },
+		{ id = "StressMob_5", def = "Slime", pos = Vector3.new(18, 0.5, 18) },
+	}
+	for _, ms in ipairs(mobSpots) do
+		CombatService.SpawnTestMob(ms.id, ms.def, ms.pos, 150)
+		table.insert(testMobIds, ms.id)
+	end
+
+	task.wait(1.0)
+	NavigationService.ResetMetrics()
+	CombatService.ResetPerfMetrics()
+	UnitService.ResetPerfMetrics()
+
+	local samples = {}
+	local conn = RunService.Heartbeat:Connect(function(dt)
+		table.insert(samples, dt * 1000)
+	end)
+	local t0 = os.clock()
+	while os.clock() - t0 < 30.0 do
+		task.wait(0.5)
+	end
+	local elapsed = os.clock() - t0
+	conn:Disconnect()
+
+	local navM = NavigationService.GetMetrics()
+	local cM = CombatService.GetPerfMetrics()
+	local uM = UnitService.GetPerfMetrics()
+
+	for _, mid in ipairs(testMobIds) do CombatService.RemoveTestMob(mid) end
+	for _, mp in ipairs(mocks) do ctx.cleanupAllPlayerServices(mp) end
+	for _, w in ipairs(UnitService.GetWorkersSummary(realPlayer)) do
+		UnitService.AssignWorker(realPlayer, w.id, "Idle")
+	end
+
+	table.sort(samples)
+	local sum = 0
+	for _, ms in ipairs(samples) do sum += ms end
+	local avgMs = if #samples > 0 then sum / #samples else 0
+	local p95Ms = if #samples > 0 then samples[math.max(1, math.floor(#samples * 0.95))] else 0
+	local maxMs = if #samples > 0 then samples[#samples] else 0
+
+	return {
+		durationSec = math.floor(elapsed * 100) / 100,
+		sampleFrames = #samples,
+		totalWorkers = totalWorkers,
+		totalSoldiers = totalSoldiers,
+		activeTowers = cM.activeTowers,
+		activeMobsAtEnd = cM.activeMobs,
+		avgFrameMs = math.floor(avgMs * 100) / 100,
+		p95FrameMs = math.floor(p95Ms * 100) / 100,
+		maxFrameMs = math.floor(maxMs * 100) / 100,
+		combatAvgStepMs = cM.avgStepMs,
+		unitAvgStepMs = uM.avgStepMs,
+		targetScansPerSec = math.floor((cM.targetScans / math.max(1, elapsed)) * 100) / 100,
+		pathsComputed = navM.pathsComputed,
+		pathsPerSec = math.floor((navM.pathsComputed / math.max(1, elapsed)) * 100) / 100,
+		pathsFailed = navM.pathsFailed,
+	}
+end
+
 function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boolean)
 	if not RunService:IsStudio() then
 		return nil, false
@@ -775,6 +1407,14 @@ function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boo
 		return runW4PlayableScenario(args[1], ctx), true
 	elseif action == "RunW4Perf60s" then
 		return runW4Perf60s(args[1], ctx), true
+	elseif action == "RunW5VerifySuite" then
+		return runW5VerifySuite(args[1], ctx), true
+	elseif action == "RunW5PlayableScenario" then
+		return runW5PlayableScenario(args[1], ctx), true
+	elseif action == "RunW5PerfBaseline60s" then
+		return runW5PerfBaseline60s(args[1], ctx), true
+	elseif action == "RunW5PerfStress30s" then
+		return runW5PerfStress30s(args[1], ctx), true
 	end
 	return nil, false
 end

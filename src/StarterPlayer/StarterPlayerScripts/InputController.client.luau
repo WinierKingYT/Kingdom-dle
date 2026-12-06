@@ -16,6 +16,8 @@ local requestStateFunc = Remotes:WaitForChild("RequestState") :: RemoteFunction
 local placeBuildingFunc = Remotes:WaitForChild("PlaceBuilding") :: RemoteFunction
 local placeWorldCampFunc = Remotes:WaitForChild("PlaceWorldCamp") :: RemoteFunction
 local relocatePendingCampFunc = Remotes:WaitForChild("RelocatePendingCamp") :: RemoteFunction
+local placeDefenseFunc = Remotes:WaitForChild("PlaceDefenseStructure") :: RemoteFunction
+local relocatePendingDefenseFunc = Remotes:WaitForChild("RelocatePendingDefense") :: RemoteFunction
 local assignWorkerFunc = Remotes:WaitForChild("AssignWorker") :: RemoteFunction
 local assignGuardsToCampFunc = Remotes:WaitForChild("AssignGuardsToCamp") :: RemoteFunction
 local issueUnitCommandFunc = Remotes:WaitForChild("IssueUnitCommand") :: RemoteFunction
@@ -37,9 +39,11 @@ local buildModeEvent = ensureBindable("BuildModeEvent")
 local feedbackEvent = ensureBindable("FeedbackEvent")
 local controlModeEvent = ensureBindable("ControlModeEvent")
 local campSelectedEvent = ensureBindable("CampSelectedEvent")
+local defenseSelectedEvent = ensureBindable("DefenseSelectedEvent")
 
 local plotOccupancy: { [number]: { [string]: any } } = {}
-local currentResources = { Wood = 0, Stone = 0 }
+local currentResources = { Wood = 0, Stone = 0, Food = 0, Gold = 0 }
+local currentCamps: { any } = {}
 local activeBuildId: string? = nil
 local selectedWorkerId: string? = nil
 local controlMode = "Simple" -- "Simple" | "RTS"
@@ -125,6 +129,9 @@ local function applyState(state: any)
 	if state.resources then
 		currentResources = state.resources
 	end
+	if state.camps then
+		currentCamps = state.camps
+	end
 	if state.plotId and state.occupiedCells then
 		plotOccupancy[state.plotId] = state.occupiedCells
 	end
@@ -187,6 +194,19 @@ ghostPart.Transparency = 0.45
 ghostPart.Size = Vector3.new(Config.CELL_SIZE * 0.82, 4.2, Config.CELL_SIZE * 0.82)
 ghostPart.Parent = nil
 
+-- W5 Tower attack range preview disc (visible before placing ArcherTower)
+local rangePreviewPart = Instance.new("Part")
+rangePreviewPart.Name = "TowerRangePreview"
+rangePreviewPart.Shape = Enum.PartType.Cylinder
+rangePreviewPart.Anchored = true
+rangePreviewPart.CanCollide = false
+rangePreviewPart.CanQuery = false
+rangePreviewPart.CastShadow = false
+rangePreviewPart.Material = Enum.Material.Neon
+rangePreviewPart.Transparency = 0.78
+rangePreviewPart.Size = Vector3.new(0.2, 48, 48)
+rangePreviewPart.Parent = nil
+
 local function setBuildMode(defId: string?)
 	activeBuildId = defId
 	if defId then
@@ -195,6 +215,7 @@ local function setBuildMode(defId: string?)
 		highlight.Parent = nil
 	else
 		ghostPart.Parent = nil
+		rangePreviewPart.Parent = nil
 	end
 end
 
@@ -469,9 +490,72 @@ local function updateGhostAt(screenPos: Vector2)
 	local def = activeBuildId and Config.BUILDINGS[activeBuildId] or nil
 	if not def then
 		ghostPart.Parent = nil
+		rangePreviewPart.Parent = nil
 		return
 	end
 
+	-- W5: World structure placement & range preview (ArcherTower / Camps)
+	if def.worldPlacement then
+		local camera = workspace.CurrentCamera
+		local baseplate = workspace:FindFirstChild("Baseplate")
+		if not camera or not baseplate then
+			ghostPart.Parent = nil
+			rangePreviewPart.Parent = nil
+			return
+		end
+		local ray = camera:ScreenPointToRay(screenPos.X, screenPos.Y)
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Include
+		rp.FilterDescendantsInstances = { baseplate, workspace:FindFirstChild("World") }
+		local r = workspace:Raycast(ray.Origin, ray.Direction * 700, rp)
+		if not r then
+			ghostPart.Parent = nil
+			rangePreviewPart.Parent = nil
+			return
+		end
+		local pos = Vector3.new(r.Position.X, 0.5, r.Position.Z)
+		local inAllowedRegion: string? = nil
+		for regId, rDef in pairs(Config.REGIONS) do
+			local b = rDef.WorldBounds
+			if pos.X >= b.MinX and pos.X <= b.MaxX and pos.Z >= b.MinZ and pos.Z <= b.MaxZ and def.allowedRegions and def.allowedRegions[regId] then
+				inAllowedRegion = regId
+				break
+			end
+		end
+		local nearCampOk = true
+		if def.structureCategory == "DefenseStructure" and type(def.maxDistanceFromOwnCamp) == "number" then
+			nearCampOk = false
+			for _, c in ipairs(currentCamps) do
+				if not c.pendingPlacement and c.regionId == inAllowedRegion and typeof(c.worldPos) == "Vector3" then
+					if (c.worldPos - pos).Magnitude <= def.maxDistanceFromOwnCamp then
+						nearCampOk = true
+						break
+					end
+				end
+			end
+		end
+		local affordOk = (currentResources.Wood or 0) >= (def.cost.Wood or 0) and (currentResources.Stone or 0) >= (def.cost.Stone or 0)
+		local previewOk = (inAllowedRegion ~= nil) and nearCampOk and affordOk
+		local col = if previewOk then Color3.fromRGB(76, 217, 100) else Color3.fromRGB(235, 76, 76)
+
+		ghostPart.Size = Vector3.new(Config.CELL_SIZE * (def.sizeX or 1) * 0.85, if def.structureCategory == "DefenseStructure" then 7.5 else 4.2, Config.CELL_SIZE * (def.sizeZ or 1) * 0.85)
+		ghostPart.Color = col
+		ghostPart.Position = pos + Vector3.new(0, ghostPart.Size.Y * 0.5, 0)
+		ghostPart.Parent = workspace
+
+		if def.towerRange and def.towerRange > 0 then
+			local diam = def.towerRange * 2
+			rangePreviewPart.Size = Vector3.new(0.2, diam, diam)
+			rangePreviewPart.Color = col
+			rangePreviewPart.CFrame = CFrame.new(pos.X, 0.25, pos.Z) * CFrame.Angles(0, 0, math.rad(90))
+			rangePreviewPart.Parent = workspace
+		else
+			rangePreviewPart.Parent = nil
+		end
+		return
+	end
+
+	rangePreviewPart.Parent = nil
 	local hit = raycastPlotCell(screenPos)
 	if not hit then
 		ghostPart.Parent = nil
@@ -594,6 +678,36 @@ local function trySelectCampAt(screenPos: Vector2): boolean
 	return false
 end
 
+local function trySelectDefenseAt(screenPos: Vector2): boolean
+	local camera = workspace.CurrentCamera
+	local world = workspace:FindFirstChild("World")
+	local defFolder = world and world:FindFirstChild("Defenses")
+	if not camera or not defFolder then
+		return false
+	end
+	local ray = camera:ScreenPointToRay(screenPos.X, screenPos.Y)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Include
+	rp.FilterDescendantsInstances = { defFolder }
+	local res = workspace:Raycast(ray.Origin, ray.Direction * 700, rp)
+	if not res or not res.Instance then
+		return false
+	end
+	local cur: Instance? = res.Instance
+	while cur and cur ~= defFolder do
+		if cur:IsA("Model") and cur:GetAttribute("DefenseId") then
+			if cur:GetAttribute("OwnerUserId") == localPlayer.UserId then
+				defenseSelectedEvent:Fire(cur:GetAttribute("DefenseId"))
+			else
+				feedbackEvent:Fire({ ok = false, text = "Başka oyuncunun kulesini yönetemezsin" })
+			end
+			return true
+		end
+		cur = cur.Parent
+	end
+	return false
+end
+
 local function trySelectAtScreenPos(screenPos: Vector2)
 	-- P1.1: Relocate a saved pendingPlacement camp safely in-place
 	if activeBuildId and string.sub(activeBuildId, 1, 13) == "RelocateCamp:" then
@@ -613,14 +727,39 @@ local function trySelectAtScreenPos(screenPos: Vector2)
 					text = if ok and res and res.ok then "Bekleyen kamp yerleştirildi!" else ((res and res.reason) or "Kamp yerleştirilemedi"),
 				})
 				if ok and res and res.ok then
-					activeBuildId = nil
+					setBuildMode(nil)
 				end
 			end
 		end
 		return
 	end
 
-	-- W3: World camp placement when activeBuildId is LumberCamp or MiningCamp
+	-- W5: Relocate a saved pendingPlacement DefenseStructure safely in-place
+	if activeBuildId and string.sub(activeBuildId, 1, 16) == "RelocateDefense:" then
+		local defId = string.sub(activeBuildId, 17)
+		local camera = workspace.CurrentCamera
+		local baseplate = workspace:FindFirstChild("Baseplate")
+		if camera and baseplate then
+			local ray = camera:ScreenPointToRay(screenPos.X, screenPos.Y)
+			local rp = RaycastParams.new()
+			rp.FilterType = Enum.RaycastFilterType.Include
+			rp.FilterDescendantsInstances = { baseplate, workspace:FindFirstChild("World") }
+			local r = workspace:Raycast(ray.Origin, ray.Direction * 700, rp)
+			if r then
+				local ok, res = pcall(function() return relocatePendingDefenseFunc:InvokeServer(defId, r.Position) end)
+				feedbackEvent:Fire({
+					ok = ok and res and res.ok,
+					text = if ok and res and res.ok then "Bekleyen kule yerleştirildi!" else ((res and res.reason) or "Kule yerleştirilemedi"),
+				})
+				if ok and res and res.ok then
+					setBuildMode(nil)
+				end
+			end
+		end
+		return
+	end
+
+	-- W3/W5: World structure placement (ProductionCamps & DefenseStructures)
 	if activeBuildId and Config.BUILDINGS[activeBuildId] and Config.BUILDINGS[activeBuildId].worldPlacement then
 		local camera = workspace.CurrentCamera
 		local baseplate = workspace:FindFirstChild("Baseplate")
@@ -632,13 +771,19 @@ local function trySelectAtScreenPos(screenPos: Vector2)
 			local r = workspace:Raycast(ray.Origin, ray.Direction * 700, rp)
 			if r then
 				local defId = activeBuildId
-				local ok, res = pcall(function() return placeWorldCampFunc:InvokeServer(defId, r.Position) end)
+				local def = Config.BUILDINGS[defId]
+				local ok, res
+				if def.structureCategory == "DefenseStructure" then
+					ok, res = pcall(function() return placeDefenseFunc:InvokeServer(defId, r.Position) end)
+				else
+					ok, res = pcall(function() return placeWorldCampFunc:InvokeServer(defId, r.Position) end)
+				end
 				feedbackEvent:Fire({
 					ok = ok and res and res.ok,
-					text = if ok and res and res.ok then (Config.BUILDINGS[defId].name .. " kuruldu!") else ((res and res.reason) or "Kamp kurulamadı"),
+					text = if ok and res and res.ok then (def.name .. " kuruldu!") else ((res and res.reason) or "Yapı kurulamadı"),
 				})
 				if ok and res and res.ok then
-					activeBuildId = nil
+					setBuildMode(nil)
 				end
 			end
 		end
@@ -646,8 +791,14 @@ local function trySelectAtScreenPos(screenPos: Vector2)
 	end
 
 	if trySelectCampAt(screenPos) then
+		defenseSelectedEvent:Fire(nil)
 		return
 	end
+	if trySelectDefenseAt(screenPos) then
+		campSelectedEvent:Fire(nil)
+		return
+	end
+	defenseSelectedEvent:Fire(nil)
 	if trySelectWorkerAt(screenPos) then
 		return
 	end
@@ -797,7 +948,10 @@ UserInputService.InputEnded:Connect(function(input, gameProcessed)
 		end
 		if (endPos - startPos).Magnitude <= TAP_MAX_DELTA then
 			if activeBuildId then
-				if string.sub(activeBuildId, 1, 13) == "RelocateCamp:" or (Config.BUILDINGS[activeBuildId] and Config.BUILDINGS[activeBuildId].worldPlacement) then
+				if string.sub(activeBuildId, 1, 13) == "RelocateCamp:"
+					or string.sub(activeBuildId, 1, 16) == "RelocateDefense:"
+					or (Config.BUILDINGS[activeBuildId] and Config.BUILDINGS[activeBuildId].worldPlacement)
+				then
 					trySelectAtScreenPos(endPos)
 				else
 					tryPlaceAt(endPos)

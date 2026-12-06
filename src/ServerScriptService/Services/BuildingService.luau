@@ -28,7 +28,24 @@ export type CampRecord = {
 	dropoffPos: Vector3,
 	workerCapacity: number,
 	searchRadius: number,
-	active: boolean,
+	active: boolean, -- Strictly player manual active/paused toggle (W5 Section 8)
+	threatState: string, -- "Safe" | "Threatened" | "UnderAttack" | "Recovering"
+	recoverTimer: number,
+	pendingPlacement: boolean?,
+	navCells: { Vector3 },
+	model: Model?,
+}
+
+export type DefenseRecord = {
+	id: string,
+	definitionId: string,
+	structureCategory: string,
+	level: number,
+	ownerUserId: number,
+	regionId: string,
+	worldPos: Vector3,
+	anchorNx: number?,
+	anchorNz: number?,
 	pendingPlacement: boolean?,
 	navCells: { Vector3 },
 	model: Model?,
@@ -48,8 +65,11 @@ type BuildingRecord = {
 local playerBuildings: { [number]: { BuildingRecord } } = {}
 local playerCamps: { [number]: { CampRecord } } = {}
 local campsById: { [string]: CampRecord } = {}
+local playerDefenses: { [number]: { DefenseRecord } } = {}
+local defensesById: { [string]: DefenseRecord } = {}
 local nextBuildingSeq = 0
 local nextCampSeq = 0
+local nextDefenseSeq = 0
 
 local function makePart(props: { [string]: any }): Part
 	local part = Instance.new("Part")
@@ -324,6 +344,20 @@ function BuildingService.CleanupPlayer(player: Player)
 		end
 	end
 	playerCamps[player.UserId] = nil
+	local defs = playerDefenses[player.UserId]
+	if defs then
+		for _, d in ipairs(defs) do
+			if d.model then
+				d.model:Destroy()
+				d.model = nil
+			end
+			for _, cellPos in ipairs(d.navCells) do
+				NavigationService.ClearWorldObstacle(cellPos)
+			end
+			defensesById[d.id] = nil
+		end
+	end
+	playerDefenses[player.UserId] = nil
 end
 
 -- Data-driven building limit check via unified ModifierService (P1)
@@ -340,6 +374,11 @@ function BuildingService.GetBuildingCount(player: Player, definitionId: string):
 	end
 	for _, c in ipairs(playerCamps[player.UserId] or {}) do
 		if c.definitionId == definitionId then
+			count += 1
+		end
+	end
+	for _, d in ipairs(playerDefenses[player.UserId] or {}) do
+		if d.definitionId == definitionId then
 			count += 1
 		end
 	end
@@ -549,6 +588,8 @@ local function createCampInternal(
 		workerCapacity = def.workerCapacity or 3,
 		searchRadius = def.searchRadius or 30,
 		active = if active == nil then true else active,
+		threatState = "Safe",
+		recoverTimer = 0,
 		navCells = cells,
 		model = nil,
 	}
@@ -566,8 +607,8 @@ function BuildingService.TryPlaceWorldCamp(player: Player, definitionId: any, wo
 		return false, "Geçersiz kamp parametresi", nil
 	end
 	local def = Config.BUILDINGS[definitionId]
-	if not def or not def.worldPlacement then
-		return false, "Bu yapı açık dünyaya kurulamaz", nil
+	if not def or not def.worldPlacement or def.structureCategory == "DefenseStructure" then
+		return false, "Bu yapı üretim kampı olarak kurulamaz", nil
 	end
 
 	local regionId = findRegionForPos(worldPos)
@@ -611,6 +652,356 @@ end
 
 function BuildingService.GetPlayerCamps(player: Player): { CampRecord }
 	return playerCamps[player.UserId] or {}
+end
+
+function BuildingService.GetAllActiveCamps(): { CampRecord }
+	local out = {}
+	for _, camp in pairs(campsById) do
+		if not camp.pendingPlacement then
+			table.insert(out, camp)
+		end
+	end
+	return out
+end
+
+function BuildingService.IsCampProductionBlockedByThreat(camp: CampRecord?): boolean
+	if not camp then
+		return false
+	end
+	return camp.threatState == "UnderAttack" or camp.threatState == "Recovering"
+end
+
+-- W5 Server-side unlock / prototype access policy check (client cannot bypass — Section 13)
+function BuildingService.CheckUnlockAccess(_player: Player, def: any): (boolean, string?)
+	local req = def and def.unlockRequirements
+	if type(req) == "table" and type(req.minMerge) == "number" and req.minMerge > 0 then
+		if def.id == "ArcherTower" and Config.PROTOTYPE_ACCESS and Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER == true then
+			return true, nil
+		end
+		return false, string.format("Bu yapı için Merge %d gerekli", req.minMerge)
+	end
+	return true, nil
+end
+
+local function spawnDefenseModel(rec: DefenseRecord, def: any): Model
+	local world = workspace:FindFirstChild("World")
+	local folder = world and world:FindFirstChild("Defenses")
+	if world and not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "Defenses"
+		folder.Parent = world
+	end
+
+	local model = Instance.new("Model")
+	model.Name = rec.id
+	model:SetAttribute("DefenseId", rec.id)
+	model:SetAttribute("OwnerUserId", rec.ownerUserId)
+	model:SetAttribute("RegionId", rec.regionId)
+	model:SetAttribute("DefId", rec.definitionId)
+
+	local base = makePart({
+		Name = "TowerBase",
+		Size = Vector3.new(4.4, 7.5, 4.4),
+		Position = rec.worldPos + Vector3.new(0, 3.75, 0),
+		Color = Color3.fromRGB(132, 138, 148),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+	makePart({
+		Name = "TowerTop",
+		Size = Vector3.new(5.4, 1.4, 5.4),
+		Position = base.Position + Vector3.new(0, 4.45, 0),
+		Color = Color3.fromRGB(154, 102, 58),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+	makePart({
+		Name = "TowerRoof",
+		Size = Vector3.new(4.6, 1.6, 4.6),
+		Position = base.Position + Vector3.new(0, 5.95, 0),
+		Color = Color3.fromRGB(64, 138, 92),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(135, 24)
+	bb.StudsOffset = Vector3.new(0, 6.8, 0)
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = 260
+	bb.Parent = base
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundColor3 = Color3.fromRGB(24, 34, 48)
+	lbl.BackgroundTransparency = 0.2
+	lbl.TextColor3 = Color3.fromRGB(235, 248, 235)
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 11
+	lbl.Text = def.name .. " Lv." .. tostring(rec.level)
+	lbl.Parent = bb
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 6)
+	c.Parent = lbl
+
+	model.PrimaryPart = base
+	model.Parent = folder or workspace
+	return model
+end
+
+local function createDefenseInternal(
+	player: Player,
+	def: any,
+	regionId: string,
+	cells: { Vector3 },
+	forcedId: string?,
+	level: number?,
+	anchorNx: number?,
+	anchorNz: number?
+): DefenseRecord
+	local sumX, sumZ = 0, 0
+	for _, c in ipairs(cells) do
+		sumX += c.X
+		sumZ += c.Z
+	end
+	local centerPos = Vector3.new(sumX / #cells, 0.5, sumZ / #cells)
+	local defId = forcedId
+	if not defId then
+		nextDefenseSeq += 1
+		defId = def.id .. "_" .. tostring(player.UserId) .. "_" .. tostring(nextDefenseSeq)
+	end
+	for _, c in ipairs(cells) do
+		NavigationService.SetWorldObstacle(c, defId)
+	end
+
+	local rec: DefenseRecord = {
+		id = defId,
+		definitionId = def.id,
+		structureCategory = def.structureCategory or "DefenseStructure",
+		level = level or 1,
+		ownerUserId = player.UserId,
+		regionId = regionId,
+		worldPos = centerPos,
+		anchorNx = anchorNx,
+		anchorNz = anchorNz,
+		pendingPlacement = nil,
+		navCells = cells,
+		model = nil,
+	}
+	rec.model = spawnDefenseModel(rec, def)
+
+	local list = playerDefenses[player.UserId] or {}
+	playerDefenses[player.UserId] = list
+	table.insert(list, rec)
+	defensesById[defId] = rec
+	return rec
+end
+
+local function hasNearbyOwnCamp(player: Player, regionId: string, worldPos: Vector3, maxDist: number): boolean
+	for _, c in ipairs(playerCamps[player.UserId] or {}) do
+		if not c.pendingPlacement and c.regionId == regionId then
+			if (c.worldPos - worldPos).Magnitude <= maxDist then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+function BuildingService.TryPlaceDefenseStructure(player: Player, definitionId: any, worldPos: any): (boolean, string?, DefenseRecord?)
+	if type(definitionId) ~= "string" or not UnitCommands.isValidWorldPos(worldPos) then
+		return false, "Geçersiz savunma yapısı parametresi", nil
+	end
+	local def = Config.BUILDINGS[definitionId]
+	if not def or not def.worldPlacement or def.structureCategory ~= "DefenseStructure" then
+		return false, "Bu yapı savunma kulesi olarak kurulamaz", nil
+	end
+
+	local accessOk, accessErr = BuildingService.CheckUnlockAccess(player, def)
+	if not accessOk then
+		return false, accessErr, nil
+	end
+
+	local regionId = findRegionForPos(worldPos)
+	local rDef = regionId and Config.REGIONS[regionId] or nil
+	if not regionId or not rDef or not (def.allowedRegions and def.allowedRegions[regionId]) or not (rDef.BuildingPermissions and rDef.BuildingPermissions[definitionId]) then
+		return false, "Bu kule yalnızca izinli açık dünya bölgelerine kurulabilir", nil
+	end
+
+	if type(def.maxDistanceFromOwnCamp) == "number" then
+		if not hasNearbyOwnCamp(player, regionId, worldPos, def.maxDistanceFromOwnCamp) then
+			return false, string.format("Kule kendi üretim kampının %d stud yakınına kurulmalıdır", def.maxDistanceFromOwnCamp), nil
+		end
+	end
+
+	local limit = ModifierService.GetTowerCapacity(player, definitionId)
+	local curCount = BuildingService.GetBuildingCount(player, definitionId)
+	if limit and curCount >= limit then
+		return false, string.format("%s sınırına ulaşıldı (%d/%d)", def.name, curCount, limit), nil
+	end
+
+	local okFoot, cells, _, reason, anchorNx, anchorNz = validateWorldFootprint(worldPos, regionId, def.sizeX or 1, def.sizeZ or 1, false, nil, nil)
+	if not okFoot or not cells then
+		return false, reason or "Konum uygun değil", nil
+	end
+
+	if not EconomyService.TrySpend(player, def.cost) then
+		return false, "Yetersiz kaynak", nil
+	end
+
+	local rec = createDefenseInternal(player, def, regionId, cells, nil, 1, anchorNx, anchorNz)
+	return true, nil, rec
+end
+
+function BuildingService.TryRelocatePendingDefense(player: Player, defenseId: any, worldPos: any): (boolean, string?, DefenseRecord?)
+	if type(defenseId) ~= "string" or not UnitCommands.isValidWorldPos(worldPos) then
+		return false, "Geçersiz yeniden yerleştirme parametresi", nil
+	end
+	local rec = defensesById[defenseId]
+	if not rec or rec.ownerUserId ~= player.UserId then
+		return false, "Bu kule sana ait değil", nil
+	end
+	if not rec.pendingPlacement then
+		return false, "Bu kule zaten yerleştirilmiş", nil
+	end
+	local def = Config.BUILDINGS[rec.definitionId]
+	if not def or def.structureCategory ~= "DefenseStructure" then
+		return false, "Geçersiz kule tanımı", nil
+	end
+	local regionId = findRegionForPos(worldPos)
+	local rDef = regionId and Config.REGIONS[regionId] or nil
+	if not regionId or not rDef or regionId ~= rec.regionId or not (def.allowedRegions and def.allowedRegions[regionId]) or not (rDef.BuildingPermissions and rDef.BuildingPermissions[rec.definitionId]) then
+		return false, "Kule yalnızca kendi izinli bölgesine yerleştirilebilir", nil
+	end
+
+	local okFoot, cells, _, reason, anchorNx, anchorNz = validateWorldFootprint(worldPos, regionId, def.sizeX or 1, def.sizeZ or 1, false, nil, nil)
+	if not okFoot or not cells then
+		return false, reason or "Konum uygun değil", nil
+	end
+
+	local sumX, sumZ = 0, 0
+	for _, c in ipairs(cells) do
+		sumX += c.X
+		sumZ += c.Z
+	end
+	for _, c in ipairs(cells) do
+		NavigationService.SetWorldObstacle(c, rec.id)
+	end
+	rec.worldPos = Vector3.new(sumX / #cells, 0.5, sumZ / #cells)
+	rec.anchorNx = anchorNx
+	rec.anchorNz = anchorNz
+	rec.navCells = cells
+	rec.pendingPlacement = nil
+	rec.model = spawnDefenseModel(rec, def)
+	return true, nil, rec
+end
+
+function BuildingService.GetDefense(defenseId: any): DefenseRecord?
+	if type(defenseId) ~= "string" then
+		return nil
+	end
+	return defensesById[defenseId]
+end
+
+function BuildingService.GetPlayerDefenses(player: Player): { DefenseRecord }
+	return playerDefenses[player.UserId] or {}
+end
+
+function BuildingService.GetAllActiveDefenses(): { DefenseRecord }
+	local out = {}
+	for _, rec in pairs(defensesById) do
+		if not rec.pendingPlacement then
+			table.insert(out, rec)
+		end
+	end
+	return out
+end
+
+function BuildingService.GetNearbyOwnTowersCount(player: Player, regionId: string, centerPos: Vector3, radius: number): number
+	local count = 0
+	for _, rec in ipairs(playerDefenses[player.UserId] or {}) do
+		if not rec.pendingPlacement and rec.regionId == regionId then
+			if (rec.worldPos - centerPos).Magnitude <= radius then
+				count += 1
+			end
+		end
+	end
+	return count
+end
+
+function BuildingService.SerializeDefenses(player: Player)
+	local out = {}
+	for _, d in ipairs(playerDefenses[player.UserId] or {}) do
+		table.insert(out, {
+			id = d.id,
+			definitionId = d.definitionId,
+			level = d.level,
+			regionId = d.regionId,
+			x = d.worldPos.X,
+			z = d.worldPos.Z,
+			anchorNx = d.anchorNx,
+			anchorNz = d.anchorNz,
+			pendingPlacement = d.pendingPlacement == true,
+		})
+	end
+	return out
+end
+
+function BuildingService.InitDefenses(player: Player, savedDefenses: { any }?)
+	playerDefenses[player.UserId] = {}
+	if type(savedDefenses) ~= "table" then
+		return
+	end
+	for _, sd in ipairs(savedDefenses) do
+		local def = type(sd.definitionId) == "string" and Config.BUILDINGS[sd.definitionId]
+		local regId = type(sd.regionId) == "string" and sd.regionId
+		if def and def.structureCategory == "DefenseStructure" and regId and Config.REGIONS[regId] then
+			if type(sd.id) == "string" then
+				local suffix = tonumber(string.match(sd.id, "_(%d+)$"))
+				if suffix and suffix >= nextDefenseSeq then
+					nextDefenseSeq = suffix + 1
+				end
+			end
+			local sx, sz = def.sizeX or 1, def.sizeZ or 1
+			local targetPos = Vector3.new(tonumber(sd.x) or 0, 0.5, tonumber(sd.z) or 0)
+			local savedNx = tonumber(sd.anchorNx)
+			local savedNz = tonumber(sd.anchorNz)
+			local okFoot, cells, _, _, anchorNx, anchorNz = validateWorldFootprint(targetPos, regId, sx, sz, false, savedNx, savedNz)
+			if not okFoot then
+				local b = Config.REGIONS[regId].WorldBounds
+				for _ = 1, 40 do
+					local rx = math.random(b.MinX + 6, b.MaxX - 6)
+					local rz = math.random(b.MinZ + 6, b.MaxZ - 6)
+					okFoot, cells, _, _, anchorNx, anchorNz = validateWorldFootprint(Vector3.new(rx, 0.5, rz), regId, sx, sz, false, nil, nil)
+					if okFoot then
+						break
+					end
+				end
+			end
+			if okFoot and cells then
+				createDefenseInternal(player, def, regId, cells, sd.id, tonumber(sd.level) or 1, anchorNx, anchorNz)
+			else
+				-- Preserve saved tower safely as pendingPlacement (never delete or duplicate — W5-T19)
+				nextDefenseSeq += 1
+				local defId = if type(sd.id) == "string" then sd.id else (def.id .. "_" .. tostring(player.UserId) .. "_" .. tostring(nextDefenseSeq))
+				local pendingDef: DefenseRecord = {
+					id = defId,
+					definitionId = def.id,
+					structureCategory = def.structureCategory,
+					level = tonumber(sd.level) or 1,
+					ownerUserId = player.UserId,
+					regionId = regId,
+					worldPos = targetPos,
+					anchorNx = savedNx,
+					anchorNz = savedNz,
+					pendingPlacement = true,
+					navCells = {},
+					model = nil,
+				}
+				table.insert(playerDefenses[player.UserId], pendingDef)
+				defensesById[defId] = pendingDef
+			end
+		end
+	end
 end
 
 function BuildingService.ToggleCampActive(player: Player, campId: any): (boolean, string?, boolean?)
@@ -744,6 +1135,8 @@ function BuildingService.InitCamps(player: Player, savedCamps: { any }?)
 					workerCapacity = def.workerCapacity or 3,
 					searchRadius = def.searchRadius or 30,
 					active = false,
+					threatState = "Safe",
+					recoverTimer = 0,
 					pendingPlacement = true,
 					navCells = {},
 					model = nil,

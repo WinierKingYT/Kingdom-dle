@@ -150,4 +150,14 @@ function ModifierService.GetTowerRange(_player: Player, definitionId: string): n
 	return if def and type(def.towerRange) == "number" then def.towerRange else 0
 end
 
+function ModifierService.GetTowerAttackInterval(_player: Player, definitionId: string): number
+	local def = Config.BUILDINGS[definitionId]
+	return if def and type(def.towerAttackInterval) == "number" and def.towerAttackInterval > 0 then def.towerAttackInterval else 1.5
+end
+
+function ModifierService.GetTowerCapacity(_player: Player, definitionId: string): number
+	local def = Config.BUILDINGS[definitionId]
+	return if def and type(def.maxCount) == "number" then def.maxCount else 2
+end
+
 return ModifierService

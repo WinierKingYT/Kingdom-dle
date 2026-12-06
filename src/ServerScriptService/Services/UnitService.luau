@@ -119,7 +119,12 @@ local function updateWorkerVisual(w: WorkerRecord)
 	elseif w.state == "Holding" then
 		statusText = "Pozisyon tutuyor"
 	elseif w.state == "WaitingForResource" then
-		statusText = "Kaynak bekliyor"
+		local camp = if w.assignedCampId then BuildingService.GetCamp(w.assignedCampId) else nil
+		if camp and BuildingService.IsCampProductionBlockedByThreat(camp) then
+			statusText = "Tehlike bekleniyor"
+		else
+			statusText = "Kaynak bekliyor"
+		end
 	end
 	w.badgeLabel.Text = "#" .. tostring(w.index) .. " · " .. statusText
 end
@@ -332,8 +337,8 @@ local function retargetOrWait(w: WorkerRecord)
 			w.path = nil
 			return
 		end
-		if camp.pendingPlacement or not camp.active then
-			-- P1.1: Unplaced (pendingPlacement) or paused camp must NOT gather or deliver
+		if camp.pendingPlacement or not camp.active or BuildingService.IsCampProductionBlockedByThreat(camp) then
+			-- P1.1 / W5: Unplaced, manually paused, or under-attack/recovering camp pauses new gather tasks safely
 			w.state = "WaitingForResource"
 			w.targetResourceId = nil
 			w.targetWorldPos = nil
@@ -440,10 +445,10 @@ local function stepSimulation(dt: number)
 					stateDirty = true
 				end
 			elseif w.state == "Returning" then
-				-- P1.1: Unplaced pending camp cannot accept deliveries
+				-- P1.1 / W5: Unplaced or under-attack camp holds carried cargo safely in WaitingForDropoff (zero loss/duplication)
 				if w.assignedCampId then
 					local camp = BuildingService.GetCamp(w.assignedCampId)
-					if camp and camp.pendingPlacement then
+					if camp and (camp.pendingPlacement or (w.autoEnabled and BuildingService.IsCampProductionBlockedByThreat(camp))) then
 						w.path = nil
 						w.waitingRetryTimer = WAITING_RETRY_INTERVAL
 						w.state = "WaitingForDropoff"
@@ -492,10 +497,10 @@ local function stepSimulation(dt: number)
 							EconomyService.AddResources(player, 0, 0, finalAmt)
 						end
 					end
-					-- Check camp active/pending state BEFORE starting next gather cycle (W3.1 / P1.1)
+					-- Check camp active/pending/threat state BEFORE starting next gather cycle (W3.1 / P1.1 / W5)
 					if w.assignedCampId and w.autoEnabled then
 						local camp = BuildingService.GetCamp(w.assignedCampId)
-						if not camp or camp.pendingPlacement or not camp.active then
+						if not camp or camp.pendingPlacement or not camp.active or BuildingService.IsCampProductionBlockedByThreat(camp) then
 							retargetOrWait(w)
 							updateWorkerVisual(w)
 							stateDirty = true
@@ -527,7 +532,7 @@ local function stepSimulation(dt: number)
 						if w.assignedCampId then
 							local camp = BuildingService.GetCamp(w.assignedCampId)
 							if camp then
-								if camp.pendingPlacement then
+								if camp.pendingPlacement or (w.autoEnabled and BuildingService.IsCampProductionBlockedByThreat(camp)) then
 									canDeliver = false
 								else
 									w.dropoffWorldPos = camp.dropoffPos

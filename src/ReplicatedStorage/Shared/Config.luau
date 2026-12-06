@@ -95,6 +95,7 @@ Config.BUILDINGS = {
 	LumberCamp = {
 		id = "LumberCamp",
 		name = "Oduncu Kampı",
+		structureCategory = "ProductionCamp",
 		sizeX = 2,
 		sizeZ = 2,
 		populationBonus = 0,
@@ -113,6 +114,7 @@ Config.BUILDINGS = {
 	MiningCamp = {
 		id = "MiningCamp",
 		name = "Madenci Kampı",
+		structureCategory = "ProductionCamp",
 		sizeX = 2,
 		sizeZ = 2,
 		populationBonus = 0,
@@ -128,6 +130,42 @@ Config.BUILDINGS = {
 		maxLevel = 1,
 		buildable = true,
 	},
+	-- W5 First Defense Structure (provisional values; final unlock MinMerge = 2 in M1/G7)
+	ArcherTower = {
+		id = "ArcherTower",
+		name = "Okçu Kulesi",
+		structureCategory = "DefenseStructure",
+		sizeX = 1,
+		sizeZ = 1,
+		populationBonus = 0,
+		worldPlacement = true,
+		allowedRegions = { SharedForest = true, SharedQuarry = true },
+		cost = { Wood = 80, Stone = 60, Food = 0, Gold = 0 },
+		maxCount = 2,
+		maxLevel = 1,
+		towerDamage = 12,
+		towerAttackInterval = 1.5,
+		towerRange = 24,
+		maxDistanceFromOwnCamp = 42, -- Covers own camp & approach corridor in same region
+		unlockRequirements = { minMerge = 2 },
+		prototypeAccessPolicy = "W5ServerPrototype",
+		navigationBlocking = true,
+		buildable = true,
+	},
+}
+
+-- Server-side prototype access policy (client cannot override — W5 Section 13)
+Config.PROTOTYPE_ACCESS = {
+	ALLOW_ARCHER_TOWER = true,
+}
+
+-- W5 Camp Threat & Recovery Rules (provisional values)
+Config.CAMP_THREAT = {
+	THREAT_RADIUS = 26,
+	ATTACK_RADIUS = 14,
+	RECOVER_DURATION = 3.0,
+	SCAN_INTERVAL = 0.5,
+	MAX_RAIDERS_PER_CAMP = 2,
 }
 
 -- W4 Military Automation & Camp Guards (provisional balance values)
@@ -178,7 +216,7 @@ Config.REGIONS = {
 		AllowedResourceTypes = { "Tree" },
 		MaximumActiveNodes = 8,
 		AccessPolicy = "Shared",
-		BuildingPermissions = { LumberCamp = true, Tower = true },
+		BuildingPermissions = { LumberCamp = true, ArcherTower = true, Tower = true },
 		DangerLevel = 0,
 		GroundColor = Color3.fromRGB(64, 122, 62),
 	},
@@ -190,7 +228,7 @@ Config.REGIONS = {
 		AllowedResourceTypes = { "Rock" },
 		MaximumActiveNodes = 6,
 		AccessPolicy = "Shared",
-		BuildingPermissions = { MiningCamp = true, Tower = true },
+		BuildingPermissions = { MiningCamp = true, ArcherTower = true, Tower = true },
 		DangerLevel = 1,
 		GroundColor = Color3.fromRGB(118, 120, 126),
 	},
@@ -318,6 +356,45 @@ Config.ENEMIES = {
 		reward = { Wood = 15, Stone = 20, Food = 15, Shards = 6 },
 		equipDropChance = 0.35,
 		equipDropTable = "EquipmentBanner",
+	},
+	-- W5 Camp Raiders (data-driven, threat-capable, separated from exploration Shard/equip drops)
+	CampRaiderForest = {
+		id = "CampRaiderForest",
+		name = "Orman Yağmacısı",
+		enemyRole = "CampRaider",
+		regionId = "SharedForest",
+		canThreatenCamps = true,
+		maxHp = 80,
+		damage = 8,
+		attackInterval = 1.3,
+		range = 6,
+		aggroRange = 26,
+		campThreatRange = 42,
+		leashRange = 54,
+		moveSpeed = 9.5,
+		respawnTime = 20,
+		spawnPos = Vector3.new(-144, 0.5, -36),
+		reward = { Wood = 12, Stone = 8, Food = 10, Shards = 0 },
+		equipDropChance = 0,
+	},
+	CampRaiderQuarry = {
+		id = "CampRaiderQuarry",
+		name = "Maden Yağmacısı",
+		enemyRole = "CampRaider",
+		regionId = "SharedQuarry",
+		canThreatenCamps = true,
+		maxHp = 85,
+		damage = 9,
+		attackInterval = 1.3,
+		range = 6,
+		aggroRange = 26,
+		campThreatRange = 42,
+		leashRange = 54,
+		moveSpeed = 9.5,
+		respawnTime = 20,
+		spawnPos = Vector3.new(144, 0.5, -36),
+		reward = { Wood = 10, Stone = 12, Food = 10, Shards = 0 },
+		equipDropChance = 0,
 	},
 }
 

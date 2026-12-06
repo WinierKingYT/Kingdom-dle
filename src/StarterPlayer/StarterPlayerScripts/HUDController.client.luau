@@ -33,6 +33,8 @@ local kingAttackFunc = Remotes:WaitForChild("KingAttack") :: RemoteFunction
 local campAdjustWorkerFunc = Remotes:WaitForChild("CampAdjustWorker") :: RemoteFunction
 local campAdjustGuardFunc = Remotes:WaitForChild("CampAdjustGuard") :: RemoteFunction
 local toggleCampActiveFunc = Remotes:WaitForChild("ToggleCampActive") :: RemoteFunction
+local towerShotEvent = Remotes:WaitForChild("TowerShot") :: RemoteEvent
+local Debris = game:GetService("Debris")
 local upgradeSkillFunc = Remotes:WaitForChild("UpgradeSkill") :: RemoteFunction
 local SkillTreeUI = require(script.Parent:WaitForChild("SkillTreeUI"))
 local requestLeaderboardFunc = Remotes:WaitForChild("RequestLeaderboard") :: RemoteFunction
@@ -568,10 +570,27 @@ miningBtn.Activated:Connect(function()
 	feedbackEvent:Fire({ ok = true, text = "Ortak Maden'de boş bir noktaya tıkla (Madenci Kampı)" })
 end)
 
+local towerDef = Config.BUILDINGS.ArcherTower
+local towerBtn = Instance.new("TextButton")
+towerBtn.Name = "BuildArcherTowerButton"
+towerBtn.Size = UDim2.new(1, -16, 0, 36)
+towerBtn.Position = UDim2.new(0, 8, 0, 184)
+towerBtn.BackgroundColor3 = Color3.fromRGB(116, 86, 154)
+towerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+towerBtn.Font = Enum.Font.GothamBold
+towerBtn.TextSize = 11
+towerBtn.Text = string.format("Okçu Kulesi 0/%d (%dO, %dT · Menzil %d)", towerDef.maxCount, towerDef.cost.Wood, towerDef.cost.Stone, towerDef.towerRange)
+towerBtn.Parent = buildPanel
+addCorner(towerBtn, 8)
+towerBtn.Activated:Connect(function()
+	buildModeEvent:Fire("ArcherTower")
+	feedbackEvent:Fire({ ok = true, text = "Kampının yakınına Okçu Kulesi yerleştirmek için tıkla (Menzil: 24 stud)" })
+end)
+
 local cancelBtn = Instance.new("TextButton")
 cancelBtn.Name = "CancelBuildButton"
 cancelBtn.Size = UDim2.new(1, -16, 0, 34)
-cancelBtn.Position = UDim2.new(0, 8, 0, 184)
+cancelBtn.Position = UDim2.new(0, 8, 0, 224)
 cancelBtn.BackgroundColor3 = Color3.fromRGB(92, 98, 112)
 cancelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 cancelBtn.Font = Enum.Font.GothamSemibold
@@ -579,15 +598,15 @@ cancelBtn.TextSize = 13
 cancelBtn.Text = "İptal (ESC)"
 cancelBtn.Parent = buildPanel
 addCorner(cancelBtn, 8)
-buildPanel.Size = UDim2.new(0, 270, 0, 226)
-buildPanel.Position = UDim2.new(1, -282, 1, -292)
+buildPanel.Size = UDim2.new(0, 276, 0, 266)
+buildPanel.Position = UDim2.new(1, -288, 1, -332)
 
 -- W3/W4 Camp Management & Defense Panel (opened by clicking an owned camp)
 local selectedCampId: string? = nil
 local campPanel = Instance.new("Frame")
 campPanel.Name = "CampPanel"
-campPanel.Size = UDim2.new(0, 280, 0, 252)
-campPanel.Position = UDim2.new(0, 12, 1, -316)
+campPanel.Size = UDim2.new(0, 290, 0, 274)
+campPanel.Position = UDim2.new(0, 12, 1, -338)
 campPanel.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
 campPanel.BackgroundTransparency = 0.1
 campPanel.Visible = false
@@ -620,7 +639,7 @@ campStatsLabel.Parent = campPanel
 
 local campDefenseLabel = Instance.new("TextLabel")
 campDefenseLabel.Name = "CampDefenseLabel"
-campDefenseLabel.Size = UDim2.new(1, -16, 0, 36)
+campDefenseLabel.Size = UDim2.new(1, -16, 0, 56)
 campDefenseLabel.Position = UDim2.new(0, 8, 0, 82)
 campDefenseLabel.BackgroundTransparency = 1
 campDefenseLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -634,7 +653,7 @@ campDefenseLabel.Parent = campPanel
 local campAddBtn = Instance.new("TextButton")
 campAddBtn.Name = "CampAddWorkerButton"
 campAddBtn.Size = UDim2.new(0.46, 0, 0, 30)
-campAddBtn.Position = UDim2.new(0, 8, 0, 124)
+campAddBtn.Position = UDim2.new(0, 8, 0, 144)
 campAddBtn.BackgroundColor3 = Color3.fromRGB(52, 144, 82)
 campAddBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 campAddBtn.Font = Enum.Font.GothamBold
@@ -646,7 +665,7 @@ addCorner(campAddBtn, 7)
 local campRemBtn = Instance.new("TextButton")
 campRemBtn.Name = "CampRemoveWorkerButton"
 campRemBtn.Size = UDim2.new(0.46, 0, 0, 30)
-campRemBtn.Position = UDim2.new(0.51, 0, 0, 124)
+campRemBtn.Position = UDim2.new(0.51, 0, 0, 144)
 campRemBtn.BackgroundColor3 = Color3.fromRGB(168, 72, 64)
 campRemBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 campRemBtn.Font = Enum.Font.GothamBold
@@ -658,7 +677,7 @@ addCorner(campRemBtn, 7)
 local campAddGuardBtn = Instance.new("TextButton")
 campAddGuardBtn.Name = "CampAddGuardButton"
 campAddGuardBtn.Size = UDim2.new(0.46, 0, 0, 30)
-campAddGuardBtn.Position = UDim2.new(0, 8, 0, 160)
+campAddGuardBtn.Position = UDim2.new(0, 8, 0, 180)
 campAddGuardBtn.BackgroundColor3 = Color3.fromRGB(56, 118, 186)
 campAddGuardBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 campAddGuardBtn.Font = Enum.Font.GothamBold
@@ -670,7 +689,7 @@ addCorner(campAddGuardBtn, 7)
 local campRemGuardBtn = Instance.new("TextButton")
 campRemGuardBtn.Name = "CampRemoveGuardButton"
 campRemGuardBtn.Size = UDim2.new(0.46, 0, 0, 30)
-campRemGuardBtn.Position = UDim2.new(0.51, 0, 0, 160)
+campRemGuardBtn.Position = UDim2.new(0.51, 0, 0, 180)
 campRemGuardBtn.BackgroundColor3 = Color3.fromRGB(142, 74, 86)
 campRemGuardBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 campRemGuardBtn.Font = Enum.Font.GothamBold
@@ -682,7 +701,7 @@ addCorner(campRemGuardBtn, 7)
 local campToggleBtn = Instance.new("TextButton")
 campToggleBtn.Name = "CampToggleButton"
 campToggleBtn.Size = UDim2.new(1, -16, 0, 32)
-campToggleBtn.Position = UDim2.new(0, 8, 0, 200)
+campToggleBtn.Position = UDim2.new(0, 8, 0, 220)
 campToggleBtn.BackgroundColor3 = Color3.fromRGB(64, 96, 148)
 campToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 campToggleBtn.Font = Enum.Font.GothamBold
@@ -690,6 +709,13 @@ campToggleBtn.TextSize = 12
 campToggleBtn.Text = "Üretimi Durdur"
 campToggleBtn.Parent = campPanel
 addCorner(campToggleBtn, 7)
+
+local THREAT_LABELS = {
+	Safe = "Güvenli",
+	Threatened = "Tehdit Altında",
+	UnderAttack = "SALDIRI ALTINDA",
+	Recovering = "Toparlanıyor",
+}
 
 local function refreshCampPanel()
 	if not selectedCampId then
@@ -709,24 +735,128 @@ local function refreshCampPanel()
 	end
 	campPanel.Visible = true
 	campTitleLabel.Text = string.format("%s · Lv.%d", found.name, found.level)
-	local statusTxt = if found.pendingPlacement then "Yerleşim Bekliyor" elseif found.active then "Aktif" else "Durduruldu"
+	local statusTxt = if found.pendingPlacement
+		then "Yerleşim Bekliyor"
+		elseif not found.active then "Manuel Durduruldu"
+		elseif found.productionBlockedByThreat then ("Durdu (" .. tostring(found.productionPauseReason or "Tehdit") .. ")")
+		else "Aktif"
 	campStatsLabel.Text = string.format(
-		"Kaynak: %s | İşçi: %d/%d\nYakın Kaynak: %d (%d kalan) | Durum: %s",
+		"Kaynak: %s | İşçi: %d/%d\nYakın Kaynak: %d (%d kalan) | Üretim: %s",
 		found.resourceType, found.workerCount, found.workerCapacity, found.nearbyNodes, found.nearbyRemaining, statusTxt
 	)
 	local gCount = found.guardCount or 0
 	local gCap = found.guardCapacity or Config.CAMP_GUARD.MAX_GUARDS
-	local autoTxt = if found.autoDefenseActive then "Oto Savunma: Açık" else "Oto Savunma: Kapalı"
+	local nTowers = found.nearbyTowers or 0
+	local tState = found.threatState or "Safe"
+	local tLabel = THREAT_LABELS[tState] or tState
 	local gStatus = found.guardStatusText or (if gCount == 0 then "Savunmasız" else "Görevde")
-	if gCount == 0 then
-		campDefenseLabel.TextColor3 = Color3.fromRGB(248, 128, 96)
-		campDefenseLabel.Text = string.format("Muhafız: 0/%d · SAVUNMASIZ\n%s", gCap, autoTxt)
+	if tState == "UnderAttack" or tState == "Threatened" then
+		campDefenseLabel.TextColor3 = Color3.fromRGB(255, 112, 96)
+	elseif tState == "Recovering" or (gCount == 0 and nTowers == 0) then
+		campDefenseLabel.TextColor3 = Color3.fromRGB(248, 178, 92)
 	else
 		campDefenseLabel.TextColor3 = Color3.fromRGB(142, 224, 178)
-		campDefenseLabel.Text = string.format("Muhafız: %d/%d · %s\nDurum: %s", gCount, gCap, autoTxt, gStatus)
 	end
+	campDefenseLabel.Text = string.format(
+		"Tehdit: %s | Yakın Kule: %d\nMuhafız: %d/%d · %s",
+		tLabel, nTowers, gCount, gCap, gStatus
+	)
 	campToggleBtn.Text = if found.pendingPlacement then "Yeniden Yerleştir" elseif found.active then "Üretimi Durdur" else "Üretime Devam Et"
 end
+
+-- W5 Defense Tower info panel (opened when clicking own ArcherTower)
+local selectedDefenseId: string? = nil
+local towerPanel = Instance.new("Frame")
+towerPanel.Name = "TowerPanel"
+towerPanel.Size = UDim2.new(0, 260, 0, 128)
+towerPanel.Position = UDim2.new(0, 12, 1, -196)
+towerPanel.BackgroundColor3 = Color3.fromRGB(24, 30, 44)
+towerPanel.BackgroundTransparency = 0.08
+towerPanel.Visible = false
+towerPanel.Parent = screenGui
+addCorner(towerPanel, 10)
+
+local towerTitleLabel = Instance.new("TextLabel")
+towerTitleLabel.Name = "TowerTitleLabel"
+towerTitleLabel.Size = UDim2.new(1, -16, 0, 24)
+towerTitleLabel.Position = UDim2.new(0, 8, 0, 8)
+towerTitleLabel.BackgroundTransparency = 1
+towerTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+towerTitleLabel.Font = Enum.Font.GothamBold
+towerTitleLabel.TextSize = 14
+towerTitleLabel.TextColor3 = Color3.fromRGB(235, 246, 255)
+towerTitleLabel.Text = "Okçu Kulesi"
+towerTitleLabel.Parent = towerPanel
+
+local towerStatsLabel = Instance.new("TextLabel")
+towerStatsLabel.Name = "TowerStatsLabel"
+towerStatsLabel.Size = UDim2.new(1, -16, 0, 72)
+towerStatsLabel.Position = UDim2.new(0, 8, 0, 34)
+towerStatsLabel.BackgroundTransparency = 1
+towerStatsLabel.TextXAlignment = Enum.TextXAlignment.Left
+towerStatsLabel.TextWrapped = true
+towerStatsLabel.Font = Enum.Font.GothamSemibold
+towerStatsLabel.TextSize = 12
+towerStatsLabel.TextColor3 = Color3.fromRGB(196, 224, 240)
+towerStatsLabel.Text = ""
+towerStatsLabel.Parent = towerPanel
+
+local function refreshTowerPanel()
+	if not selectedDefenseId then
+		towerPanel.Visible = false
+		return
+	end
+	local found: any = nil
+	for _, d in ipairs(currentState.defenses or {}) do
+		if d.id == selectedDefenseId then
+			found = d
+			break
+		end
+	end
+	if not found then
+		towerPanel.Visible = false
+		return
+	end
+	campPanel.Visible = false
+	towerPanel.Visible = true
+	towerTitleLabel.Text = string.format("%s · Lv.%d", found.name, found.level)
+	towerStatsLabel.Text = string.format(
+		"Hasar: %d | Menzil: %d stud\nSaldırı Hızı: %.1f sn | Bölge: %s",
+		found.damage or 12, found.range or 24, found.attackInterval or 1.5, tostring(found.regionId)
+	)
+end
+
+local defenseSelectedEvent = script.Parent:FindFirstChild("DefenseSelectedEvent")
+if not defenseSelectedEvent then
+	defenseSelectedEvent = Instance.new("BindableEvent")
+	defenseSelectedEvent.Name = "DefenseSelectedEvent"
+	defenseSelectedEvent.Parent = script.Parent
+end
+(defenseSelectedEvent :: BindableEvent).Event:Connect(function(defId: string?)
+	selectedDefenseId = defId
+	if defId then selectedCampId = nil end
+	refreshTowerPanel()
+end)
+
+-- Cosmetic tower arrow tracer (visual only; server authorizes all damage — W5 Section 16)
+towerShotEvent.OnClientEvent:Connect(function(fromPos: Vector3, toPos: Vector3)
+	if typeof(fromPos) ~= "Vector3" or typeof(toPos) ~= "Vector3" then return end
+	local delta = toPos - fromPos
+	local len = delta.Magnitude
+	if len < 0.5 then return end
+	local beam = Instance.new("Part")
+	beam.Name = "TowerArrowTracer"
+	beam.Anchored = true
+	beam.CanCollide = false
+	beam.CanQuery = false
+	beam.CastShadow = false
+	beam.Material = Enum.Material.Neon
+	beam.Color = Color3.fromRGB(255, 228, 128)
+	beam.Size = Vector3.new(0.22, 0.22, len)
+	beam.CFrame = CFrame.lookAt(fromPos + delta * 0.5, toPos)
+	beam.Parent = workspace
+	Debris:AddItem(beam, 0.14)
+end)
 
 campAddGuardBtn.Activated:Connect(function()
 	if not selectedCampId then return end
@@ -1092,9 +1222,11 @@ local function refreshTopBar()
 	if bc then
 		houseBtn.Text = string.format("Ev %d/%d (%dO, %dT · +%d Nüf)", bc.House or 0, bc.HouseCap or 3, houseDef.cost.Wood, houseDef.cost.Stone, houseDef.populationBonus)
 		barracksBtn.Text = string.format("Kışla %d/%d (%dO, %dT)", bc.Barracks or 0, bc.BarracksCap or 1, barracksDef.cost.Wood, barracksDef.cost.Stone)
+		towerBtn.Text = string.format("Okçu Kulesi %d/%d (%dO, %dT · Menzil %d)", bc.ArcherTower or 0, bc.ArcherTowerCap or 2, towerDef.cost.Wood, towerDef.cost.Stone, towerDef.towerRange)
 	end
 	skillTreeWidget.Refresh(currentState.skills)
 	refreshCampPanel()
+	refreshTowerPanel()
 	refreshUpgradeButton()
 	firstPendingCampId = nil
 	for _, c in ipairs(currentState.camps or {}) do

@@ -18,7 +18,7 @@ local PassiveIncomeService = require(script.Parent.PassiveIncomeService)
 
 local PlayerStateService = {}
 
-local SCHEMA_VERSION = 5
+local SCHEMA_VERSION = 6
 -- P1.1: Isolate Studio test data from production player DataStore
 local DATASTORE_NAME = if RunService:IsStudio() then "IdleKingdoms_Studio_V1" else "IdleKingdoms_V1"
 local dataStore = nil
@@ -71,6 +71,11 @@ local function migrateSave(data: any): any
 		end
 		data.passiveIncome = data.passiveIncome or { fractionalGold = 0 }
 		data.schemaVersion = 5
+	end
+	if ver < 6 then
+		-- W5: Safe migration adding world defense structures list without resetting existing data
+		data.defenses = data.defenses or {}
+		data.schemaVersion = 6
 	end
 	return data
 end
@@ -304,6 +309,9 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (
 		return false, "Oyuncu servisleri başlatılmadığı için ilerleme kaydı engellendi"
 	end
 	if testSeededUsers[userId] then
+		if releaseLock then
+			PlayerStateService.ReleaseSessionLockOnly(player)
+		end
 		return false, "Test oturumu kaydedilmez"
 	end
 
@@ -357,6 +365,7 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (
 		passiveIncome = PassiveIncomeService.Serialize(player),
 		buildings = BuildingService.SerializeBuildings(player),
 		camps = BuildingService.SerializeCamps(player),
+		defenses = BuildingService.SerializeDefenses(player),
 		civilizationSkills = SkillService.Serialize(player),
 		workers = savedWorkers,
 		rng = RNGService.Serialize(player),

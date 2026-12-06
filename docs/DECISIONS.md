@@ -146,3 +146,18 @@
   2. **Çok Hedefli Moblar & Güvenli Köy Sınırı:** `CombatService` mob hedeflemesi Kral + askerler + kamp muhafızlarını birlikte değerlendirir; `ResourceService.IsInsideAnyPlot` ile mobların ana köy içine girmesi engellenir; takip ve yuvaya dönüş `NavigationService` A\* + son yakın menzil adımıyla engellere saygılı yürür.
   3. **Emir Önceliği:** Genel `AttackCamp` çağrısı varsayılan olarak kamp muhafızlarını korur (`assignedGuardCampId ~= nil` atlanır); manuel RTS emirleri otomasyonu durdurur ama kamp üyeliğini korur (`ResumeAuto` ile devam eder).
   4. **Kayıt & Yaşam Döngüsü:** Asker kayıtları Schema v5 uyumlu biçimde `assignedGuardCampId` ve `autoEnabled` saklar (geçici model/hedef/rota kaydedilmez); `pendingPlacement` kampında muhafızlık üyeliği korunur ama savaş/hareket başlatılmaz.
+
+## DEC-022: W4.1 Savaş, Güvenli Alan Navigasyonu & Genelleştirilmiş Footprint
+- **Tarih:** 2026-12-06
+- **Kararlar:**
+  1. **Kontrollü Mob Rota & Hedef Taraması:** `CombatService` başarısız mob rota hesaplamalarında `unreachableRetryTimer` (`2.0 sn`) uygular; hedef taraması `0.4 sn` aralıklı sticky taramaya çekildi ve hasar öncesi hedef geçerliliği + güvenli plot sınırı yeniden doğrulanır.
+  2. **Güvenli Alan Kaçınmalı A\* (`NavigationService`):** `ComputePath` ve `FindNearestWalkable` için isteğe bağlı `avoidSafePlots` parametresi eklendi; moblar yalnızca son konumda değil rota boyunca ana köy plot hücrelerinden geçmez. Normal işçi, Kral ve asker navigasyonu etkilenmez.
+  3. **Veri Odaklı Footprint & Sıfır Kaymalı Yeniden Yükleme:** `BuildingService.validateWorldFootprint` (`sizeX × sizeZ`) sabit `2×2` varsayımını kaldırdı; kesin merkez-anchor dönüşümü ve kaydedilen `anchorNx`/`anchorNz` ile `2×2` kampların yeniden yüklemede `+6` stud kayması giderildi.
+
+## DEC-023: W5 Dünya Tehditleri, `ArcherTower` Savunma Yapıları & Schema v6
+- **Tarih:** 2026-12-06
+- **Kararlar:**
+  1. **Tehdit & Manuel Durdurma Ayrımı:** `CampRecord.threatState` (`Safe | Threatened | UnderAttack | Recovering`) oyuncunun `camp.active` manuel durdurma bayrağından ayrıdır. Tehdit yalnızca yeni toplamayı durdurur; işçiler taşınan yükü `WaitingForDropoff` ile korur, kamp yıkılmaz ve işçi kalıcı ölmez.
+  2. **Merkezi Kule & Tehdit Döngüsü:** `ArcherTower` (`1×1`, `80W + 60S`, `Dmg 12`, `1.5 sn`, `24 stud`, `MaxCount 2`) `BuildingService` içinde kamplardan ayrı `DefenseRecord` olarak saklanır ve `CombatService` tek merkezi döngüsünde PvE-only sticky hedefleme + `DamageMob` atomik ödül geçişiyle çalışır (kule başına `Heartbeat` yok). Kozmetik ok ışını `TowerShot` olayıyla istemcide `Debris` ile temizlenir.
+  3. **Sunucu Kontrollü Prototip Erişimi:** `ArcherTower` `unlockRequirements = { minMerge = 2 }` tanımını taşır; prototipte `Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER` yalnızca sunucuda (`BuildingService.CheckUnlockAccess`) değerlendirilir.
+  4. **Schema v6 & Studio Test Kilit Güvenliği:** `PlayerStateService` `SCHEMA_VERSION = 6` ile `defenses` dizisini (ve mevcut `v1–v5` kayıtları için boş `defenses = {}` migration'ını) ekledi; `MarkTestSession` işaretli Studio oturumlarında `SavePlayer(player, true)` çıkışta veriyi yazmadan `ReleaseSessionLockOnly` çağırarak bir sonraki Studio Play'de `LockConflict` oluşmasını engeller.

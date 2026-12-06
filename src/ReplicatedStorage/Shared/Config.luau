@@ -1,6 +1,8 @@
 -- ReplicatedStorage/Shared/Config.luau
 -- Shared configuration for world, plots, grid, camera, buildings, workers, resources, and ages (S4)
 
+local ContentCatalog = require(script.Parent:WaitForChild("ContentCatalog"))
+
 local Config = {}
 
 Config.GRID_SIZE = 12
@@ -476,80 +478,20 @@ Config.KING_COMBAT = {
 Config.RNG = {
 	ROLL_COST = { Wood = 30, Stone = 15, Food = 0 },
 	DUPLICATE_SHARDS = 10,
-	KEEP_VARIANTS = {
-		Standard = {
-			id = "Standard",
-			category = "KeepVariant",
-			name = "Standart Yerleşim",
-			rarity = "Common",
-			weight = 60,
-			shardUnlockCost = 0,
-			bonusText = "Standart",
-			bannerColor = Color3.fromRGB(224, 72, 72),
-			modifiers = { productionMult = 1.0, soldierCostMult = 1.0 },
-		},
-		Economy = {
-			id = "Economy",
-			category = "KeepVariant",
-			name = "Ekonomi Yerleşimi",
-			rarity = "Rare",
-			weight = 25,
-			shardUnlockCost = 100,
-			bonusText = "+%25 Üretim",
-			bannerColor = Color3.fromRGB(64, 198, 96),
-			modifiers = { productionMult = 1.25, soldierCostMult = 1.0 },
-		},
-		Military = {
-			id = "Military",
-			category = "KeepVariant",
-			name = "Askeri Yerleşim",
-			rarity = "Epic",
-			weight = 15,
-			shardUnlockCost = 150,
-			bonusText = "-%20 Asker Maliyeti",
-			bannerColor = Color3.fromRGB(168, 64, 224),
-			modifiers = { productionMult = 1.0, soldierCostMult = 0.8 },
-		},
-	},
-	EQUIPMENT = {
-		WoodenSword = { id = "WoodenSword", category = "Weapon", name = "Tahta Kılıç", rarity = "Common", bonusText = "+0 Hasar", kingDamageBonus = 0 },
-		IronSword = { id = "IronSword", category = "Weapon", name = "Demir Kılıç", rarity = "Rare", bonusText = "+8 Hasar", kingDamageBonus = 8 },
-		RoyalSword = { id = "RoyalSword", category = "Weapon", name = "Kraliyet Kılıcı", rarity = "Epic", bonusText = "+18 Hasar", kingDamageBonus = 18 },
-		LeatherArmor = { id = "LeatherArmor", category = "Armor", name = "Deri Zırh", rarity = "Common", bonusText = "+0 Can · 0 Sav", kingMaxHpBonus = 0, kingDefense = 0 },
-		IronArmor = { id = "IronArmor", category = "Armor", name = "Demir Zırh", rarity = "Rare", bonusText = "+30 Can · 2 Sav", kingMaxHpBonus = 30, kingDefense = 2 },
-		RoyalArmor = { id = "RoyalArmor", category = "Armor", name = "Kraliyet Zırhı", rarity = "Epic", bonusText = "+70 Can · 4 Sav", kingMaxHpBonus = 70, kingDefense = 4 },
-	},
-	TABLES = {
-		KeepVariantBanner = {
-			id = "KeepVariantBanner",
-			category = "KeepVariant",
-			cost = { Wood = 30, Stone = 15, Food = 0 },
-			duplicateShards = 10,
-			entries = {
-				{ contentId = "Standard", weight = 60 },
-				{ contentId = "Economy", weight = 25 },
-				{ contentId = "Military", weight = 15 },
-			},
-		},
-		EquipmentBanner = {
-			id = "EquipmentBanner",
-			category = "Equipment",
-			cost = { Wood = 25, Stone = 20, Food = 0 },
-			duplicateShards = 10,
-			entries = {
-				{ contentId = "WoodenSword", weight = 30 },
-				{ contentId = "LeatherArmor", weight = 30 },
-				{ contentId = "IronSword", weight = 15 },
-				{ contentId = "IronArmor", weight = 15 },
-				{ contentId = "RoyalSword", weight = 5 },
-				{ contentId = "RoyalArmor", weight = 5 },
-			},
-		},
-	},
+	RARITIES = ContentCatalog.RARITIES,
+	KEEP_VARIANTS = ContentCatalog.KEEP_VARIANTS,
+	EQUIPMENT = ContentCatalog.EQUIPMENT,
+	KINGS = ContentCatalog.KINGS,
+	WORKER_VARIANTS = ContentCatalog.WORKER_VARIANTS,
+	TABLES = ContentCatalog.TABLES,
 }
 
 function Config.GetContentDef(contentId: string): any?
-	return Config.RNG.KEEP_VARIANTS[contentId] or Config.RNG.EQUIPMENT[contentId]
+	return ContentCatalog.GetContentDef(contentId)
+end
+
+function Config.ComputeTableOdds(tableId: string)
+	return ContentCatalog.ComputeTableOdds(tableId)
 end
 
 -- P1 Civilization Skill Tree (provisional balance values)

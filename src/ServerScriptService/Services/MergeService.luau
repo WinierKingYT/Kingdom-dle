@@ -180,7 +180,11 @@ function MergeService.RequestMerge(
 	if not meta then
 		return false, "Aktif medeniyet kaydı bulunamadı", nil
 	end
-	if expectedSourceCivId ~= nil and expectedSourceCivId ~= meta.civilizationRunId then
+	-- G5.0 Section 3: expectedSourceCivId is strictly mandatory to prevent stale/cross-civilization Merge confirmations
+	if type(expectedSourceCivId) ~= "string" or expectedSourceCivId == "" then
+		return false, "Kaynak medeniyet kimliği (expectedSourceCivId) zorunludur", nil
+	end
+	if expectedSourceCivId ~= meta.civilizationRunId then
 		return false, "Eski medeniyete ait Merge onayı geçersiz", nil
 	end
 
@@ -193,7 +197,7 @@ function MergeService.RequestMerge(
 		player,
 		transitionId,
 		true,
-		if type(expectedSourceCivId) == "string" then expectedSourceCivId else meta.civilizationRunId,
+		expectedSourceCivId,
 		curMerge,
 		tier.permanentUnlockIds or {},
 		function()

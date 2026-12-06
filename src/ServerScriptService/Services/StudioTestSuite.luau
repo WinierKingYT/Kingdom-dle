@@ -1878,18 +1878,20 @@ local function runM1VerifySuite(realPlayer: Player, ctx: any)
 	out.T28_miningSpeedMerge0Locked = (not okMineM0)
 	out.T31_merge2ContentLocked = (not okArchM0 and not okTowerM0)
 
-	-- M1-T01, T02, T03, T04: Requirements evaluation, missing Gold rejected, unconfirmed rejected, stale civ rejected
+	-- M1-T01, T02, T03, T04: Requirements evaluation, missing Gold rejected, unconfirmed rejected, missing/stale civ rejected
+	local curCivM1 = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId
 	local sumMissing = MergeService.GetSummary(m1)
-	local okMissingReq = MergeService.RequestMerge(m1, "M1_TR_MISS", true)
+	local okMissingReq = MergeService.RequestMerge(m1, "M1_TR_MISS", true, curCivM1)
 	-- Meet Gold=100 requirement
 	EconomyService.AddGold(m1, 60)
 	local sumReady = MergeService.GetSummary(m1)
-	local okUnconfirmed = MergeService.RequestMerge(m1, "M1_TR_UNCONF", false)
+	local okUnconfirmed = MergeService.RequestMerge(m1, "M1_TR_UNCONF", false, curCivM1)
+	local okNilCiv = MergeService.RequestMerge(m1, "M1_TR_NILCIV", true, nil)
 	local okWrongCiv = MergeService.RequestMerge(m1, "M1_TR_WRONGCIV", true, "Civ_Fake_Old")
 	out.T01_requirementsComputed = (not sumMissing.allMet and sumReady.allMet and sumReady.canMerge and #sumReady.requirements >= 6)
 	out.T02_missingReqRejected = (not okMissingReq)
 	out.T03_unconfirmedRejected = (not okUnconfirmed)
-	out.T04_invalidCivIdRejected = (not okWrongCiv)
+	out.T04_invalidCivIdRejected = (not okNilCiv and not okWrongCiv)
 
 	-- M1-T15: Failed Merge (pre-commit adapter failure) preserves existing civilization intact
 	local origCivId = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId

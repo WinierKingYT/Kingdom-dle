@@ -43,6 +43,7 @@ local issueUnitCommandFunc = ensureRemote("RemoteFunction", "IssueUnitCommand") 
 local simpleWorkerAdjustFunc = ensureRemote("RemoteFunction", "SimpleWorkerAdjust") :: RemoteFunction
 local simpleAutoBalanceFunc = ensureRemote("RemoteFunction", "SimpleAutoBalance") :: RemoteFunction
 local rollKeepVariantFunc = ensureRemote("RemoteFunction", "RollKeepVariant") :: RemoteFunction
+local rollTableFunc = ensureRemote("RemoteFunction", "RollTable") :: RemoteFunction
 local equipKeepVariantFunc = ensureRemote("RemoteFunction", "EquipKeepVariant") :: RemoteFunction
 local unlockVariantWithShardsFunc = ensureRemote("RemoteFunction", "UnlockVariantWithShards") :: RemoteFunction
 local rollEquipmentFunc = ensureRemote("RemoteFunction", "RollEquipment") :: RemoteFunction
@@ -90,6 +91,8 @@ ResourceService.InitSharedRegions()
 CombatService.Init()
 BuildingService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
 SkillService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
+RNGService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
+RNGService.SetCivGenProvider(PlayerStateService.GetCivGeneration)
 PlayerStateService.SetServerWorldRunId(WorldSessionService.GetServerWorldRunId())
 UnitService.SetCivGenProvider(PlayerStateService.GetCivGeneration)
 
@@ -106,6 +109,19 @@ local function requireSession(player: Player): (boolean, string?)
 	end
 	return true, nil
 end
+
+RNGService.SetSessionGuardProvider(function(player: Player): (boolean, string?)
+	if PlayerStateService.IsTransitionUnknown(player) then
+		return false, "Geçiş sonucu belirsiz; RNG işlemi kilitli"
+	end
+	if WorldSessionService.IsTransitionInProgress(player) then
+		return false, "Dünya geçişi sırasında RNG işlemi yapılamaz"
+	end
+	if EconomyService.IsLocked(player) then
+		return false, "Oturum kilitli; RNG işlemi yapılamaz"
+	end
+	return true, nil
+end)
 
 local function buildStatePayload(player: Player, offlineGain: any?)
 	local loadStatus, loadErr = PlayerStateService.GetLoadStatus(player)
@@ -680,6 +696,17 @@ rollKeepVariantFunc.OnServerInvoke = function(player: Player, requestId: any)
 	return { ok = ok, reason = reason, roll = rollResult, state = st }
 end
 
+rollTableFunc.OnServerInvoke = function(player: Player, tableId: any, requestId: any)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, rollResult = RNGService.RollTable(player, tableId, requestId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, roll = rollResult, state = st }
+end
+
 equipKeepVariantFunc.OnServerInvoke = function(player: Player, variantId: any)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
@@ -691,10 +718,10 @@ equipKeepVariantFunc.OnServerInvoke = function(player: Player, variantId: any)
 	return { ok = ok, reason = reason, state = st }
 end
 
-unlockVariantWithShardsFunc.OnServerInvoke = function(player: Player, variantId: any)
+unlockVariantWithShardsFunc.OnServerInvoke = function(player: Player, variantId: any, requestId: any?)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
-	local ok, reason = RNGService.UnlockWithShards(player, variantId)
+	local ok, reason = RNGService.UnlockWithShards(player, variantId, requestId)
 	local st = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, st)

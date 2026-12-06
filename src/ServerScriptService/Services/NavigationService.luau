@@ -33,6 +33,32 @@ local function inBounds(nx: number, nz: number): boolean
 	return nx >= MIN_N and nx <= MAX_N and nz >= MIN_N and nz <= MAX_N
 end
 
+local SAFE_PLOT_HALF = Config.PLOT_SIZE * 0.5 + 3
+
+local function isInsideAnySafePlotNav(nx: number, nz: number): boolean
+	local wx = nx * CELL
+	local wz = nz * CELL
+	for _, origin in ipairs(Config.PLOT_ORIGINS) do
+		if math.abs(wx - origin.X) <= SAFE_PLOT_HALF and math.abs(wz - origin.Z) <= SAFE_PLOT_HALF then
+			return true
+		end
+	end
+	return false
+end
+
+local function isWalkableFor(nx: number, nz: number, avoidSafePlots: boolean?): boolean
+	if not inBounds(nx, nz) then
+		return false
+	end
+	if obstacles[navKey(nx, nz)] ~= nil then
+		return false
+	end
+	if avoidSafePlots and isInsideAnySafePlotNav(nx, nz) then
+		return false
+	end
+	return true
+end
+
 function NavigationService.WorldToNav(pos: Vector3): (number, number)
 	return math.floor(pos.X / CELL + 0.5), math.floor(pos.Z / CELL + 0.5)
 end
@@ -78,9 +104,9 @@ function NavigationService.ClearWorldObstacle(worldPos: Vector3)
 	end
 end
 
-function NavigationService.FindNearestWalkable(worldPos: Vector3, maxRadius: number?): Vector3?
+function NavigationService.FindNearestWalkable(worldPos: Vector3, maxRadius: number?, avoidSafePlots: boolean?): Vector3?
 	local cx, cz = NavigationService.WorldToNav(worldPos)
-	if NavigationService.IsWalkableNav(cx, cz) then
+	if isWalkableFor(cx, cz, avoidSafePlots) then
 		return NavigationService.NavToWorld(cx, cz, 0.5)
 	end
 
@@ -93,7 +119,7 @@ function NavigationService.FindNearestWalkable(worldPos: Vector3, maxRadius: num
 			for dz = -r, r do
 				if math.abs(dx) == r or math.abs(dz) == r then
 					local nx, nz = cx + dx, cz + dz
-					if NavigationService.IsWalkableNav(nx, nz) then
+					if isWalkableFor(nx, nz, avoidSafePlots) then
 						local wp = NavigationService.NavToWorld(nx, nz, 0.5)
 						local dSq = (wp.X - worldPos.X) ^ 2 + (wp.Z - worldPos.Z) ^ 2
 						if dSq < bestDistSq then
@@ -122,12 +148,12 @@ local DIRS = {
 	{ -1, -1, 1.414 },
 }
 
--- 8-directional A* with corner-cutting prevention and bounded node budget
-function NavigationService.ComputePath(startPos: Vector3, goalPos: Vector3): ({ Vector3 }?, boolean)
+-- 8-directional A* with corner-cutting prevention, bounded node budget & optional safe-plot avoidance (W4.1)
+function NavigationService.ComputePath(startPos: Vector3, goalPos: Vector3, avoidSafePlots: boolean?): ({ Vector3 }?, boolean)
 	pathsComputed += 1
 	local sx, sz = NavigationService.WorldToNav(startPos)
-	if not NavigationService.IsWalkableNav(sx, sz) then
-		local snapped = NavigationService.FindNearestWalkable(startPos, 2)
+	if not isWalkableFor(sx, sz, avoidSafePlots) then
+		local snapped = NavigationService.FindNearestWalkable(startPos, 2, avoidSafePlots)
 		if not snapped then
 			pathsFailed += 1
 			return nil, false
@@ -136,8 +162,8 @@ function NavigationService.ComputePath(startPos: Vector3, goalPos: Vector3): ({ 
 	end
 
 	local gx, gz = NavigationService.WorldToNav(goalPos)
-	if not NavigationService.IsWalkableNav(gx, gz) then
-		local snapped = NavigationService.FindNearestWalkable(goalPos, 3)
+	if not isWalkableFor(gx, gz, avoidSafePlots) then
+		local snapped = NavigationService.FindNearestWalkable(goalPos, 3, avoidSafePlots)
 		if not snapped then
 			pathsFailed += 1
 			return nil, false
@@ -204,13 +230,13 @@ function NavigationService.ComputePath(startPos: Vector3, goalPos: Vector3): ({ 
 		local currG = gScore[curr.k] or math.huge
 		for _, d in ipairs(DIRS) do
 			local nx, nz = curr.x + d[1], curr.z + d[2]
-			if not NavigationService.IsWalkableNav(nx, nz) then
+			if not isWalkableFor(nx, nz, avoidSafePlots) then
 				continue
 			end
 			-- Prevent diagonal corner-cutting through adjacent obstacles
 			if d[1] ~= 0 and d[2] ~= 0 then
-				if not NavigationService.IsWalkableNav(curr.x + d[1], curr.z)
-					or not NavigationService.IsWalkableNav(curr.x, curr.z + d[2])
+				if not isWalkableFor(curr.x + d[1], curr.z, avoidSafePlots)
+					or not isWalkableFor(curr.x, curr.z + d[2], avoidSafePlots)
 				then
 					continue
 				end

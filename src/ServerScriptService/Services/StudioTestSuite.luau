@@ -679,12 +679,96 @@ local function runW4Perf60s(realPlayer: Player, ctx: any)
 	}
 end
 
+local function runW41VerifyRefinements(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	local out: { [string]: any } = {}
+
+	-- 1. Unreachable mob target: wall-in a test mob completely with a 3x3 ring of obstacles, place a soldier outside, measure pathsComputed over 3.2s
+	local mIso = { UserId = -994101, Name = "W41Iso", DisplayName = "W41Iso" } :: any
+	PlotService.AssignPlot(mIso)
+	EconomyService.InitPlayer(mIso, { Wood = 1000, Stone = 1000, Food = 1000, Gold = 0 })
+	SkillService.InitPlayer(mIso, nil)
+	BuildingService.InitPlayer(mIso, nil)
+	BuildingService.InitCamps(mIso, nil)
+	CombatService.InitPlayer(mIso, nil)
+	RNGService.InitPlayer(mIso, nil)
+	placeBuildingAnywhere(mIso, "Barracks")
+	CombatService.TrainSoldier(mIso, "Infantry")
+	local s1 = CombatService.GetSummary(mIso).soldiers[1]
+
+	-- Move soldier outside plot to open ground (-12, 0.5, -18)
+	CombatService.IssueCommand(mIso, s1.id, UnitCommands.Type.Move, { position = Vector3.new(-12, 0.5, -18) }, UnitCommands.Source.Manual)
+	task.wait(2.5)
+	local sPos = (getSoldier(mIso, s1.id) or {}).pos or Vector3.new(-12, 0.5, -18)
+
+	-- Spawn mob nearby (12 studs away) and surround mob with solid 1-ring obstacle wall so target is unreachable
+	local mobOrigin = Vector3.new(sPos.X - 18, 0.5, sPos.Z)
+	local mnx, mnz = NavigationService.WorldToNav(mobOrigin)
+	local mobCenter = NavigationService.NavToWorld(mnx, mnz, 0.5)
+	CombatService.SpawnTestMob("W41UnreachMob", "Slime", mobCenter, 200)
+	local wallCells = {}
+	for dx = -1, 1 do
+		for dz = -1, 1 do
+			if dx ~= 0 or dz ~= 0 then
+				local wp = NavigationService.NavToWorld(mnx + dx, mnz + dz, 0.5)
+				if NavigationService.IsWalkableWorldPos(wp) then
+					NavigationService.SetWorldObstacle(wp, "W41_WALL")
+					table.insert(wallCells, wp)
+				end
+			end
+		end
+	end
+	NavigationService.ResetMetrics()
+	task.wait(3.2)
+	local unreachNav = NavigationService.GetMetrics()
+	for _, wp in ipairs(wallCells) do
+		NavigationService.ClearWorldObstacle(wp)
+	end
+	CombatService.RemoveTestMob("W41UnreachMob")
+	-- With 2.0s retry cooldown, 3.2s should produce at most ~2-4 paths (NEVER 180+!)
+	out.unreachablePathsIn3s = unreachNav.pathsComputed
+	out.unreachableThrottledOk = (unreachNav.pathsComputed <= 6)
+
+	-- 2. Safe-plot A* avoidance: path from west of Plot 1 (-96, -58) to east of Plot 1 (-18, -58) with avoidSafePlots=true must NEVER touch any plot cell
+	local pSafe, okSafe = NavigationService.ComputePath(Vector3.new(-102, 0.5, -58), Vector3.new(-18, 0.5, -58), true)
+	local touchedSafePlot = false
+	if pSafe then
+		for _, wp in ipairs(pSafe) do
+			if ResourceService.IsInsideAnyPlot(wp) then
+				touchedSafePlot = true
+				break
+			end
+		end
+	end
+	out.safePlotPathFound = okSafe
+	out.safePlotNeverEntered = (okSafe and not touchedSafePlot)
+
+	-- 3. Zero reload drift on 2x2 ProductionCamp (W4.1 Section 5)
+	local camp = placeCampInRegion(mIso, "LumberCamp", "SharedForest")
+	assert(camp, "W41: failed to place LumberCamp")
+	local origX, origZ = camp.worldPos.X, camp.worldPos.Z
+	local serialized = BuildingService.SerializeCamps(mIso)
+	BuildingService.CleanupPlayer(mIso)
+	BuildingService.InitCamps(mIso, serialized)
+	local reloadedCamps = BuildingService.GetPlayerCamps(mIso)
+	local rc = reloadedCamps[1]
+	local driftX = if rc then math.abs(rc.worldPos.X - origX) else 999
+	local driftZ = if rc then math.abs(rc.worldPos.Z - origZ) else 999
+	out.campReloadZeroDrift = (rc ~= nil and driftX < 0.01 and driftZ < 0.01)
+	out.campDrift = { dx = driftX, dz = driftZ }
+
+	ctx.cleanupAllPlayerServices(mIso)
+	return out
+end
+
 function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boolean)
 	if not RunService:IsStudio() then
 		return nil, false
 	end
 	if action == "RunP21VerifyPlotAndSaveSafety" then
 		return runP21VerifyPlotAndSaveSafety(ctx), true
+	elseif action == "RunW41VerifyRefinements" then
+		return runW41VerifyRefinements(args[1], ctx), true
 	elseif action == "RunW4VerifySuite" then
 		return runW4VerifySuite(args[1], ctx), true
 	elseif action == "RunW4PlayableScenario" then

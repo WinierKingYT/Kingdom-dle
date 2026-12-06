@@ -23,6 +23,8 @@ export type CampRecord = {
 	regionId: string,
 	resourceType: string,
 	worldPos: Vector3,
+	anchorNx: number?,
+	anchorNz: number?,
 	dropoffPos: Vector3,
 	workerCapacity: number,
 	searchRadius: number,
@@ -412,51 +414,112 @@ local function findRegionForPos(pos: Vector3): string?
 	return nil
 end
 
-local function validateCampFootprint(worldPos: Vector3, regionId: string): (boolean, { Vector3 }?, Vector3?, string?)
+-- W4.1: Generalized data-driven world footprint validator (supports any sizeX x sizeZ, drift-free center->anchor inverse, dropoff reachability & existing camp access protection)
+local function doesCellBlockExistingCampDropoff(cx: number, cz: number): boolean
+	for _, camp in pairs(campsById) do
+		if not camp.pendingPlacement and camp.dropoffPos then
+			local dx, dz = NavigationService.WorldToNav(camp.dropoffPos)
+			if dx == cx and dz == cz then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function validateWorldFootprint(
+	worldPos: Vector3,
+	regionId: string,
+	sizeX: number,
+	sizeZ: number,
+	needDropoff: boolean,
+	forcedAnchorNx: number?,
+	forcedAnchorNz: number?
+): (boolean, { Vector3 }?, Vector3?, string?, number?, number?)
 	local rDef = Config.REGIONS[regionId]
 	if not rDef then
-		return false, nil, nil, "Geçersiz bölge"
+		return false, nil, nil, "Geçersiz bölge", nil, nil
 	end
 	local b = rDef.WorldBounds
-	local nx, nz = NavigationService.WorldToNav(worldPos)
+	local cell = Config.CELL_SIZE
+	-- Exact inverse of center = (nx + (sizeX - 1)/2) * cell so save -> reload has ZERO drift (W4.1 Section 5)
+	local nx = forcedAnchorNx or math.floor(worldPos.X / cell - (sizeX - 1) * 0.5 + 0.5)
+	local nz = forcedAnchorNz or math.floor(worldPos.Z / cell - (sizeZ - 1) * 0.5 + 0.5)
+
 	local cells: { Vector3 } = {}
-	for dx = 0, 1 do
-		for dz = 0, 1 do
+	local footprintSet: { [string]: boolean } = {}
+	for dx = 0, sizeX - 1 do
+		for dz = 0, sizeZ - 1 do
 			local cx, cz = nx + dx, nz + dz
 			local wp = NavigationService.NavToWorld(cx, cz, 0.5)
 			if wp.X < b.MinX or wp.X > b.MaxX or wp.Z < b.MinZ or wp.Z > b.MaxZ then
-				return false, nil, nil, "Kamp bölge sınırları dışında"
+				return false, nil, nil, "Yapı bölge sınırları dışında", nil, nil
 			end
 			if not NavigationService.IsWalkableNav(cx, cz) then
-				return false, nil, nil, "Alan dolu (bina veya kaynak çakışması)"
+				return false, nil, nil, "Alan dolu (bina veya kaynak çakışması)", nil, nil
 			end
 			if ResourceService.IsOnProtectedRoad(wp) then
-				return false, nil, nil, "Korunan yol üzerine kamp kurulamaz"
+				return false, nil, nil, "Korunan yol üzerine yapı kurulamaz", nil, nil
 			end
 			if ResourceService.IsInsideAnyPlot(wp) then
-				return false, nil, nil, "Ana köy içine dış kamp kurulamaz"
+				return false, nil, nil, "Ana köy içine dış dünya yapısı kurulamaz", nil, nil
 			end
+			if doesCellBlockExistingCampDropoff(cx, cz) then
+				return false, nil, nil, "Mevcut kampın teslimat erişimi kapatılamaz", nil, nil
+			end
+			footprintSet[tostring(cx) .. "," .. tostring(cz)] = true
 			table.insert(cells, wp)
 		end
 	end
 
-	-- Find a valid reachable adjacent dropoff point outside the 2x2 footprint
 	local dropoff: Vector3? = nil
-	local adjOffsets = { { -1, 0 }, { 2, 0 }, { 0, -1 }, { 0, 2 }, { 1, -1 }, { 1, 2 } }
-	for _, off in ipairs(adjOffsets) do
-		local ax, az = nx + off[1], nz + off[2]
-		if NavigationService.IsWalkableNav(ax, az) then
-			dropoff = NavigationService.NavToWorld(ax, az, 0.5)
-			break
+	if needDropoff then
+		-- Region approach reference point on the protected center road toward this region
+		local approachRef = Vector3.new(if (b.MinX + b.MaxX) * 0.5 < 0 then -102 else 102, 0.5, 0)
+		local candidateAdj: { { number } } = {}
+		for dx = -1, sizeX do
+			for dz = -1, sizeZ do
+				if dx == -1 or dx == sizeX or dz == -1 or dz == sizeZ then
+					if not ((dx == -1 or dx == sizeX) and (dz == -1 or dz == sizeZ)) then
+						table.insert(candidateAdj, { dx, dz })
+					end
+				end
+			end
+		end
+		for _, off in ipairs(candidateAdj) do
+			local ax, az = nx + off[1], nz + off[2]
+			if NavigationService.IsWalkableNav(ax, az) then
+				local candPos = NavigationService.NavToWorld(ax, az, 0.5)
+				if not ResourceService.IsInsideAnyPlot(candPos) then
+					-- Verify actual reachability from region road approach (W4.1 Section 5)
+					local _, okReach = NavigationService.ComputePath(approachRef, candPos)
+					if okReach then
+						dropoff = candPos
+						break
+					end
+				end
+			end
+		end
+		if not dropoff then
+			return false, nil, nil, "Erişilebilir teslimat noktası bulunamadı", nil, nil
 		end
 	end
-	if not dropoff then
-		return false, nil, nil, "Erişilebilir teslimat noktası bulunamadı"
-	end
-	return true, cells, dropoff, nil
+
+	return true, cells, dropoff, nil, nx, nz
 end
 
-local function createCampInternal(player: Player, def: any, regionId: string, cells: { Vector3 }, dropoff: Vector3, forcedId: string?, level: number?, active: boolean?): CampRecord
+local function createCampInternal(
+	player: Player,
+	def: any,
+	regionId: string,
+	cells: { Vector3 },
+	dropoff: Vector3,
+	forcedId: string?,
+	level: number?,
+	active: boolean?,
+	anchorNx: number?,
+	anchorNz: number?
+): CampRecord
 	local sumX, sumZ = 0, 0
 	for _, c in ipairs(cells) do
 		sumX += c.X
@@ -480,6 +543,8 @@ local function createCampInternal(player: Player, def: any, regionId: string, ce
 		regionId = regionId,
 		resourceType = def.resourceType,
 		worldPos = centerPos,
+		anchorNx = anchorNx,
+		anchorNz = anchorNz,
 		dropoffPos = dropoff,
 		workerCapacity = def.workerCapacity or 3,
 		searchRadius = def.searchRadius or 30,
@@ -524,7 +589,7 @@ function BuildingService.TryPlaceWorldCamp(player: Player, definitionId: any, wo
 		return false, string.format("%s sınırına ulaşıldı (%d/%d)", def.name, curCount, limit), nil
 	end
 
-	local okFoot, cells, dropoff, reason = validateCampFootprint(worldPos, regionId)
+	local okFoot, cells, dropoff, reason, anchorNx, anchorNz = validateWorldFootprint(worldPos, regionId, def.sizeX or 2, def.sizeZ or 2, true, nil, nil)
 	if not okFoot or not cells or not dropoff then
 		return false, reason or "Konum uygun değil", nil
 	end
@@ -533,7 +598,7 @@ function BuildingService.TryPlaceWorldCamp(player: Player, definitionId: any, wo
 		return false, "Yetersiz kaynak", nil
 	end
 
-	local camp = createCampInternal(player, def, regionId, cells, dropoff, nil, 1, true)
+	local camp = createCampInternal(player, def, regionId, cells, dropoff, nil, 1, true, anchorNx, anchorNz)
 	return true, nil, camp
 end
 
@@ -585,7 +650,7 @@ function BuildingService.TryRelocatePendingCamp(player: Player, campId: any, wor
 		return false, "Kamp yalnızca kendi izinli üretim bölgesine yerleştirilebilir", nil
 	end
 
-	local okFoot, cells, dropoff, reason = validateCampFootprint(worldPos, regionId)
+	local okFoot, cells, dropoff, reason, anchorNx, anchorNz = validateWorldFootprint(worldPos, regionId, def.sizeX or 2, def.sizeZ or 2, true, nil, nil)
 	if not okFoot or not cells or not dropoff then
 		return false, reason or "Konum uygun değil", nil
 	end
@@ -601,6 +666,8 @@ function BuildingService.TryRelocatePendingCamp(player: Player, campId: any, wor
 	end
 
 	camp.worldPos = centerPos
+	camp.anchorNx = anchorNx
+	camp.anchorNz = anchorNz
 	camp.dropoffPos = dropoff
 	camp.navCells = cells
 	camp.pendingPlacement = nil
@@ -619,6 +686,8 @@ function BuildingService.SerializeCamps(player: Player)
 			regionId = c.regionId,
 			x = c.worldPos.X,
 			z = c.worldPos.Z,
+			anchorNx = c.anchorNx,
+			anchorNz = c.anchorNz,
 			active = if c.pendingPlacement then false else c.active,
 			pendingPlacement = c.pendingPlacement == true,
 		})
@@ -626,7 +695,7 @@ function BuildingService.SerializeCamps(player: Player)
 	return out
 end
 
--- Restore saved camps; if saved spot is occupied, find a safe fallback spot or keep as pendingPlacement (W3.1)
+-- Restore saved camps; exact drift-free footprint reload, fallback or pendingPlacement (W3.1 / W4.1)
 function BuildingService.InitCamps(player: Player, savedCamps: { any }?)
 	playerCamps[player.UserId] = {}
 	if type(savedCamps) ~= "table" then
@@ -636,28 +705,30 @@ function BuildingService.InitCamps(player: Player, savedCamps: { any }?)
 		local def = type(sc.definitionId) == "string" and Config.BUILDINGS[sc.definitionId]
 		local regId = type(sc.regionId) == "string" and sc.regionId
 		if def and def.worldPlacement and regId and Config.REGIONS[regId] then
-			-- Sync nextCampSeq past loaded camp ID suffix to prevent future ID collisions (W3.1)
 			if type(sc.id) == "string" then
 				local suffix = tonumber(string.match(sc.id, "_(%d+)$"))
 				if suffix and suffix >= nextCampSeq then
 					nextCampSeq = suffix + 1
 				end
 			end
+			local sx, sz = def.sizeX or 2, def.sizeZ or 2
 			local targetPos = Vector3.new(tonumber(sc.x) or 0, 0.5, tonumber(sc.z) or 0)
-			local okFoot, cells, dropoff = validateCampFootprint(targetPos, regId)
+			local savedAnchorNx = tonumber(sc.anchorNx)
+			local savedAnchorNz = tonumber(sc.anchorNz)
+			local okFoot, cells, dropoff, _, anchorNx, anchorNz = validateWorldFootprint(targetPos, regId, sx, sz, true, savedAnchorNx, savedAnchorNz)
 			if not okFoot then
 				local b = Config.REGIONS[regId].WorldBounds
 				for _ = 1, 40 do
 					local rx = math.random(b.MinX + 6, b.MaxX - 6)
 					local rz = math.random(b.MinZ + 6, b.MaxZ - 6)
-					okFoot, cells, dropoff = validateCampFootprint(Vector3.new(rx, 0.5, rz), regId)
+					okFoot, cells, dropoff, _, anchorNx, anchorNz = validateWorldFootprint(Vector3.new(rx, 0.5, rz), regId, sx, sz, true, nil, nil)
 					if okFoot then
 						break
 					end
 				end
 			end
 			if okFoot and cells and dropoff then
-				createCampInternal(player, def, regId, cells, dropoff, sc.id, tonumber(sc.level) or 1, sc.active ~= false)
+				createCampInternal(player, def, regId, cells, dropoff, sc.id, tonumber(sc.level) or 1, sc.active ~= false, anchorNx, anchorNz)
 			else
 				-- Never silently delete saved camp: preserve as pendingPlacement in memory & saves (W3.1)
 				local campId = if type(sc.id) == "string" then sc.id else (def.id .. "_" .. tostring(player.UserId) .. "_" .. tostring(nextCampSeq + 1))

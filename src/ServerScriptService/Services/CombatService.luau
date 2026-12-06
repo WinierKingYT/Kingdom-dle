@@ -76,6 +76,10 @@ type MobRecord = {
 	attackTimer: number,
 	scanTimer: number,
 	repathTimer: number,
+	unreachableRetryTimer: number,
+	currentTargetKind: string?, -- "King" | "Soldier"
+	currentTargetUserId: number?,
+	currentTargetUnitId: string?,
 	lastTargetPos: Vector3?,
 	returningHome: boolean,
 	path: { Vector3 }?,
@@ -98,6 +102,7 @@ local loopStarted = false
 
 local perfStepTotalSec = 0
 local perfStepCount = 0
+local perfTargetScans = 0
 
 local GUARD_RING_OFFSETS = {
 	{ -2, -1 }, { 2, -1 }, { -2, 2 }, { 2, 2 },
@@ -107,14 +112,16 @@ local GUARD_RING_OFFSETS = {
 function CombatService.ResetPerfMetrics()
 	perfStepTotalSec = 0
 	perfStepCount = 0
+	perfTargetScans = 0
 end
 
-function CombatService.GetPerfMetrics(): { totalMs: number, avgStepMs: number, steps: number }
+function CombatService.GetPerfMetrics(): { totalMs: number, avgStepMs: number, steps: number, targetScans: number }
 	local avg = if perfStepCount > 0 then (perfStepTotalSec / perfStepCount) * 1000 else 0
 	return {
 		totalMs = math.floor(perfStepTotalSec * 100000) / 100,
 		avgStepMs = math.floor(avg * 1000) / 1000,
 		steps = perfStepCount,
+		targetScans = perfTargetScans,
 	}
 end
 
@@ -226,6 +233,10 @@ local function spawnMobRecord(mobId: string, defId: string, customPos: Vector3?)
 		attackTimer = 0,
 		scanTimer = 0,
 		repathTimer = 0,
+		unreachableRetryTimer = 0,
+		currentTargetKind = nil,
+		currentTargetUserId = nil,
+		currentTargetUnitId = nil,
 		lastTargetPos = nil,
 		returningHome = false,
 		path = nil,
@@ -500,7 +511,8 @@ local function stepSoldierMove(s: SoldierRecord, goalPos: Vector3, dt: number): 
 end
 
 local function assignMobPath(mob: MobRecord, goalPos: Vector3): boolean
-	local path, ok = NavigationService.ComputePath(mob.pos, goalPos)
+	-- W4.1: Avoid safe home village plots directly during A* pathfinding & throttle retries on failure
+	local path, ok = NavigationService.ComputePath(mob.pos, goalPos, true)
 	if ok and path then
 		local last = path[#path]
 		local exactGoal = Vector3.new(goalPos.X, 0.5, goalPos.Z)
@@ -510,22 +522,28 @@ local function assignMobPath(mob: MobRecord, goalPos: Vector3): boolean
 		mob.path = path
 		mob.pathIndex = 1
 		mob.pathNavVersion = NavigationService.GetVersion()
+		mob.unreachableRetryTimer = 0
 		return true
 	end
 	mob.path = nil
 	mob.pathIndex = 1
+	mob.unreachableRetryTimer = Config.CAMP_GUARD.UNREACHABLE_RETRY_INTERVAL
 	return false
 end
 
 local function stepMobMove(mob: MobRecord, goalPos: Vector3, dt: number): (boolean, boolean)
 	local curVer = NavigationService.GetVersion()
 	if not mob.path then
+		if mob.unreachableRetryTimer > 0 then
+			return false, true
+		end
 		if not assignMobPath(mob, goalPos) then
 			return false, true
 		end
 	elseif mob.pathNavVersion ~= curVer then
 		if NavigationService.IsPathBlocked(mob.path, mob.pathIndex) then
-			if not assignMobPath(mob, goalPos) then
+			mob.path = nil
+			if mob.unreachableRetryTimer > 0 or not assignMobPath(mob, goalPos) then
 				return false, true
 			end
 		else
@@ -533,9 +551,10 @@ local function stepMobMove(mob: MobRecord, goalPos: Vector3, dt: number): (boole
 		end
 	end
 	local newPos, nextIdx, _, arrived = NavigationService.FollowPath(mob.pos, mob.path :: { Vector3 }, mob.pathIndex, mob.moveSpeed, dt)
-	-- Mobs must NEVER enter home village safe plots (W4 Section 8)
+	-- Mobs must NEVER enter home village safe plots (W4 Section 8 / W4.1 Section 4)
 	if ResourceService.IsInsideAnyPlot(newPos) then
 		mob.path = nil
+		mob.unreachableRetryTimer = Config.CAMP_GUARD.UNREACHABLE_RETRY_INTERVAL
 		return false, true
 	end
 	mob.pos = newPos
@@ -545,6 +564,7 @@ local function stepMobMove(mob: MobRecord, goalPos: Vector3, dt: number): (boole
 end
 
 local function findGuardThreat(camp: BuildingService.CampRecord, guardRadius: number): MobRecord?
+	perfTargetScans += 1
 	local bestMob: MobRecord? = nil
 	local bestDist = guardRadius
 	for _, mob in pairs(mobs) do
@@ -882,7 +902,8 @@ local function stepCombat(dt: number)
 		end
 	end
 
-	-- Step open-world repeatable mobs (W4: multi-target King + Soldiers/Guards, village safe-zone, obstacle-aware chase & return)
+	-- Step open-world repeatable mobs (W4.1: sticky throttled target scan, unreachable retry backoff, safe-plot A* avoidance)
+	local MOB_SCAN_INTERVAL = 0.4
 	for _, mob in pairs(mobs) do
 		if not mob.alive then
 			mob.respawnTimer -= dt
@@ -893,54 +914,115 @@ local function stepCombat(dt: number)
 				mob.pos = mob.spawnPos
 				mob.path = nil
 				mob.returningHome = false
+				mob.unreachableRetryTimer = 0
+				mob.scanTimer = 0
+				mob.currentTargetKind = nil
+				mob.currentTargetUserId = nil
+				mob.currentTargetUnitId = nil
 				mob.hpLabel.Text = string.format("%s · %d/%d", mob.name, mob.hp, mob.maxHp)
 				mob.model:PivotTo(CFrame.new(mob.pos + Vector3.new(0, 1.2, 0)))
 			end
 			continue
 		end
 
-		-- Evaluate valid live combat targets: Kings + Soldiers + Camp Guards outside home village safe plots
-		local bestKind: string? = nil -- "King" | "Soldier"
+		mob.repathTimer -= dt
+		if mob.unreachableRetryTimer > 0 then
+			mob.unreachableRetryTimer -= dt
+		end
+		mob.scanTimer -= dt
+
+		-- Resolve sticky current target first; drop immediately if dead, inside safe plot, or out of leash (W4.1 Section 3)
+		local bestKind: string? = nil
 		local bestUserId: number? = nil
 		local bestSoldierRef: SoldierRecord? = nil
 		local bestSoldierList: { SoldierRecord }? = nil
 		local bestSoldierIdx: number? = nil
 		local bestPos: Vector3? = nil
-		local bestDist = mob.aggroRange
 
-		if getKingPosCallback then
-			for _, p in ipairs(Players:GetPlayers()) do
-				local kPos = getKingPosCallback(p.UserId)
-				if kPos and not ResourceService.IsInsideAnyPlot(kPos) then
-					local d = (kPos - mob.pos).Magnitude
-					if d < bestDist and (kPos - mob.spawnPos).Magnitude <= mob.leashRange then
-						bestDist = d
-						bestKind = "King"
-						bestUserId = p.UserId
-						bestPos = kPos
+		if mob.currentTargetKind == "King" and mob.currentTargetUserId and getKingPosCallback then
+			local kPos = getKingPosCallback(mob.currentTargetUserId)
+			if kPos and not ResourceService.IsInsideAnyPlot(kPos)
+				and (kPos - mob.spawnPos).Magnitude <= mob.leashRange
+				and (kPos - mob.pos).Magnitude <= mob.aggroRange + 6
+			then
+				bestKind = "King"
+				bestUserId = mob.currentTargetUserId
+				bestPos = kPos
+			else
+				mob.currentTargetKind = nil
+				mob.currentTargetUserId = nil
+				mob.path = nil
+			end
+		elseif mob.currentTargetKind == "Soldier" and mob.currentTargetUserId and mob.currentTargetUnitId then
+			local sList = playerSoldiers[mob.currentTargetUserId]
+			if sList then
+				for idx, s in ipairs(sList) do
+					if s.id == mob.currentTargetUnitId and s.hp > 0 then
+						if not ResourceService.IsInsideAnyPlot(s.pos)
+							and (s.pos - mob.spawnPos).Magnitude <= mob.leashRange
+							and (s.pos - mob.pos).Magnitude <= mob.aggroRange + 6
+						then
+							bestKind = "Soldier"
+							bestUserId = mob.currentTargetUserId
+							bestSoldierRef = s
+							bestSoldierList = sList
+							bestSoldierIdx = idx
+							bestPos = s.pos
+						end
+						break
 					end
 				end
 			end
-		end
-
-		for uid, sList in pairs(playerSoldiers) do
-			for idx, s in ipairs(sList) do
-				if s.hp > 0 and not ResourceService.IsInsideAnyPlot(s.pos) then
-					local d = (s.pos - mob.pos).Magnitude
-					if d < bestDist and (s.pos - mob.spawnPos).Magnitude <= mob.leashRange then
-						bestDist = d
-						bestKind = "Soldier"
-						bestUserId = uid
-						bestSoldierRef = s
-						bestSoldierList = sList
-						bestSoldierIdx = idx
-						bestPos = s.pos
-					end
-				end
+			if not bestKind then
+				mob.currentTargetKind = nil
+				mob.currentTargetUserId = nil
+				mob.currentTargetUnitId = nil
+				mob.path = nil
 			end
 		end
 
-		mob.repathTimer -= dt
+		-- Only scan all candidates when no valid sticky target AND scanTimer elapsed (W4.1 Section 3)
+		if not bestKind and mob.scanTimer <= 0 then
+			mob.scanTimer = MOB_SCAN_INTERVAL
+			perfTargetScans += 1
+			local bestDist = mob.aggroRange
+			if getKingPosCallback then
+				for _, p in ipairs(Players:GetPlayers()) do
+					local kPos = getKingPosCallback(p.UserId)
+					if kPos and not ResourceService.IsInsideAnyPlot(kPos) then
+						local d = (kPos - mob.pos).Magnitude
+						if d < bestDist and (kPos - mob.spawnPos).Magnitude <= mob.leashRange then
+							bestDist = d
+							bestKind = "King"
+							bestUserId = p.UserId
+							bestPos = kPos
+						end
+					end
+				end
+			end
+			for uid, sList in pairs(playerSoldiers) do
+				for idx, s in ipairs(sList) do
+					if s.hp > 0 and not ResourceService.IsInsideAnyPlot(s.pos) then
+						local d = (s.pos - mob.pos).Magnitude
+						if d < bestDist and (s.pos - mob.spawnPos).Magnitude <= mob.leashRange then
+							bestDist = d
+							bestKind = "Soldier"
+							bestUserId = uid
+							bestSoldierRef = s
+							bestSoldierList = sList
+							bestSoldierIdx = idx
+							bestPos = s.pos
+						end
+					end
+				end
+			end
+			if bestKind then
+				mob.currentTargetKind = bestKind
+				mob.currentTargetUserId = bestUserId
+				mob.currentTargetUnitId = if bestSoldierRef then bestSoldierRef.id else nil
+				mob.unreachableRetryTimer = 0
+			end
+		end
 
 		if bestKind and bestUserId and bestPos then
 			mob.returningHome = false
@@ -949,17 +1031,26 @@ local function stepCombat(dt: number)
 				mob.path = nil
 				mob.attackTimer -= dt
 				if mob.attackTimer <= 0 then
+					-- Re-verify target validity & safe-plot boundary right before applying damage (W4.1 Section 3 & 4)
+					if ResourceService.IsInsideAnyPlot(bestPos) or delta.Magnitude > mob.range + 1.0 then
+						mob.currentTargetKind = nil
+						mob.currentTargetUserId = nil
+						mob.currentTargetUnitId = nil
+						continue
+					end
 					mob.attackTimer = mob.attackInterval
 					if bestKind == "King" then
 						if damageKingCallback then
 							damageKingCallback(bestUserId, mob.damage)
 						end
-					elseif bestKind == "Soldier" and bestSoldierRef and bestSoldierList and bestSoldierIdx then
+					elseif bestKind == "Soldier" and bestSoldierRef and bestSoldierList and bestSoldierIdx and bestSoldierRef.hp > 0 then
 						bestSoldierRef.hp -= mob.damage
 						if bestSoldierRef.hp <= 0 then
-							-- Soldier death: destroy model, remove from army & camp guard count (W4-T15)
 							bestSoldierRef.model:Destroy()
 							table.remove(bestSoldierList, bestSoldierIdx)
+							mob.currentTargetKind = nil
+							mob.currentTargetUserId = nil
+							mob.currentTargetUnitId = nil
 						end
 						local ownerP = Players:GetPlayerByUserId(bestUserId)
 						if ownerP then
@@ -968,36 +1059,42 @@ local function stepCombat(dt: number)
 					end
 				end
 			else
-				local needRepath = (mob.path == nil)
-					or (mob.repathTimer <= 0 and (mob.lastTargetPos == nil or (bestPos - mob.lastTargetPos).Magnitude >= cg.REPATH_MOVE_THRESHOLD))
-				if needRepath then
-					mob.repathTimer = cg.REPATH_INTERVAL
-					mob.lastTargetPos = bestPos
-					assignMobPath(mob, bestPos)
+				if mob.unreachableRetryTimer <= 0 then
+					local needRepath = (mob.path == nil)
+						or (mob.repathTimer <= 0 and (mob.lastTargetPos == nil or (bestPos - mob.lastTargetPos).Magnitude >= cg.REPATH_MOVE_THRESHOLD))
+					if needRepath then
+						mob.repathTimer = cg.REPATH_INTERVAL
+						mob.lastTargetPos = bestPos
+						assignMobPath(mob, bestPos)
+					end
 				end
 				if mob.path then
 					local arrived, blocked = stepMobMove(mob, bestPos, dt)
-					if arrived or blocked then
+					if blocked then
+						mob.path = nil
+						mob.unreachableRetryTimer = cg.UNREACHABLE_RETRY_INTERVAL
+					elseif arrived then
 						mob.path = nil
 					end
 				end
 			end
 		else
-			-- Obstacle-aware return to spawnPos via NavigationService (W4 Section 10)
+			-- Obstacle-aware & safe-plot-avoiding return to spawnPos via NavigationService (W4.1)
 			local toHome = mob.spawnPos - mob.pos
 			if toHome.Magnitude > 1.5 then
-				if (not mob.returningHome or not mob.path) and mob.repathTimer <= 0 then
+				if mob.unreachableRetryTimer <= 0 and (not mob.returningHome or not mob.path) and mob.repathTimer <= 0 then
 					mob.returningHome = true
 					mob.repathTimer = cg.REPATH_INTERVAL
 					assignMobPath(mob, mob.spawnPos)
 				end
 				if mob.path then
 					local arrived, blocked = stepMobMove(mob, mob.spawnPos, dt)
-					if arrived or blocked then
+					if blocked then
 						mob.path = nil
-						if arrived then
-							mob.returningHome = false
-						end
+						mob.unreachableRetryTimer = cg.UNREACHABLE_RETRY_INTERVAL
+					elseif arrived then
+						mob.path = nil
+						mob.returningHome = false
 					end
 				end
 			else

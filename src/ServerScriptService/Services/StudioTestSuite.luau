@@ -147,18 +147,21 @@ local function runP21VerifyPlotAndSaveSafety(ctx: any)
 	end
 
 	local st2, reloaded = PlayerStateService.LoadPlayer(fifth, 0)
+	local relCiv = type(reloaded) == "table" and reloaded.activeCivilization or nil
+	local relProf = type(reloaded) == "table" and reloaded.persistentProfile or nil
 	local preserved = (
 		st2 == "Loaded"
-		and type(reloaded) == "table"
-		and reloaded.age == 2
-		and reloaded.resources
-		and reloaded.resources.Wood == 321
-		and reloaded.resources.Stone == 210
-		and reloaded.resources.Food == 150
-		and reloaded.resources.Gold == 444
-		and reloaded.buildings and #reloaded.buildings == 2
-		and reloaded.civilizationSkills and reloaded.civilizationSkills.WoodGatherSpeed == 3 and reloaded.civilizationSkills.Taxation == 1 and reloaded.civilizationSkills.TaxEfficiency == 2
-		and reloaded.rng and reloaded.rng.activeVariant == "Economy" and reloaded.rng.shards == 90 and reloaded.rng.collection.IronSword == true
+		and type(relCiv) == "table"
+		and type(relProf) == "table"
+		and relCiv.age == 2
+		and relCiv.resources
+		and relCiv.resources.Wood == 321
+		and relCiv.resources.Stone == 210
+		and relCiv.resources.Food == 150
+		and relCiv.resources.Gold == 444
+		and relCiv.buildings and #relCiv.buildings == 2
+		and relCiv.civilizationSkills and relCiv.civilizationSkills.WoodGatherSpeed == 3 and relCiv.civilizationSkills.Taxation == 1 and relCiv.civilizationSkills.TaxEfficiency == 2
+		and relProf.rng and relProf.rng.activeVariant == "Economy" and relProf.rng.shards == 90 and relProf.rng.collection.IronSword == true
 	)
 
 	PlayerStateService.ReleaseSessionLockOnly(fifth)
@@ -386,14 +389,16 @@ local function runW4VerifySuite(realPlayer: Player, ctx: any)
 	-- Reload mA from isolated Studio DataStore (W4-T17)
 	task.wait(0.2)
 	local stReload, dataReload = PlayerStateService.LoadPlayer(mA, 0)
+	local civReload = dataReload and dataReload.activeCivilization or nil
+	local profReload = dataReload and dataReload.persistentProfile or nil
 	PlotService.AssignPlot(mA)
-	EconomyService.InitPlayer(mA, dataReload and dataReload.resources or nil)
-	SkillService.InitPlayer(mA, dataReload and dataReload.civilizationSkills or nil)
-	BuildingService.InitPlayer(mA, dataReload and dataReload.buildings or nil)
-	BuildingService.InitCamps(mA, dataReload and dataReload.camps or nil)
-	PassiveIncomeService.InitPlayer(mA, dataReload and dataReload.passiveIncome or nil)
-	CombatService.InitPlayer(mA, dataReload and dataReload.combat or nil)
-	RNGService.InitPlayer(mA, dataReload and dataReload.rng or nil)
+	EconomyService.InitPlayer(mA, civReload and civReload.resources or nil)
+	SkillService.InitPlayer(mA, civReload and civReload.civilizationSkills or nil)
+	BuildingService.InitPlayer(mA, civReload and civReload.buildings or nil)
+	BuildingService.InitCamps(mA, civReload and civReload.camps or nil)
+	PassiveIncomeService.InitPlayer(mA, civReload and civReload.passiveIncome or nil)
+	CombatService.InitPlayer(mA, civReload and civReload.combat or nil)
+	RNGService.InitPlayer(mA, profReload and profReload.rng or nil)
 	PlayerStateService.MarkInitialized(mA)
 	local reloadedCamps = BuildingService.GetPlayerCamps(mA)
 	local reloadedCampId = reloadedCamps[1] and reloadedCamps[1].id or nil
@@ -951,15 +956,17 @@ local function runW5VerifySuite(realPlayer: Player, ctx: any)
 	-- Reload mA cleanly (W5-T18)
 	task.wait(0.2)
 	local stRel, dRel = PlayerStateService.LoadPlayer(mA, 0)
+	local relCiv = dRel and dRel.activeCivilization or nil
+	local relProf = dRel and dRel.persistentProfile or nil
 	PlotService.AssignPlot(mA)
-	EconomyService.InitPlayer(mA, dRel and dRel.resources or nil)
-	SkillService.InitPlayer(mA, dRel and dRel.civilizationSkills or nil)
-	BuildingService.InitPlayer(mA, dRel and dRel.buildings or nil)
-	BuildingService.InitCamps(mA, dRel and dRel.camps or nil)
-	BuildingService.InitDefenses(mA, dRel and dRel.defenses or nil)
-	PassiveIncomeService.InitPlayer(mA, dRel and dRel.passiveIncome or nil)
-	CombatService.InitPlayer(mA, dRel and dRel.combat or nil)
-	RNGService.InitPlayer(mA, dRel and dRel.rng or nil)
+	EconomyService.InitPlayer(mA, relCiv and relCiv.resources or nil)
+	SkillService.InitPlayer(mA, relCiv and relCiv.civilizationSkills or nil)
+	BuildingService.InitPlayer(mA, relCiv and relCiv.buildings or nil)
+	BuildingService.InitCamps(mA, relCiv and relCiv.camps or nil)
+	BuildingService.InitDefenses(mA, relCiv and relCiv.defenses or nil)
+	PassiveIncomeService.InitPlayer(mA, relCiv and relCiv.passiveIncome or nil)
+	CombatService.InitPlayer(mA, relCiv and relCiv.combat or nil)
+	RNGService.InitPlayer(mA, relProf and relProf.rng or nil)
 	PlayerStateService.MarkInitialized(mA)
 	local reloadedDefs = BuildingService.GetPlayerDefenses(mA)
 	local allMatched = (#reloadedDefs == 2)

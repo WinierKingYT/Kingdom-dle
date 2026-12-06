@@ -1,5 +1,5 @@
 -- ServerScriptService/Services/PlayerStateService.luau
--- Schema-versioned DataStore persistence (v4), strict load-state & session-lock safety, Studio isolation (P1.1)
+-- Schema-versioned DataStore persistence (v7: PersistentProfile + ActiveCivilization), atomic session-lock & transition safety, Studio isolation (W6.1)
 
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
@@ -18,13 +18,28 @@ local PassiveIncomeService = require(script.Parent.PassiveIncomeService)
 
 local PlayerStateService = {}
 
-local SCHEMA_VERSION = 6
--- P1.1: Isolate Studio test data from production player DataStore
+local SCHEMA_VERSION = 7
+-- P1.1 / W6: Isolate Studio test data from production player DataStore
 local DATASTORE_NAME = if RunService:IsStudio() then "IdleKingdoms_Studio_V1" else "IdleKingdoms_V1"
 local dataStore = nil
 pcall(function()
 	dataStore = DataStoreService:GetDataStore(DATASTORE_NAME)
 end)
+
+export type PersistentProfile = {
+	mergeCount: number,
+	playerLevel: number,
+	permanentUnlocks: { [string]: boolean },
+}
+
+export type ActiveCivMeta = {
+	worldRunId: string,
+	civilizationRunId: string,
+	plotId: number?,
+	worldBonuses: { [string]: any },
+	lastOfflineRewardedAt: number,
+	lastOfflineCivRunId: string?,
+}
 
 local playerAges: { [number]: number } = {}
 local loadStatus: { [number]: string } = {} -- "Loading" | "Loaded" | "NewPlayer" | "LockConflict" | "LoadFailed" | "SessionLost" | "NoFreePlot"
@@ -32,21 +47,106 @@ local loadErrors: { [number]: string } = {}
 local playerInitialized: { [number]: boolean } = {}
 local sessionIds: { [number]: string } = {}
 local sessionRevisions: { [number]: number } = {}
+local persistentProfiles: { [number]: PersistentProfile } = {}
+local activeCivMeta: { [number]: ActiveCivMeta } = {}
+local lastTransitions: { [number]: { id: string?, reason: string? } } = {}
 local testSeededUsers: { [number]: boolean } = {}
 local saveInProgress: { [number]: boolean } = {}
 local onSessionLostCallback: ((Player, string) -> ())? = nil
+local studioFaultInjector: ((string, number) -> (boolean, string?))? = nil
+local serverWorldRunId: string = "World_" .. HttpService:GenerateGUID(false)
 local SESSION_LOCK_TTL = 180 -- 3 min crash-recovery lease
 
 local function getKey(userId: number): string
 	return "player_" .. tostring(userId)
 end
 
--- Migrate older schemas (v1 -> v4) safely without data loss
-local function migrateSave(data: any): any
-	if type(data) ~= "table" then
-		return nil
+local function deepCopy(val: any): any
+	if type(val) ~= "table" then
+		return val
 	end
+	local copy = {}
+	for k, v in pairs(val) do
+		copy[k] = deepCopy(v)
+	end
+	return copy
+end
+
+local function defaultRNGData()
+	return {
+		collection = { Standard = true, WoodenSword = true, LeatherArmor = true },
+		activeVariant = "Standard",
+		equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
+		shards = 0,
+	}
+end
+
+local function ensureProfileDefaults(prof: any)
+	if type(prof) ~= "table" then
+		prof = {}
+	end
+	prof.mergeCount = math.max(0, math.floor(tonumber(prof.mergeCount) or 0))
+	prof.playerLevel = math.max(1, math.floor(tonumber(prof.playerLevel) or 1))
+	if type(prof.permanentUnlocks) ~= "table" then
+		prof.permanentUnlocks = {}
+	end
+	if type(prof.rng) ~= "table" then
+		prof.rng = defaultRNGData()
+	else
+		prof.rng.collection = if type(prof.rng.collection) == "table" then prof.rng.collection else { Standard = true }
+		prof.rng.collection.Standard = true
+		prof.rng.collection.WoodenSword = true
+		prof.rng.collection.LeatherArmor = true
+		prof.rng.activeVariant = if type(prof.rng.activeVariant) == "string" then prof.rng.activeVariant else "Standard"
+		prof.rng.equipped = if type(prof.rng.equipped) == "table" then prof.rng.equipped else { Weapon = "WoodenSword", Armor = "LeatherArmor" }
+		prof.rng.shards = math.max(0, math.floor(tonumber(prof.rng.shards) or 0))
+	end
+	return prof
+end
+
+local function ensureCivDefaults(civ: any, fallbackWorldId: string, fallbackSavedAt: number)
+	if type(civ) ~= "table" then
+		civ = {}
+	end
+	if type(civ.worldRunId) ~= "string" or civ.worldRunId == "" then
+		civ.worldRunId = fallbackWorldId
+	end
+	if type(civ.civilizationRunId) ~= "string" or civ.civilizationRunId == "" then
+		civ.civilizationRunId = "Civ_" .. HttpService:GenerateGUID(false)
+	end
+	civ.age = math.clamp(math.floor(tonumber(civ.age) or 1), 1, #Config.AGES)
+	if type(civ.resources) == "table" then
+		if type(civ.resources.Gold) ~= "number" then
+			civ.resources.Gold = 0
+		end
+	end
+	civ.passiveIncome = if type(civ.passiveIncome) == "table" then civ.passiveIncome else { fractionalGold = 0 }
+	civ.buildings = if type(civ.buildings) == "table" then civ.buildings else {}
+	civ.camps = if type(civ.camps) == "table" then civ.camps else {}
+	civ.defenses = if type(civ.defenses) == "table" then civ.defenses else {}
+	civ.civilizationSkills = if type(civ.civilizationSkills) == "table" then civ.civilizationSkills else {}
+	civ.workers = if type(civ.workers) == "table" then civ.workers else {}
+	civ.combat = if type(civ.combat) == "table" then civ.combat else { campConquered = false, soldiers = {} }
+	civ.worldBonuses = if type(civ.worldBonuses) == "table" then civ.worldBonuses else {}
+	civ.lastSavedAt = tonumber(civ.lastSavedAt) or fallbackSavedAt
+	civ.lastOfflineRewardedAt = tonumber(civ.lastOfflineRewardedAt) or 0
+	return civ
+end
+
+-- Idempotent schema migration (v1 -> v7). NEVER silently downgrades a newer unsupported schema version.
+local function migrateSave(data: any): (any?, string?)
+	if data == nil then
+		return nil, nil
+	end
+	if type(data) ~= "table" then
+		return nil, "Geçersiz kayıt biçimi"
+	end
+
 	local ver = tonumber(data.schemaVersion) or 1
+	if ver > SCHEMA_VERSION then
+		return nil, string.format("Desteklenmeyen gelecek kayıt sürümü (v%d > v%d)", ver, SCHEMA_VERSION)
+	end
+
 	if ver < 2 then
 		data.combat = data.combat or { campConquered = false, soldiers = {} }
 		data.rng = data.rng or { collection = { Standard = true }, activeVariant = "Standard", shards = 0 }
@@ -65,7 +165,6 @@ local function migrateSave(data: any): any
 		data.schemaVersion = 4
 	end
 	if ver < 5 then
-		-- P2: Safe migration adding Gold currency (default 0) & passiveIncome fractional state without resetting existing data
 		if type(data.resources) == "table" and type(data.resources.Gold) ~= "number" then
 			data.resources.Gold = 0
 		end
@@ -73,20 +172,89 @@ local function migrateSave(data: any): any
 		data.schemaVersion = 5
 	end
 	if ver < 6 then
-		-- W5: Safe migration adding world defense structures list without resetting existing data
 		data.defenses = data.defenses or {}
 		data.schemaVersion = 6
 	end
-	return data
+	if ver < 7 then
+		-- W6.1: Logical separation into persistentProfile + activeCivilization inside the single atomic record
+		local existingProf = if type(data.persistentProfile) == "table" then data.persistentProfile else {}
+		if existingProf.rng == nil and type(data.rng) == "table" then
+			existingProf.rng = data.rng
+		end
+		data.persistentProfile = ensureProfileDefaults(existingProf)
+
+		local hasLegacyCiv = (data.resources ~= nil or data.buildings ~= nil or data.age ~= nil or data.workers ~= nil)
+		if type(data.activeCivilization) == "table" then
+			data.activeCivilization = ensureCivDefaults(data.activeCivilization, "LegacyWorld_1", tonumber(data.lastSavedAt) or os.time())
+		elseif hasLegacyCiv then
+			data.activeCivilization = ensureCivDefaults({
+				worldRunId = "LegacyWorld_1",
+				civilizationRunId = "Civ_" .. HttpService:GenerateGUID(false),
+				plotId = nil,
+				age = data.age or 1,
+				resources = data.resources,
+				passiveIncome = data.passiveIncome,
+				buildings = data.buildings,
+				camps = data.camps,
+				defenses = data.defenses,
+				civilizationSkills = data.civilizationSkills,
+				workers = data.workers,
+				combat = data.combat,
+				worldBonuses = {},
+				lastSavedAt = tonumber(data.lastSavedAt) or os.time(),
+				lastOfflineRewardedAt = 0,
+				lastOfflineCivRunId = nil,
+			}, "LegacyWorld_1", tonumber(data.lastSavedAt) or os.time())
+		end
+
+		-- Clean legacy top-level duplicates after wrapping
+		data.age = nil
+		data.resources = nil
+		data.passiveIncome = nil
+		data.buildings = nil
+		data.camps = nil
+		data.defenses = nil
+		data.civilizationSkills = nil
+		data.workers = nil
+		data.rng = nil
+		data.combat = nil
+		data.schemaVersion = 7
+	else
+		-- Already v7: fill missing optional defaults without mutating existing Merge/RNG/IDs
+		if type(data.persistentProfile) == "table" then
+			data.persistentProfile = ensureProfileDefaults(data.persistentProfile)
+		end
+		if type(data.activeCivilization) == "table" then
+			data.activeCivilization = ensureCivDefaults(data.activeCivilization, serverWorldRunId, tonumber(data.lastSavedAt) or os.time())
+		end
+	end
+
+	return data, nil
+end
+
+function PlayerStateService.MigrateSavePreview(rawData: any): (any?, string?)
+	return migrateSave(deepCopy(rawData))
 end
 
 local function computeOfflineGain(savedData: any): { seconds: number, Wood: number, Stone: number, Food: number }
 	local zero = { seconds = 0, Wood = 0, Stone = 0, Food = 0 }
-	if not savedData or type(savedData.lastSavedAt) ~= "number" or type(savedData.workers) ~= "table" then
+	if type(savedData) ~= "table" then
 		return zero
 	end
 
-	local elapsed = math.max(0, os.time() - savedData.lastSavedAt)
+	local civ = if type(savedData.activeCivilization) == "table" then savedData.activeCivilization else savedData
+	local savedAt = tonumber(civ.lastSavedAt) or tonumber(savedData.lastSavedAt)
+	if not savedAt or type(civ.workers) ~= "table" then
+		return zero
+	end
+
+	-- W6 Section 16: Never reward the same offline period twice or leak previous civilization offline gains
+	local lastRewardedAt = tonumber(civ.lastOfflineRewardedAt) or 0
+	if lastRewardedAt >= savedAt and (civ.civilizationRunId == nil or civ.lastOfflineCivRunId == civ.civilizationRunId) then
+		return zero
+	end
+
+	local elapsed = math.max(0, os.time() - savedAt)
 	if elapsed < 15 then
 		return zero
 	end
@@ -95,13 +263,13 @@ local function computeOfflineGain(savedData: any): { seconds: number, Wood: numb
 	local minutes = capped / 60
 	local eff = Config.OFFLINE.EFFICIENCY
 
-	-- G0.4: Apply active Keep variant production multiplier to offline gains
-	local activeVarId = savedData.rng and savedData.rng.activeVariant or "Standard"
+	local rngData = (type(savedData.persistentProfile) == "table" and savedData.persistentProfile.rng) or savedData.rng
+	local activeVarId = rngData and rngData.activeVariant or "Standard"
 	local varDef = Config.RNG.KEEP_VARIANTS[activeVarId] or Config.RNG.KEEP_VARIANTS.Standard
 	local prodMult = varDef.modifiers.productionMult or 1.0
 
 	local wood, stone, food = 0, 0, 0
-	for _, w in ipairs(savedData.workers) do
+	for _, w in ipairs(civ.workers) do
 		local resType = w.assignedResourceType
 		if not resType and w.targetResourceId and Config.RESOURCE_NODES[w.targetResourceId] then
 			resType = Config.RESOURCE_NODES[w.targetResourceId].resourceType
@@ -123,11 +291,36 @@ local function computeOfflineGain(savedData: any): { seconds: number, Wood: numb
 		end
 	end
 
+	-- Offline Gold is explicitly disabled in W6 (never returned)
 	return { seconds = capped, Wood = wood, Stone = stone, Food = food }
 end
 
 function PlayerStateService.ComputeOfflineGain(savedData: any): { seconds: number, Wood: number, Stone: number, Food: number }
 	return computeOfflineGain(savedData)
+end
+
+function PlayerStateService.SetServerWorldRunId(worldRunId: string)
+	if type(worldRunId) == "string" and worldRunId ~= "" then
+		serverWorldRunId = worldRunId
+	end
+end
+
+function PlayerStateService.GetServerWorldRunId(): string
+	return serverWorldRunId
+end
+
+function PlayerStateService.SetStudioFaultInjector(fn: ((string, number) -> (boolean, string?))?)
+	if not RunService:IsStudio() then
+		return
+	end
+	studioFaultInjector = fn
+end
+
+local function checkFault(phase: string, userId: number): (boolean, string?)
+	if RunService:IsStudio() and studioFaultInjector then
+		return studioFaultInjector(phase, userId)
+	end
+	return false, nil
 end
 
 function PlayerStateService.SetOnSessionLost(cb: (Player, string) -> ())
@@ -138,9 +331,13 @@ function PlayerStateService.GetDataStoreName(): string
 	return DATASTORE_NAME
 end
 
+function PlayerStateService.GetSchemaVersion(): number
+	return SCHEMA_VERSION
+end
+
 function PlayerStateService.IsSessionActive(player: Player): boolean
 	local st = loadStatus[player.UserId]
-	return st == "Loaded" or st == "NewPlayer"
+	return (st == "Loaded" or st == "NewPlayer") and sessionIds[player.UserId] ~= nil
 end
 
 function PlayerStateService.MarkInitialized(player: Player)
@@ -155,6 +352,51 @@ function PlayerStateService.GetLoadStatus(player: Player): (string, string?)
 	return loadStatus[player.UserId] or "Unloaded", loadErrors[player.UserId]
 end
 
+function PlayerStateService.GetPersistentProfile(player: Player): PersistentProfile
+	local prof = persistentProfiles[player.UserId]
+	if not prof then
+		return { mergeCount = 0, playerLevel = 1, permanentUnlocks = {} }
+	end
+	local unlocksCopy: { [string]: boolean } = {}
+	for k, v in pairs(prof.permanentUnlocks) do
+		unlocksCopy[k] = v
+	end
+	return {
+		mergeCount = prof.mergeCount,
+		playerLevel = prof.playerLevel,
+		permanentUnlocks = unlocksCopy,
+	}
+end
+
+function PlayerStateService.GetMergeCount(player: Player): number
+	local prof = persistentProfiles[player.UserId]
+	return if prof then prof.mergeCount else 0
+end
+
+function PlayerStateService.GetActiveCivilizationMeta(player: Player): ActiveCivMeta?
+	local meta = activeCivMeta[player.UserId]
+	if not meta then
+		return nil
+	end
+	return {
+		worldRunId = meta.worldRunId,
+		civilizationRunId = meta.civilizationRunId,
+		plotId = meta.plotId,
+		worldBonuses = deepCopy(meta.worldBonuses),
+		lastOfflineRewardedAt = meta.lastOfflineRewardedAt,
+		lastOfflineCivRunId = meta.lastOfflineCivRunId,
+	}
+end
+
+function PlayerStateService.GetLastTransitionId(player: Player): string?
+	local tr = lastTransitions[player.UserId]
+	return tr and tr.id or nil
+end
+
+function PlayerStateService.GetSessionRevision(player: Player): number
+	return sessionRevisions[player.UserId] or 0
+end
+
 -- Mark a Studio test session so seeded test resources never overwrite real/Studio DataStore saves (G0.1 / P1.1)
 function PlayerStateService.MarkTestSession(player: Player)
 	testSeededUsers[player.UserId] = true
@@ -167,6 +409,9 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 	loadErrors[userId] = nil
 	playerInitialized[userId] = nil
 	testSeededUsers[userId] = nil
+	persistentProfiles[userId] = nil
+	activeCivMeta[userId] = nil
+	lastTransitions[userId] = nil
 	sessionIds[userId] = HttpService:GenerateGUID(false)
 
 	if not dataStore then
@@ -180,57 +425,138 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 	local loadedData: any = nil
 	local hadExisting = false
 	local lockConflict = false
+	local migrationErr: string? = nil
 	local lastErr: string? = nil
 
 	for attempt = 0, retries do
 		loadedData = nil
 		hadExisting = false
 		lockConflict = false
+		migrationErr = nil
 		local now = os.time()
 
-		local ok, result = pcall(function()
-			return dataStore:UpdateAsync(getKey(userId), function(oldData)
-				if type(oldData) == "table" and oldData.sessionId and oldData.sessionId ~= mySession then
-					if (tonumber(oldData.sessionLockExpiresAt) or 0) > now then
-						lockConflict = true
-						return nil -- Another live session owns this player's save
+		local faultHit, faultMsg = checkFault("LoadError", userId)
+		local ok, result
+		if faultHit then
+			ok, result = false, faultMsg or "Enjekte DataStore yükleme hatası"
+		else
+			ok, result = pcall(function()
+				return dataStore:UpdateAsync(getKey(userId), function(oldData)
+					if type(oldData) == "table" and oldData.sessionId and oldData.sessionId ~= mySession then
+						if (tonumber(oldData.sessionLockExpiresAt) or 0) > now then
+							lockConflict = true
+							return nil -- Another live session owns this player's save
+						end
 					end
-				end
-				local migrated = migrateSave(oldData)
-				local nextRev = (type(migrated) == "table" and tonumber(migrated.saveRevision) or 0) + 1
-				sessionRevisions[userId] = nextRev
-				if type(migrated) == "table" and (migrated.resources ~= nil or migrated.buildings ~= nil or migrated.age ~= nil) then
-					hadExisting = true
-					loadedData = migrated
-					migrated.sessionId = mySession
-					migrated.sessionLockExpiresAt = now + SESSION_LOCK_TTL
-					migrated.saveRevision = nextRev
-					return migrated
-				else
-					hadExisting = false
-					return {
-						schemaVersion = SCHEMA_VERSION,
-						sessionId = mySession,
-						sessionLockExpiresAt = now + SESSION_LOCK_TTL,
-						saveRevision = nextRev,
-						lastSavedAt = now,
-					}
-				end
-			end)
-		end)
 
-		if ok and not lockConflict and result ~= nil then
+					local migFault, migFaultMsg = checkFault("MigrationError", userId)
+					if migFault then
+						migrationErr = migFaultMsg or "Enjekte migration hatası"
+						return nil -- Abort without touching stored record
+					end
+
+					local migrated, mErr = migrateSave(oldData)
+					if mErr then
+						migrationErr = mErr
+						return nil -- Unsupported future schema or corrupt format: preserve existing record untouched
+					end
+
+					local nextRev = (type(migrated) == "table" and tonumber(migrated.saveRevision) or 0) + 1
+					sessionRevisions[userId] = nextRev
+
+					if type(migrated) == "table" and type(migrated.activeCivilization) == "table"
+						and (migrated.activeCivilization.resources ~= nil or migrated.activeCivilization.buildings ~= nil or migrated.activeCivilization.age ~= nil)
+					then
+						hadExisting = true
+						loadedData = migrated
+						migrated.sessionId = mySession
+						migrated.sessionLockExpiresAt = now + SESSION_LOCK_TTL
+						migrated.saveRevision = nextRev
+						return migrated
+					else
+						hadExisting = false
+						local freshProf = if type(migrated) == "table" and type(migrated.persistentProfile) == "table"
+							then ensureProfileDefaults(migrated.persistentProfile)
+							else ensureProfileDefaults({})
+						local freshRecord = {
+							schemaVersion = SCHEMA_VERSION,
+							sessionId = mySession,
+							sessionLockExpiresAt = now + SESSION_LOCK_TTL,
+							saveRevision = nextRev,
+							lastSavedAt = now,
+							lastTransitionId = if type(migrated) == "table" then migrated.lastTransitionId else nil,
+							lastTransitionReason = if type(migrated) == "table" then migrated.lastTransitionReason else nil,
+							persistentProfile = freshProf,
+						}
+						loadedData = freshRecord
+						return freshRecord
+					end
+				end)
+			end)
+		end
+
+		if ok and not lockConflict and not migrationErr and result ~= nil then
 			if hadExisting and type(loadedData) == "table" then
-				loadStatus[userId] = "Loaded"
-				playerAges[userId] = math.clamp(tonumber(loadedData.age) or 1, 1, #Config.AGES)
+				local prof = ensureProfileDefaults(loadedData.persistentProfile)
+				local civ = loadedData.activeCivilization
+				persistentProfiles[userId] = {
+					mergeCount = prof.mergeCount,
+					playerLevel = prof.playerLevel,
+					permanentUnlocks = deepCopy(prof.permanentUnlocks),
+				}
 				local offlineGain = computeOfflineGain(loadedData)
+				local rewardedAt = tonumber(civ.lastOfflineRewardedAt) or 0
+				local rewardedCivId = civ.lastOfflineCivRunId
+				if offlineGain.Wood > 0 or offlineGain.Stone > 0 or offlineGain.Food > 0 then
+					rewardedAt = tonumber(civ.lastSavedAt) or os.time()
+					rewardedCivId = civ.civilizationRunId
+				end
+				activeCivMeta[userId] = {
+					worldRunId = civ.worldRunId,
+					civilizationRunId = civ.civilizationRunId,
+					plotId = tonumber(civ.plotId),
+					worldBonuses = deepCopy(civ.worldBonuses or {}),
+					lastOfflineRewardedAt = rewardedAt,
+					lastOfflineCivRunId = rewardedCivId,
+				}
+				lastTransitions[userId] = {
+					id = loadedData.lastTransitionId,
+					reason = loadedData.lastTransitionReason,
+				}
+				loadStatus[userId] = "Loaded"
+				playerAges[userId] = math.clamp(tonumber(civ.age) or 1, 1, #Config.AGES)
 				return "Loaded", loadedData, offlineGain, nil
 			else
+				local prof = if type(loadedData) == "table" and type(loadedData.persistentProfile) == "table"
+					then ensureProfileDefaults(loadedData.persistentProfile)
+					else ensureProfileDefaults({})
+				persistentProfiles[userId] = {
+					mergeCount = prof.mergeCount,
+					playerLevel = prof.playerLevel,
+					permanentUnlocks = deepCopy(prof.permanentUnlocks),
+				}
+				local newCivId = "Civ_" .. HttpService:GenerateGUID(false)
+				activeCivMeta[userId] = {
+					worldRunId = serverWorldRunId,
+					civilizationRunId = newCivId,
+					plotId = nil,
+					worldBonuses = {},
+					lastOfflineRewardedAt = now,
+					lastOfflineCivRunId = newCivId,
+				}
+				lastTransitions[userId] = {
+					id = if type(loadedData) == "table" then loadedData.lastTransitionId else nil,
+					reason = if type(loadedData) == "table" then loadedData.lastTransitionReason else nil,
+				}
 				loadStatus[userId] = "NewPlayer"
 				return "NewPlayer", nil, nil, nil
 			end
 		end
 
+		if migrationErr then
+			lastErr = migrationErr
+			break -- Deterministic migration/schema error: do not retry
+		end
 		lastErr = if lockConflict then "Kayıt başka bir aktif oturum tarafından kilitli" else tostring(result or "Veri yükleme başarısız")
 		if attempt < retries then
 			task.wait(1.0)
@@ -240,6 +566,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 	local finalStatus = if lockConflict then "LockConflict" else "LoadFailed"
 	loadStatus[userId] = finalStatus
 	loadErrors[userId] = lastErr
+	sessionIds[userId] = nil
 	warn("[IdleKingdoms] DataStore load/lock failed for", player.Name, finalStatus, lastErr)
 	return finalStatus, nil, nil, lastErr
 end
@@ -293,7 +620,71 @@ function PlayerStateService.ReleaseSessionLockOnly(player: Player): (boolean, st
 		warn("[IdleKingdoms] ReleaseSessionLockOnly failed for", player.Name, errMsg)
 		return false, errMsg
 	end
+	-- Once lock is released, this session can never write snapshots again (W6 Section 14)
+	sessionIds[userId] = nil
 	return true, nil
+end
+
+local function buildPersistentProfilePayload(player: Player)
+	local prof = persistentProfiles[player.UserId] or { mergeCount = 0, playerLevel = 1, permanentUnlocks = {} }
+	return {
+		mergeCount = prof.mergeCount,
+		playerLevel = prof.playerLevel,
+		rng = RNGService.Serialize(player) or defaultRNGData(),
+		permanentUnlocks = deepCopy(prof.permanentUnlocks),
+	}
+end
+
+local function buildActiveCivilizationPayload(player: Player, now: number)
+	local userId = player.UserId
+	local workersSummary = UnitService.GetWorkersSummary(player)
+	local savedWorkers = {}
+	for _, w in ipairs(workersSummary) do
+		table.insert(savedWorkers, {
+			assignedResourceType = w.assignedResourceType or w.resourceType,
+			assignedRegionId = w.assignedRegionId,
+			assignedCampId = w.assignedCampId,
+			targetResourceId = w.targetResourceId,
+		})
+	end
+
+	PassiveIncomeService.FlushNow(player)
+	local resSnap = EconomyService.GetResources(player)
+	local plot = PlotService.GetPlotForPlayer(player)
+	local meta = activeCivMeta[userId]
+	if not meta then
+		local newCid = "Civ_" .. HttpService:GenerateGUID(false)
+		meta = {
+			worldRunId = serverWorldRunId,
+			civilizationRunId = newCid,
+			plotId = plot and plot.plotId or nil,
+			worldBonuses = {},
+			lastOfflineRewardedAt = 0,
+			lastOfflineCivRunId = nil,
+		}
+		activeCivMeta[userId] = meta
+	elseif plot then
+		meta.plotId = plot.plotId
+	end
+
+	return {
+		worldRunId = meta.worldRunId,
+		civilizationRunId = meta.civilizationRunId,
+		plotId = meta.plotId,
+		age = playerAges[userId] or 1,
+		resources = { Wood = resSnap.Wood, Stone = resSnap.Stone, Food = resSnap.Food, Gold = resSnap.Gold },
+		passiveIncome = PassiveIncomeService.Serialize(player),
+		buildings = BuildingService.SerializeBuildings(player),
+		camps = BuildingService.SerializeCamps(player),
+		defenses = BuildingService.SerializeDefenses(player),
+		civilizationSkills = SkillService.Serialize(player),
+		workers = savedWorkers,
+		combat = CombatService.Serialize(player),
+		worldBonuses = deepCopy(meta.worldBonuses or {}),
+		lastSavedAt = now,
+		lastOfflineRewardedAt = meta.lastOfflineRewardedAt,
+		lastOfflineCivRunId = meta.lastOfflineCivRunId,
+	}
 end
 
 function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (boolean, string?)
@@ -304,7 +695,6 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (
 	if not PlayerStateService.IsSessionActive(player) then
 		return false, "Aktif kayıt oturumu yok"
 	end
-	-- P2.1: Never write a progression snapshot for a player whose gameplay services were not fully initialized
 	if not playerInitialized[userId] then
 		return false, "Oyuncu servisleri başlatılmadığı için ilerleme kaydı engellendi"
 	end
@@ -330,71 +720,67 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (
 		end
 	end
 
-	-- Re-verify session after any wait
+	local timeoutFault, timeoutMsg = checkFault("SaveTimeout", userId)
+	if timeoutFault then
+		return false, timeoutMsg or "Önceki kayıt zaman aşımına uğradı (simüle)"
+	end
+
 	if not PlayerStateService.IsSessionActive(player) then
 		return false, "Oturum sahipliği kaybedildi"
 	end
 
 	saveInProgress[userId] = true
 
-	local workersSummary = UnitService.GetWorkersSummary(player)
-	local savedWorkers = {}
-	for _, w in ipairs(workersSummary) do
-		table.insert(savedWorkers, {
-			assignedResourceType = w.assignedResourceType or w.resourceType,
-			assignedRegionId = w.assignedRegionId,
-			assignedCampId = w.assignedCampId,
-			targetResourceId = w.targetResourceId,
-		})
-	end
-
 	local mySession = sessionIds[userId]
 	local myRev = sessionRevisions[userId] or 1
 	local now = os.time()
-	-- P2: Flush accrued passive gold up to save moment before snapshotting wallet & fractional remainder
-	PassiveIncomeService.FlushNow(player)
-	local resSnap = EconomyService.GetResources(player)
+	local tr = lastTransitions[userId]
 	local payload = {
 		schemaVersion = SCHEMA_VERSION,
 		sessionId = if releaseLock then nil else mySession,
 		sessionLockExpiresAt = if releaseLock then 0 else (now + SESSION_LOCK_TTL),
 		saveRevision = myRev,
 		lastSavedAt = now,
-		age = playerAges[userId] or 1,
-		resources = { Wood = resSnap.Wood, Stone = resSnap.Stone, Food = resSnap.Food, Gold = resSnap.Gold },
-		passiveIncome = PassiveIncomeService.Serialize(player),
-		buildings = BuildingService.SerializeBuildings(player),
-		camps = BuildingService.SerializeCamps(player),
-		defenses = BuildingService.SerializeDefenses(player),
-		civilizationSkills = SkillService.Serialize(player),
-		workers = savedWorkers,
-		rng = RNGService.Serialize(player),
-		combat = CombatService.Serialize(player),
+		lastTransitionId = tr and tr.id or nil,
+		lastTransitionReason = tr and tr.reason or nil,
+		persistentProfile = buildPersistentProfilePayload(player),
+		activeCivilization = buildActiveCivilizationPayload(player, now),
 	}
 
 	local abortedByConflict = false
-	local ok, result = pcall(function()
-		return dataStore:UpdateAsync(getKey(userId), function(oldData)
-			-- Stale session cannot overwrite a newer revision or active foreign lock (G2.1 / P1.1)
-			if type(oldData) == "table" then
-				local oldRev = tonumber(oldData.saveRevision) or 0
-				if oldRev > myRev then
-					abortedByConflict = true
-					return nil
+	local saveFault, saveFaultMsg = checkFault("SaveError", userId)
+	local ok, result
+	if saveFault then
+		ok, result = false, saveFaultMsg or "Enjekte DataStore kayıt hatası"
+	else
+		ok, result = pcall(function()
+			return dataStore:UpdateAsync(getKey(userId), function(oldData)
+				if type(oldData) == "table" then
+					local oldRev = tonumber(oldData.saveRevision) or 0
+					if oldRev > myRev then
+						abortedByConflict = true
+						return nil
+					end
+					if oldData.sessionId and oldData.sessionId ~= mySession and (tonumber(oldData.sessionLockExpiresAt) or 0) > now then
+						abortedByConflict = true
+						return nil
+					end
+					if oldData.sessionId == nil and releaseLock ~= true and oldRev == myRev then
+						-- Lock already released by another path
+						abortedByConflict = true
+						return nil
+					end
 				end
-				if oldData.sessionId and oldData.sessionId ~= mySession and (tonumber(oldData.sessionLockExpiresAt) or 0) > now then
-					abortedByConflict = true
-					return nil
-				end
-			end
-			return payload
+				return payload
+			end)
 		end)
-	end)
+	end
 	saveInProgress[userId] = nil
 
 	if abortedByConflict then
 		loadStatus[userId] = "SessionLost"
 		loadErrors[userId] = "Oturum sahipliği kaybedildi"
+		sessionIds[userId] = nil
 		EconomyService.LockPlayer(player)
 		warn("[IdleKingdoms] Session ownership lost during save for", player.Name)
 		if onSessionLostCallback then
@@ -409,7 +795,155 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (
 		return false, errMsg
 	end
 
+	if releaseLock then
+		sessionIds[userId] = nil
+	end
+
 	return true, nil
+end
+
+-- W6.1 / W6.2: Single atomic UpdateAsync committing a civilization transition (NewWorld or future M1 Merge)
+-- Guarantees persistentProfile preservation, idempotency via transitionId, and revision monotonicity.
+function PlayerStateService.CommitCivilizationTransition(
+	player: Player,
+	newCivPayload: any,
+	transitionId: string,
+	reason: string,
+	profilePatch: { mergeDelta: number?, unlocks: { [string]: boolean }? }?
+): (boolean, string?, boolean?)
+	local userId = player.UserId
+	if not dataStore then
+		return false, "DataStore erişilemiyor", false
+	end
+	if not PlayerStateService.IsSessionActive(player) or not playerInitialized[userId] then
+		return false, "Geçiş için aktif ve başlatılmış oturum gerekli", false
+	end
+	if type(transitionId) ~= "string" or transitionId == "" or #transitionId > 64 then
+		return false, "Geçersiz transitionId", false
+	end
+	if saveInProgress[userId] then
+		local waited = 0
+		while saveInProgress[userId] and waited < 5 do
+			task.wait(0.1)
+			waited += 0.1
+		end
+		if saveInProgress[userId] then
+			return false, "Kayıt işlemi zaman aşımına uğradı", false
+		end
+	end
+	if not PlayerStateService.IsSessionActive(player) then
+		return false, "Oturum sahipliği kaybedildi", false
+	end
+
+	saveInProgress[userId] = true
+	local mySession = sessionIds[userId]
+	local myRev = sessionRevisions[userId] or 1
+	local nextRev = myRev + 1
+	local now = os.time()
+
+	local profPayload = buildPersistentProfilePayload(player)
+	if reason == "Merge" and type(profilePatch) == "table" then
+		if type(profilePatch.mergeDelta) == "number" and profilePatch.mergeDelta > 0 then
+			profPayload.mergeCount += math.floor(profilePatch.mergeDelta)
+		end
+		if type(profilePatch.unlocks) == "table" then
+			for k, v in pairs(profilePatch.unlocks) do
+				if v then profPayload.permanentUnlocks[k] = true end
+			end
+		end
+	end
+
+	local payload = {
+		schemaVersion = SCHEMA_VERSION,
+		sessionId = mySession,
+		sessionLockExpiresAt = now + SESSION_LOCK_TTL,
+		saveRevision = nextRev,
+		lastSavedAt = now,
+		lastTransitionId = transitionId,
+		lastTransitionReason = reason,
+		persistentProfile = profPayload,
+		activeCivilization = newCivPayload,
+	}
+
+	local abortedByConflict = false
+	local duplicateTransition = false
+	local trFault, trFaultMsg = checkFault("TransitionError", userId)
+	local ok, result
+	if trFault then
+		ok, result = false, trFaultMsg or "Enjekte geçiş DataStore hatası"
+	else
+		ok, result = pcall(function()
+			return dataStore:UpdateAsync(getKey(userId), function(oldData)
+				if type(oldData) == "table" then
+					local oldRev = tonumber(oldData.saveRevision) or 0
+					if oldRev > myRev then
+						abortedByConflict = true
+						return nil
+					end
+					if oldData.sessionId and oldData.sessionId ~= mySession and (tonumber(oldData.sessionLockExpiresAt) or 0) > now then
+						abortedByConflict = true
+						return nil
+					end
+					if oldData.lastTransitionId == transitionId then
+						duplicateTransition = true
+						return nil
+					end
+				end
+				return payload
+			end)
+		end)
+	end
+	saveInProgress[userId] = nil
+
+	if duplicateTransition then
+		return false, "Bu geçiş kimliği zaten işlendi", true
+	end
+	if abortedByConflict then
+		loadStatus[userId] = "SessionLost"
+		loadErrors[userId] = "Oturum sahipliği kaybedildi"
+		sessionIds[userId] = nil
+		EconomyService.LockPlayer(player)
+		if onSessionLostCallback then
+			onSessionLostCallback(player, loadErrors[userId])
+		end
+		return false, loadErrors[userId], false
+	end
+	if not ok or result == nil then
+		return false, tostring(result or "Geçiş kaydı başarısız"), false
+	end
+
+	-- Commit succeeded: synchronize in-memory revision, profile, and activeCivMeta
+	sessionRevisions[userId] = nextRev
+	persistentProfiles[userId] = {
+		mergeCount = profPayload.mergeCount,
+		playerLevel = profPayload.playerLevel,
+		permanentUnlocks = deepCopy(profPayload.permanentUnlocks),
+	}
+	activeCivMeta[userId] = {
+		worldRunId = newCivPayload.worldRunId,
+		civilizationRunId = newCivPayload.civilizationRunId,
+		plotId = newCivPayload.plotId,
+		worldBonuses = deepCopy(newCivPayload.worldBonuses or {}),
+		lastOfflineRewardedAt = newCivPayload.lastOfflineRewardedAt or now,
+		lastOfflineCivRunId = newCivPayload.civilizationRunId,
+	}
+	lastTransitions[userId] = { id = transitionId, reason = reason }
+	playerAges[userId] = newCivPayload.age or 1
+	return true, nil, false
+end
+
+-- Verify persisted lastTransitionId on DataStore after an uncertain write failure (W6 Section 13)
+function PlayerStateService.QueryPersistedTransitionId(player: Player): (boolean, string?)
+	if not dataStore then
+		return false, nil
+	end
+	local ok, data = pcall(function()
+		return dataStore:GetAsync(getKey(player.UserId))
+	end)
+	if not ok or type(data) ~= "table" then
+		return false, nil
+	end
+	return true, data.lastTransitionId
 end
 
 function PlayerStateService.GetAge(player: Player): number
@@ -423,6 +957,9 @@ function PlayerStateService.CleanupPlayer(player: Player)
 	playerInitialized[player.UserId] = nil
 	sessionIds[player.UserId] = nil
 	sessionRevisions[player.UserId] = nil
+	persistentProfiles[player.UserId] = nil
+	activeCivMeta[player.UserId] = nil
+	lastTransitions[player.UserId] = nil
 	testSeededUsers[player.UserId] = nil
 	saveInProgress[player.UserId] = nil
 end

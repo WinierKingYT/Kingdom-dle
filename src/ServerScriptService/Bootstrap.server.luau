@@ -82,6 +82,7 @@ PlotService.Init()
 ResourceService.InitAllPlots()
 ResourceService.InitSharedRegions()
 CombatService.Init()
+BuildingService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
 
 local function requireSession(player: Player): (boolean, string?)
 	if not PlayerStateService.IsSessionActive(player) or not PlayerStateService.IsInitialized(player) then
@@ -188,6 +189,15 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		combat = combat,
 		king = { hp = kingHp, maxHp = kingMaxHp, damage = mods.kingDamage, defense = mods.kingDefense },
 		rng = RNGService.GetSummary(player),
+		persistentProfile = PlayerStateService.GetPersistentProfile(player),
+		worldSession = (function()
+			local meta = PlayerStateService.GetActiveCivilizationMeta(player)
+			return {
+				worldRunId = meta and meta.worldRunId or PlayerStateService.GetServerWorldRunId(),
+				civilizationRunId = meta and meta.civilizationRunId or nil,
+				serverWorldRunId = PlayerStateService.GetServerWorldRunId(),
+			}
+		end)(),
 		plotId = myPlot and myPlot.plotId or nil,
 		occupiedCells = myPlot and myPlot.occupiedCells or {},
 		offlineGain = offlineGain,
@@ -349,20 +359,22 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 
+	local savedCiv = savedData and savedData.activeCivilization or nil
+	local savedProfile = savedData and savedData.persistentProfile or nil
 	local initOk, initErr = pcall(function()
-		EconomyService.InitPlayer(player, savedData and savedData.resources or nil)
+		EconomyService.InitPlayer(player, savedCiv and savedCiv.resources or nil)
 		if offlineGain and (offlineGain.Wood > 0 or offlineGain.Stone > 0 or offlineGain.Food > 0) then
 			EconomyService.AddResources(player, offlineGain.Wood, offlineGain.Stone, offlineGain.Food)
 		end
 
-		SkillService.InitPlayer(player, savedData and savedData.civilizationSkills or nil)
-		BuildingService.InitPlayer(player, savedData and savedData.buildings or nil)
-		BuildingService.InitCamps(player, savedData and savedData.camps or nil)
-		BuildingService.InitDefenses(player, savedData and savedData.defenses or nil)
-		PassiveIncomeService.InitPlayer(player, savedData and savedData.passiveIncome or nil)
-		UnitService.InitPlayer(player, savedData and savedData.workers or nil)
-		CombatService.InitPlayer(player, savedData and savedData.combat or nil)
-		RNGService.InitPlayer(player, savedData and savedData.rng or nil)
+		SkillService.InitPlayer(player, savedCiv and savedCiv.civilizationSkills or nil)
+		BuildingService.InitPlayer(player, savedCiv and savedCiv.buildings or nil)
+		BuildingService.InitCamps(player, savedCiv and savedCiv.camps or nil)
+		BuildingService.InitDefenses(player, savedCiv and savedCiv.defenses or nil)
+		PassiveIncomeService.InitPlayer(player, savedCiv and savedCiv.passiveIncome or nil)
+		UnitService.InitPlayer(player, savedCiv and savedCiv.workers or nil)
+		CombatService.InitPlayer(player, savedCiv and savedCiv.combat or nil)
+		RNGService.InitPlayer(player, savedProfile and savedProfile.rng or nil)
 		KingService.InitPlayer(player)
 		KingService.RefreshStats(player)
 		PlotService.ApplyKeepAgeVisual(plotData.plotId, PlayerStateService.GetAge(player))
@@ -1137,8 +1149,9 @@ if RunService:IsStudio() then
 			PlayerStateService.CleanupPlayer(mockA)
 
 			local st2, data2 = PlayerStateService.LoadPlayer(mockA, 0)
-			local reloadedWoodLv = data2 and data2.civilizationSkills and data2.civilizationSkills.WoodGatherSpeed or -1
-			local reloadedHouseLv = data2 and data2.civilizationSkills and data2.civilizationSkills.HouseCapacity or -1
+			local civ2 = data2 and data2.activeCivilization or data2
+			local reloadedWoodLv = civ2 and civ2.civilizationSkills and civ2.civilizationSkills.WoodGatherSpeed or -1
+			local reloadedHouseLv = civ2 and civ2.civilizationSkills and civ2.civilizationSkills.HouseCapacity or -1
 
 			-- 4. LockConflict test while mockA holds active lock in DataStore
 			local conflictUser = { UserId = uid, Name = "IsoConflict", DisplayName = "IsoConflict" } :: any
@@ -1162,7 +1175,7 @@ if RunService:IsStudio() then
 			PlayerStateService.CleanupPlayer(mockLocked)
 
 			-- 5. SessionLost test: bump saveRevision externally while mockA is active, then SavePlayer(mockA) must fail & lock
-			EconomyService.InitPlayer(mockA, data2 and data2.resources or nil)
+			EconomyService.InitPlayer(mockA, civ2 and civ2.resources or nil)
 			SkillService.InitPlayer(mockA, data2 and data2.civilizationSkills or nil)
 			BuildingService.InitPlayer(mockA, data2 and data2.buildings or nil)
 			UnitService.InitPlayer(mockA, data2 and data2.workers or nil)
@@ -1409,14 +1422,16 @@ if RunService:IsStudio() then
 			end)
 			local mLeg = makeMock(legUid, "P2Legacy")
 			local stLeg, dLeg, offLeg = PlayerStateService.LoadPlayer(mLeg, 0)
+			local legCiv = dLeg and dLeg.activeCivilization or nil
+			local legProf = dLeg and dLeg.persistentProfile or nil
 			PlotService.AssignPlot(mLeg)
-			EconomyService.InitPlayer(mLeg, dLeg and dLeg.resources or nil)
-			SkillService.InitPlayer(mLeg, dLeg and dLeg.civilizationSkills or nil)
-			BuildingService.InitPlayer(mLeg, dLeg and dLeg.buildings or nil)
-			PassiveIncomeService.InitPlayer(mLeg, dLeg and dLeg.passiveIncome or nil)
-			RNGService.InitPlayer(mLeg, dLeg and dLeg.rng or nil)
-			UnitService.InitPlayer(mLeg, dLeg and dLeg.workers or nil)
-			CombatService.InitPlayer(mLeg, dLeg and dLeg.combat or nil)
+			EconomyService.InitPlayer(mLeg, legCiv and legCiv.resources or nil)
+			SkillService.InitPlayer(mLeg, legCiv and legCiv.civilizationSkills or nil)
+			BuildingService.InitPlayer(mLeg, legCiv and legCiv.buildings or nil)
+			PassiveIncomeService.InitPlayer(mLeg, legCiv and legCiv.passiveIncome or nil)
+			RNGService.InitPlayer(mLeg, legProf and legProf.rng or nil)
+			UnitService.InitPlayer(mLeg, legCiv and legCiv.workers or nil)
+			CombatService.InitPlayer(mLeg, legCiv and legCiv.combat or nil)
 			PlayerStateService.MarkInitialized(mLeg)
 			local legRes = EconomyService.GetResources(mLeg)
 			out.T02_legacyLoadOk = (
@@ -1438,11 +1453,12 @@ if RunService:IsStudio() then
 
 			task.wait(0.2)
 			local stRel, dRel = PlayerStateService.LoadPlayer(mLeg, 0)
+			local relCiv = dRel and dRel.activeCivilization or nil
 			PlotService.AssignPlot(mLeg)
-			EconomyService.InitPlayer(mLeg, dRel and dRel.resources or nil)
-			SkillService.InitPlayer(mLeg, dRel and dRel.civilizationSkills or nil)
-			BuildingService.InitPlayer(mLeg, dRel and dRel.buildings or nil)
-			PassiveIncomeService.InitPlayer(mLeg, dRel and dRel.passiveIncome or nil)
+			EconomyService.InitPlayer(mLeg, relCiv and relCiv.resources or nil)
+			SkillService.InitPlayer(mLeg, relCiv and relCiv.civilizationSkills or nil)
+			BuildingService.InitPlayer(mLeg, relCiv and relCiv.buildings or nil)
+			PassiveIncomeService.InitPlayer(mLeg, relCiv and relCiv.passiveIncome or nil)
 			PlayerStateService.MarkInitialized(mLeg)
 			local relRes = EconomyService.GetResources(mLeg)
 			-- Immediately check no duplicate passive gold granted on rejoin

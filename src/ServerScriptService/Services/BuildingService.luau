@@ -671,14 +671,24 @@ function BuildingService.IsCampProductionBlockedByThreat(camp: CampRecord?): boo
 	return camp.threatState == "UnderAttack" or camp.threatState == "Recovering"
 end
 
--- W5 Server-side unlock / prototype access policy check (client cannot bypass — Section 13)
-function BuildingService.CheckUnlockAccess(_player: Player, def: any): (boolean, string?)
+local mergeCountProvider: ((Player) -> number)? = nil
+
+function BuildingService.SetMergeCountProvider(fn: ((Player) -> number)?)
+	mergeCountProvider = fn
+end
+
+-- W5 / W6.1 Server-side unlock & prototype access policy check (reads persistent MergeCount first, client cannot bypass)
+function BuildingService.CheckUnlockAccess(player: Player, def: any): (boolean, string?)
 	local req = def and def.unlockRequirements
 	if type(req) == "table" and type(req.minMerge) == "number" and req.minMerge > 0 then
+		local mergeCount = if mergeCountProvider then mergeCountProvider(player) else 0
+		if mergeCount >= req.minMerge then
+			return true, nil
+		end
 		if def.id == "ArcherTower" and Config.PROTOTYPE_ACCESS and Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER == true then
 			return true, nil
 		end
-		return false, string.format("Bu yapı için Merge %d gerekli", req.minMerge)
+		return false, string.format("Bu yapı için Merge %d gerekli (Mevcut: %d)", req.minMerge, mergeCount)
 	end
 	return true, nil
 end

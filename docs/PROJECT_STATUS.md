@@ -496,3 +496,51 @@
 ### G. Yapılmayan Doğrulamalar & Açık Riskler
 - **Manuel / Çok Oyunculu / Mobil / Yayımlanmış Sunucu Testleri (Yapılmadı):** Fare tıklamasıyla `CollectionPanel` sekme geçişi/Roll/kuşanma ve `WorkerPanel` varyant döngüsünün görsel kontrolü, 2 istemcili Test Server, mobil ekran boyutunda üst bar buton yerleşimi (`790px` genişlik dar mobil ekranlarda taşabilir) ve gerçek yayımlanmış çok sunuculu Teleport doğrulaması yapılmadı.
 - **Denge Notu:** Tüm G5 Kral/İşçi oranları, maliyetleri ve bonusları `provisional = true` geçici değerlerdir; `SwiftLumberjack`'in kısa mesafeli köy ağaçlarındaki zaman farkı (`2.61 sn` vs `3.0 sn`, yürüme süresi baskın) ilerideki denge geçişinde değerlendirilebilir.
+
+---
+
+## 27. G5.2.1 Safety Fix, G5.3 Soldier Variants & G5.4 Building Variants Doğrulama Sonuçları (2026-12-07)
+
+### A. Commit Yapısı, Rojo Derleme & Mükerrer Fonksiyon Taraması
+- **G5.2.1 (`b6dd2b8`):** Transactional RNG rollback, `CivilizationRunId` kaynak doğrulaması & dedup anahtarı, zorunlu Shard `requestId`, istemci `rngFn` izolasyonu, seçilebilir havuz oran politikası (`ComputeTableOdds(tableId, { mergeCount })`), `rojo build` OK (`749.648` bayt, `DUP_COUNT=0`).
+- **G5.3 (`47151a7`):** `ContentCatalog.SOLDIER_VARIANTS` (5 Piyade + 5 Süvari), `InfantryBanner` & `CavalryBanner` (`MinMerge = 1`), `ModifierService.GetSoldierEffectiveStats` / `GetSoldierTrainingCost`, `CombatService` `soldierVariantId`/`effectiveStats`/`countsByVariant`/persist, `CollectionUI` `Askerler` sekmesi, `ArmyPanel` varyant seçicileri, `rojo build` OK (`771.277` bayt, `DUP_COUNT=0`).
+- **G5.4 (Commit #3):** `ContentCatalog.BUILDING_VARIANTS` (5 Ev + 3 Oduncu Kampı + 3 Madenci Kampı), `HouseBanner`/`LumberCampBanner`/`MiningCampBanner`, `ModifierService`/`BuildingService`/`PassiveIncomeService`/`UnitService` bina & kamp varyant entegrasyonu, `CollectionUI` `Binalar` sekmesi, `BuildPanel` varyant seçicileri, `InputController` varyant aktarımı, responsive `TopActionBar` (`790px → 606px`), G5.3/G5.4 test & performans paketleri ve 5 doküman.
+- **Son Derleme & Senkron:** `rojo build default.project.json` → `BUILD_EXIT=0` (`852.869` bayt), 26 Luau scriptinde `DUP_COUNT=0`, Studio Edit Rojo canlı senkronu `4/4` doğrulandı.
+
+### B. W4 Regresyon Kapsamı Denetimi (`21/21` vs `20/20`)
+- `StudioTestSuite.luau` içindeki `runW4VerifySuite` incelendi: paket **20 boolean kabul testi** (`T01..T20, T22`) + **1 sayısal tanılama alanı** (`T17_guardsSavedAndReloaded = 2`) = toplam `21` anahtar döndürür. Önceki W4 raporu tüm anahtarları (`21/21`), G5 raporu ise `type(v) == "boolean"` filtresiyle yalnızca boolean testleri (`20/20`) saymıştır. Hiçbir test kaldırılmamış, taşınmamış veya birleştirilmemiştir.
+
+### C. Kabul & Regresyon Paketleri — Canlı Studio Play (`205/205` Boolean PASS, `0` Idle Kingdoms Script Hatası)
+- **G5.0–G5.2.1 (`RunG5VerifySuite`):** **32/32 PASS** (`T01..T32` + `G521_rollbackAndStaleCivSafe = true`: harcama sonrası enjekte hata iadesi + koleksiyon/Shard geri alma, eski `CivilizationRunId` reddi, zorunlu Shard `requestId`).
+- **G5.3 (`RunG53VerifySuite` — `S01..S18`):** **18/18 PASS** (katalog çözümü, Merge 0 `CavalryBanner` engeli, ücretsiz asker yok, sahip olunmayan/uyumsuz varyant reddi, bina/kapasite/maliyet, pozitif & negatif statlar, Kral değişiminde varyant koruması & istiflenmeme, muhafızlık/RTS, ölümde koleksiyon koruması, çıkış-giriş, Merge sonrası koruma + sıfırlama + `HeavyCavalry` testi, eski `Archer` kayıt koruması).
+- **G5.4 (`RunG54VerifySuite` — `B01..B20`):** **20/20 PASS** (katalog çözümü, ücretsiz bina yok, sahip olunmayan/uyumsuz varyant reddi, ortak `HouseCapacity`, ölçekli maliyet, `FamilyHouse +1` nüfus, `MerchantHouse` yalnızca kendi Gold artışı, `Taxation` kapalıyken `0` Gold, Kral+Skill+Bina birleşimi, yükseltmede varyant koruması & geriye dönük Gold yok, `ExpandedLumberCamp` yalnızca kamp kapasitesi, `MasterMiningCamp` yalnızca eşleşen kaynak/kamp, fiziksel kaynak tavanı, kamp tehdidi engeli, `pendingPlacement` varyant koruması, çıkış-giriş & Merge koruma/sıfırlama).
+- **Önceki Regresyonlar:** `RunP2VerifySuite`: **19/19 PASS** · `RunP21VerifyPlotAndSaveSafety`: **5/5 PASS** · `RunW4VerifySuite`: **20/20 PASS** *(+1 sayısal alan)* · `RunW5VerifySuite`: **22/22 PASS** · `RunW6VerifySuite`: **36/36 PASS** · `RunM1VerifySuite`: **33/33 PASS**.
+
+### D. 15 Adımlı Oynanabilir Senaryo (`RunG534PlayableScenario` — Canlı Studio Play)
+- **Tür:** `seededTestSession = true` (**seed edilmiş fonksiyonel doğrulama** — doğal oynanış süresi veya doğal RNG dağılımı kanıtı değildir).
+- **Sonuç:** **15/15 PASS** (`step01..step15` tümü `true`; `step04_realCombatWon = true`, `step08_gold60s = 16`, `step11_combinedStoneGatherSec = 2.42 sn` [4.0 / 1.65: `MinerKing +15%`, `ExpertMiner +35%`, `MasterMiningCamp +15%`], `step13_mergeOk = true`, `step14_collectionKeptWorldReset = true`, `step15_stableAndRoyalCavalryTrained = true`).
+
+### E. Doğal RNG Dağılımı (10.000 Örnek / Banner — Seed Edilmemiş, 0 DataStore/Kaynak Harcaması)
+- **`InfantryBanner` (`10.000`, maks sapma `0.26` pp):** `StandardInfantry %49.93`, `ShieldGuard %27.93`, `Berserker %14.99`, `EliteInfantry %5.89`, `RoyalKnight %1.26`.
+- **`CavalryBanner` (`10.000`, maks sapma `0.35` pp):** `StandardCavalry %49.65`, `ScoutCavalry %27.89`, `HeavyCavalry %15.25`, `AssaultCavalry %6.19`, `RoyalCavalry %1.02`.
+- **`HouseBanner` (`10.000`, maks sapma `0.77` pp):** `StandardHouse %50.77`, `FamilyHouse %27.59`, `MerchantHouse %14.63`, `NobleHouse %6.11`, `RoyalHouse %0.90`.
+- **`LumberCampBanner` (`10.000`, maks sapma `0.32` pp):** `StandardLumberCamp %64.68`, `ExpandedLumberCamp %25.25`, `MasterLumberCamp %10.07`.
+- **`MiningCampBanner` (`10.000`, maks sapma `0.48` pp):** `StandardMiningCamp %65.48`, `ExpandedMiningCamp %24.67`, `MasterMiningCamp %9.85`.
+
+### F. 60 sn Karma Performans & Kontrollü Savaş / Üretim Karşılaştırmaları
+- **60 sn Karma Yük Testi (`RunG534Perf60s` — `20` karışık işçi + `10` karışık asker + `MasterLumberCamp`/`MasterMiningCamp` + `6` karışık Lv.3 Ev + `3` aktif mob + pasif Gold):**
+  - `durationSec = 60.05 sn`, `sampleFrames = 3.596`, `avgFrameMs = 16.70 ms`, `p95FrameMs = 18.10 ms`, `maxFrameMs = 47.29 ms`
+  - `unitAvgStepMs = 0.180 ms`, `combatAvgStepMs = 0.063 ms`, `pathsComputed = 257` (`4.27/sn`), **`pathsFailed = 0`**
+  - 60 sn gerçek üretim: `Wood +164`, `Stone +232`, `Food +220`, `Gold +104` (efektif oran `104.25 Gold/dk`).
+- **Kontrollü Savaş Karşılaştırması (`RunG534CombatCompare` — aynı `Slime HP=150`, aynı `6 stud` mesafe, aynı `VillageKing`):**
+  - `StandardInfantry` (`70 HP, 14 Hasar`): `10.20 sn` TTK, `7 HP` kalan.
+  - `Berserker` (`63 HP, 18 Hasar`): `8.20 sn` TTK (`%19.6` hızlı), `14 HP` kalan.
+  - `RoyalKnight` (`91 HP, 18 Hasar`): `8.56 sn` TTK, `35 HP` kalan (`5×` kalan can).
+- **Kontrollü Çok Turlu Üretim Karşılaştırması (`RunG534FarmCompare` — tükenmez `Farm_1`, aynı Kale başlangıcı, aynı yürüyüş rotası, aynı `VillageKing` + `Standard` Keep, `40 sn` = `4–5` tam tur):**
+  - `StandardWorker` (`3.0 sn`, taşıma `4`): `20 Gıda` (`5` tur × `4`).
+  - `StrongCarrier` (`3.0 sn`, taşıma `6`): `24 Gıda` (`4` tur × `6`, `+%20`).
+  - `MasterWorker` (`2.5 sn`, taşıma `6`): `30 Gıda` (`5` tur × `6`, `+%50`).
+
+### G. Client UI, Mobil Üst Bar & Yapılmayan Testler
+- **Client UI:** `TopActionBar` (`7` buton, `606px` toplam genişlik — eski `790px` taşması giderildi), `CollectionPanel` (`6` sekme: `Krallar`, `Ana Bina`, `İşçiler`, `Askerler`, `Binalar`, `Ekipman`), `ArmyPanel` Piyade/Süvari varyant seçicileri, `BuildPanel` Ev/Oduncu/Madenci varyant seçicileri ve canlı `countsByType`/`countsByVariant` doğrulandı. `get_console_output`: **`0` Idle Kingdoms script hatası**.
+- **Yapılmayan Testler & Açık Riskler:** Fare ile manuel UI tıklama QA'sı, gerçek 2 istemcili Test Server, Studio Device Emulator mobil görsel kontrolü ve yayımlanmış sunucu cross-server Teleport doğrulaması yapılmadı. Tüm G5.3/G5.4 oran/maliyet/bonusları `provisional = true` geçici değerlerdir; ucuz banner (`KeepVariant`/`Equipment`) üzerinden duplicate Shard biriktirip yüksek maliyetli varyant açma hızı sonraki denge geçişinde incelenmelidir. Üretim güvenlik bayrakları (`ALLOW_NEW_WORLD_IN_PROD`, `ALLOW_MERGE_IN_PROD`, `ALLOW_ARCHER_TOWER`, `STUDIO_TEST_UNLOCK_BYPASS`) kapalıdır.

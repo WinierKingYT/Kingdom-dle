@@ -102,17 +102,33 @@ upgradeBtn.Visible = false
 upgradeBtn.Parent = screenGui
 addCorner(upgradeBtn, 8)
 
+-- Responsive Top Action Bar (G5.4 Section 27: prevents 790px horizontal overflow on narrow/mobile viewports while keeping all button names intact)
+local topActionBar = Instance.new("Frame")
+topActionBar.Name = "TopActionBar"
+topActionBar.Size = UDim2.new(1, -24, 0, 34)
+topActionBar.Position = UDim2.new(0, 12, 0, 62)
+topActionBar.BackgroundTransparency = 1
+topActionBar.Parent = screenGui
+
+local topActionLayout = Instance.new("UIListLayout")
+topActionLayout.FillDirection = Enum.FillDirection.Horizontal
+topActionLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+topActionLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+topActionLayout.SortOrder = Enum.SortOrder.LayoutOrder
+topActionLayout.Padding = UDim.new(0, 4)
+topActionLayout.Parent = topActionBar
+
 -- Character Equipment panel (top-right toggle, G4)
 local equipBtn = Instance.new("TextButton")
 equipBtn.Name = "EquipmentToggleButton"
-equipBtn.Size = UDim2.new(0, 92, 0, 34)
-equipBtn.Position = UDim2.new(1, -718, 0, 64)
+equipBtn.LayoutOrder = 2
+equipBtn.Size = UDim2.new(0, 74, 0, 32)
 equipBtn.BackgroundColor3 = Color3.fromRGB(64, 96, 138)
 equipBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 equipBtn.Font = Enum.Font.GothamBold
-equipBtn.TextSize = 13
+equipBtn.TextSize = 12
 equipBtn.Text = "Ekipman"
-equipBtn.Parent = screenGui
+equipBtn.Parent = topActionBar
 addCorner(equipBtn, 8)
 
 local equipPanel = Instance.new("Frame")
@@ -197,14 +213,14 @@ end)
 -- Playable King toggle button (independent of Simple/RTS mode)
 local kingBtn = Instance.new("TextButton")
 kingBtn.Name = "KingModeButton"
-kingBtn.Size = UDim2.new(0, 124, 0, 34)
-kingBtn.Position = UDim2.new(1, -618, 0, 64)
+kingBtn.LayoutOrder = 3
+kingBtn.Size = UDim2.new(0, 108, 0, 32)
 kingBtn.BackgroundColor3 = Color3.fromRGB(98, 42, 152)
 kingBtn.TextColor3 = Color3.fromRGB(255, 244, 210)
 kingBtn.Font = Enum.Font.GothamBold
-kingBtn.TextSize = 13
+kingBtn.TextSize = 11
 kingBtn.Text = "Kral: Kapalı (K)"
-kingBtn.Parent = screenGui
+kingBtn.Parent = topActionBar
 addCorner(kingBtn, 8)
 
 local kingGatherBtn = Instance.new("TextButton")
@@ -286,14 +302,14 @@ end)
 -- RNG & Collection panel (top-right toggle)
 local rngBtn = Instance.new("TextButton")
 rngBtn.Name = "RNGToggleButton"
-rngBtn.Size = UDim2.new(0, 64, 0, 34)
-rngBtn.Position = UDim2.new(1, -790, 0, 64)
+rngBtn.LayoutOrder = 1
+rngBtn.Size = UDim2.new(0, 52, 0, 32)
 rngBtn.BackgroundColor3 = Color3.fromRGB(132, 62, 186)
 rngBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 rngBtn.Font = Enum.Font.GothamBold
-rngBtn.TextSize = 13
+rngBtn.TextSize = 12
 rngBtn.Text = "RNG"
-rngBtn.Parent = screenGui
+rngBtn.Parent = topActionBar
 addCorner(rngBtn, 8)
 
 local rngPanel = Instance.new("Frame")
@@ -408,34 +424,34 @@ end)
 -- Control Mode toggle button (Simple <-> RTS)
 local modeBtn = Instance.new("TextButton")
 modeBtn.Name = "ControlModeButton"
-modeBtn.Size = UDim2.new(0, 118, 0, 34)
-modeBtn.Position = UDim2.new(1, -250, 0, 64)
+modeBtn.LayoutOrder = 6
+modeBtn.Size = UDim2.new(0, 92, 0, 32)
 modeBtn.BackgroundColor3 = Color3.fromRGB(44, 68, 96)
 modeBtn.TextColor3 = Color3.fromRGB(240, 244, 255)
 modeBtn.Font = Enum.Font.GothamBold
-modeBtn.TextSize = 13
+modeBtn.TextSize = 12
 modeBtn.Text = "Mod: Basit"
-modeBtn.Parent = screenGui
+modeBtn.Parent = topActionBar
 addCorner(modeBtn, 8)
 
 -- P1 Civilization Skill Tree button & mounted standalone UI module
 local skillTreeWidget = SkillTreeUI.Mount(screenGui, upgradeSkillFunc, feedbackEvent)
 local skillBtn = Instance.new("TextButton")
 skillBtn.Name = "SkillTreeButton"
-skillBtn.Size = UDim2.new(0, 116, 0, 34)
-skillBtn.Position = UDim2.new(1, -374, 0, 64)
+skillBtn.LayoutOrder = 5
+skillBtn.Size = UDim2.new(0, 94, 0, 32)
 skillBtn.BackgroundColor3 = Color3.fromRGB(54, 118, 86)
 skillBtn.TextColor3 = Color3.fromRGB(245, 252, 245)
 skillBtn.Font = Enum.Font.GothamBold
-skillBtn.TextSize = 13
-skillBtn.Text = "[Yetenekler]"
-skillBtn.Parent = screenGui
+skillBtn.TextSize = 12
+skillBtn.Text = "Yetenekler"
+skillBtn.Parent = topActionBar
 addCorner(skillBtn, 8)
 skillBtn.Activated:Connect(function()
 	skillTreeWidget.Toggle()
 end)
 
--- G5.2 Standalone Collection & RNG button & panel
+-- G5.2 / G5.3 / G5.4 Standalone Collection & RNG button & panel
 local collectionWidget = CollectionUI.Create(screenGui, {
 	rollTable = rollTableFunc,
 	equipKing = equipKingFunc,
@@ -445,14 +461,14 @@ local collectionWidget = CollectionUI.Create(screenGui, {
 }, feedbackEvent)
 local collectionBtn = Instance.new("TextButton")
 collectionBtn.Name = "CollectionToggleButton"
-collectionBtn.Size = UDim2.new(0, 104, 0, 34)
-collectionBtn.Position = UDim2.new(1, -486, 0, 64)
+collectionBtn.LayoutOrder = 4
+collectionBtn.Size = UDim2.new(0, 88, 0, 32)
 collectionBtn.BackgroundColor3 = Color3.fromRGB(142, 66, 198)
 collectionBtn.TextColor3 = Color3.fromRGB(255, 246, 255)
 collectionBtn.Font = Enum.Font.GothamBold
-collectionBtn.TextSize = 13
+collectionBtn.TextSize = 12
 collectionBtn.Text = "Koleksiyon"
-collectionBtn.Parent = screenGui
+collectionBtn.Parent = topActionBar
 addCorner(collectionBtn, 8)
 collectionBtn.Activated:Connect(function()
 	compPanel.Visible = false
@@ -478,14 +494,14 @@ end)
 -- Competition / Leaderboard panel (top-right toggle)
 local compBtn = Instance.new("TextButton")
 compBtn.Name = "CompetitionToggleButton"
-compBtn.Size = UDim2.new(0, 112, 0, 34)
-compBtn.Position = UDim2.new(1, -124, 0, 64)
+compBtn.LayoutOrder = 7
+compBtn.Size = UDim2.new(0, 74, 0, 32)
 compBtn.BackgroundColor3 = Color3.fromRGB(36, 46, 66)
 compBtn.TextColor3 = Color3.fromRGB(240, 244, 255)
 compBtn.Font = Enum.Font.GothamBold
-compBtn.TextSize = 13
+compBtn.TextSize = 12
 compBtn.Text = "Rekabet"
-compBtn.Parent = screenGui
+compBtn.Parent = topActionBar
 addCorner(compBtn, 8)
 
 local compPanel = Instance.new("Frame")
@@ -547,15 +563,34 @@ buildPanel.Visible = false
 buildPanel.Parent = screenGui
 addCorner(buildPanel, 10)
 
+local HOUSE_VARIANT_ORDER = { "StandardHouse", "FamilyHouse", "MerchantHouse", "NobleHouse", "RoyalHouse" }
+local LUMBER_VARIANT_ORDER = { "StandardLumberCamp", "ExpandedLumberCamp", "MasterLumberCamp" }
+local MINING_VARIANT_ORDER = { "StandardMiningCamp", "ExpandedMiningCamp", "MasterMiningCamp" }
+local selectedHouseVariantId = "StandardHouse"
+local selectedLumberVariantId = "StandardLumberCamp"
+local selectedMiningVariantId = "StandardMiningCamp"
+
+local houseVarBtn = Instance.new("TextButton")
+houseVarBtn.Name = "HouseVariantSelectButton"
+houseVarBtn.Size = UDim2.new(1, -16, 0, 24)
+houseVarBtn.Position = UDim2.new(0, 8, 0, 6)
+houseVarBtn.BackgroundColor3 = Color3.fromRGB(48, 66, 92)
+houseVarBtn.TextColor3 = Color3.fromRGB(238, 244, 255)
+houseVarBtn.Font = Enum.Font.GothamBold
+houseVarBtn.TextSize = 10
+houseVarBtn.Text = "Ev Türü: Standart Ev (Değiştir)"
+houseVarBtn.Parent = buildPanel
+addCorner(houseVarBtn, 6)
+
 local houseDef = Config.BUILDINGS.House
 local houseBtn = Instance.new("TextButton")
 houseBtn.Name = "BuildHouseButton"
-houseBtn.Size = UDim2.new(1, -16, 0, 42)
-houseBtn.Position = UDim2.new(0, 8, 0, 8)
+houseBtn.Size = UDim2.new(1, -16, 0, 36)
+houseBtn.Position = UDim2.new(0, 8, 0, 34)
 houseBtn.BackgroundColor3 = Color3.fromRGB(48, 156, 92)
 houseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 houseBtn.Font = Enum.Font.GothamBold
-houseBtn.TextSize = 13
+houseBtn.TextSize = 11
 houseBtn.Text = string.format("Ev (%d Odun, %d Taş · +%d Nüfus)", houseDef.cost.Wood, houseDef.cost.Stone, houseDef.populationBonus)
 houseBtn.Parent = buildPanel
 addCorner(houseBtn, 8)
@@ -563,12 +598,12 @@ addCorner(houseBtn, 8)
 local barracksDef = Config.BUILDINGS.Barracks
 local barracksBtn = Instance.new("TextButton")
 barracksBtn.Name = "BuildBarracksButton"
-barracksBtn.Size = UDim2.new(1, -16, 0, 42)
-barracksBtn.Position = UDim2.new(0, 8, 0, 56)
+barracksBtn.Size = UDim2.new(1, -16, 0, 34)
+barracksBtn.Position = UDim2.new(0, 8, 0, 74)
 barracksBtn.BackgroundColor3 = Color3.fromRGB(168, 56, 56)
 barracksBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 barracksBtn.Font = Enum.Font.GothamBold
-barracksBtn.TextSize = 13
+barracksBtn.TextSize = 12
 barracksBtn.Text = string.format("Kışla (%d Odun, %d Taş)", barracksDef.cost.Wood, barracksDef.cost.Stone)
 barracksBtn.Parent = buildPanel
 addCorner(barracksBtn, 8)
@@ -576,12 +611,12 @@ addCorner(barracksBtn, 8)
 local stableDef = Config.BUILDINGS.Stable
 local stableBtn = Instance.new("TextButton")
 stableBtn.Name = "BuildStableButton"
-stableBtn.Size = UDim2.new(1, -16, 0, 36)
-stableBtn.Position = UDim2.new(0, 8, 0, 104)
+stableBtn.Size = UDim2.new(1, -16, 0, 34)
+stableBtn.Position = UDim2.new(0, 8, 0, 112)
 stableBtn.BackgroundColor3 = Color3.fromRGB(168, 122, 46)
 stableBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 stableBtn.Font = Enum.Font.GothamBold
-stableBtn.TextSize = 12
+stableBtn.TextSize = 11
 stableBtn.Text = string.format("Ahır 0/%d (%dO, %dT · Merge 1)", stableDef.maxCount, stableDef.cost.Wood, stableDef.cost.Stone)
 stableBtn.Parent = buildPanel
 addCorner(stableBtn, 8)
@@ -590,45 +625,69 @@ stableBtn.Activated:Connect(function()
 	feedbackEvent:Fire({ ok = true, text = "Köyünde 2x2 boş alana tıkla (Ahır — Merge 1 gerekli)" })
 end)
 
+local lumberVarBtn = Instance.new("TextButton")
+lumberVarBtn.Name = "LumberCampVariantSelectButton"
+lumberVarBtn.Size = UDim2.new(1, -16, 0, 22)
+lumberVarBtn.Position = UDim2.new(0, 8, 0, 150)
+lumberVarBtn.BackgroundColor3 = Color3.fromRGB(42, 74, 52)
+lumberVarBtn.TextColor3 = Color3.fromRGB(235, 250, 238)
+lumberVarBtn.Font = Enum.Font.GothamBold
+lumberVarBtn.TextSize = 10
+lumberVarBtn.Text = "Oduncu Türü: Standart Oduncu Kampı"
+lumberVarBtn.Parent = buildPanel
+addCorner(lumberVarBtn, 6)
+
 local lumberDef = Config.BUILDINGS.LumberCamp
 local lumberBtn = Instance.new("TextButton")
 lumberBtn.Name = "BuildLumberCampButton"
-lumberBtn.Size = UDim2.new(1, -16, 0, 36)
-lumberBtn.Position = UDim2.new(0, 8, 0, 144)
+lumberBtn.Size = UDim2.new(1, -16, 0, 34)
+lumberBtn.Position = UDim2.new(0, 8, 0, 175)
 lumberBtn.BackgroundColor3 = Color3.fromRGB(54, 128, 66)
 lumberBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 lumberBtn.Font = Enum.Font.GothamBold
-lumberBtn.TextSize = 12
+lumberBtn.TextSize = 11
 lumberBtn.Text = string.format("Oduncu Kampı (%dO, %dT · Orman)", lumberDef.cost.Wood, lumberDef.cost.Stone)
 lumberBtn.Parent = buildPanel
 addCorner(lumberBtn, 8)
 lumberBtn.Activated:Connect(function()
-	buildModeEvent:Fire("LumberCamp")
+	buildModeEvent:Fire({ defId = "LumberCamp", variantId = selectedLumberVariantId })
 	feedbackEvent:Fire({ ok = true, text = "Ortak Orman'da boş bir noktaya tıkla (Oduncu Kampı)" })
 end)
+
+local miningVarBtn = Instance.new("TextButton")
+miningVarBtn.Name = "MiningCampVariantSelectButton"
+miningVarBtn.Size = UDim2.new(1, -16, 0, 22)
+miningVarBtn.Position = UDim2.new(0, 8, 0, 213)
+miningVarBtn.BackgroundColor3 = Color3.fromRGB(48, 64, 92)
+miningVarBtn.TextColor3 = Color3.fromRGB(235, 242, 255)
+miningVarBtn.Font = Enum.Font.GothamBold
+miningVarBtn.TextSize = 10
+miningVarBtn.Text = "Madenci Türü: Standart Madenci Kampı"
+miningVarBtn.Parent = buildPanel
+addCorner(miningVarBtn, 6)
 
 local miningDef = Config.BUILDINGS.MiningCamp
 local miningBtn = Instance.new("TextButton")
 miningBtn.Name = "BuildMiningCampButton"
-miningBtn.Size = UDim2.new(1, -16, 0, 36)
-miningBtn.Position = UDim2.new(0, 8, 0, 184)
+miningBtn.Size = UDim2.new(1, -16, 0, 34)
+miningBtn.Position = UDim2.new(0, 8, 0, 238)
 miningBtn.BackgroundColor3 = Color3.fromRGB(72, 100, 142)
 miningBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 miningBtn.Font = Enum.Font.GothamBold
-miningBtn.TextSize = 12
+miningBtn.TextSize = 11
 miningBtn.Text = string.format("Madenci Kampı (%dO, %dT · Maden)", miningDef.cost.Wood, miningDef.cost.Stone)
 miningBtn.Parent = buildPanel
 addCorner(miningBtn, 8)
 miningBtn.Activated:Connect(function()
-	buildModeEvent:Fire("MiningCamp")
+	buildModeEvent:Fire({ defId = "MiningCamp", variantId = selectedMiningVariantId })
 	feedbackEvent:Fire({ ok = true, text = "Ortak Maden'de boş bir noktaya tıkla (Madenci Kampı)" })
 end)
 
 local towerDef = Config.BUILDINGS.ArcherTower
 local towerBtn = Instance.new("TextButton")
 towerBtn.Name = "BuildArcherTowerButton"
-towerBtn.Size = UDim2.new(1, -16, 0, 36)
-towerBtn.Position = UDim2.new(0, 8, 0, 224)
+towerBtn.Size = UDim2.new(1, -16, 0, 32)
+towerBtn.Position = UDim2.new(0, 8, 0, 276)
 towerBtn.BackgroundColor3 = Color3.fromRGB(116, 86, 154)
 towerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 towerBtn.Font = Enum.Font.GothamBold
@@ -643,17 +702,17 @@ end)
 
 local cancelBtn = Instance.new("TextButton")
 cancelBtn.Name = "CancelBuildButton"
-cancelBtn.Size = UDim2.new(1, -16, 0, 34)
-cancelBtn.Position = UDim2.new(0, 8, 0, 264)
+cancelBtn.Size = UDim2.new(1, -16, 0, 30)
+cancelBtn.Position = UDim2.new(0, 8, 0, 312)
 cancelBtn.BackgroundColor3 = Color3.fromRGB(92, 98, 112)
 cancelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 cancelBtn.Font = Enum.Font.GothamSemibold
-cancelBtn.TextSize = 13
+cancelBtn.TextSize = 12
 cancelBtn.Text = "İptal (ESC)"
 cancelBtn.Parent = buildPanel
 addCorner(cancelBtn, 8)
-buildPanel.Size = UDim2.new(0, 276, 0, 306)
-buildPanel.Position = UDim2.new(1, -288, 1, -372)
+buildPanel.Size = UDim2.new(0, 310, 0, 348)
+buildPanel.Position = UDim2.new(1, -322, 1, -414)
 
 -- W3/W4 Camp Management & Defense Panel (opened by clicking an owned camp)
 local selectedCampId: string? = nil
@@ -1936,10 +1995,109 @@ recruitBtn.Activated:Connect(function()
 	end
 end)
 
+local function getOwnedBuildingVariants(orderList: { string }, defaultId: string): { string }
+	local col = currentState.rng and currentState.rng.collection or {}
+	local owned = {}
+	for _, vid in ipairs(orderList) do
+		if vid == defaultId or col[vid] == true then
+			table.insert(owned, vid)
+		end
+	end
+	if #owned == 0 then
+		table.insert(owned, defaultId)
+	end
+	return owned
+end
+
+local function computeScaledBuildingCostStr(defId: string, variantId: string): string
+	local base = Config.BUILDINGS[defId]
+	if not base or type(base.cost) ~= "table" then return "" end
+	local vDef = ContentCatalog.BUILDING_VARIANTS[variantId]
+	local mult = (vDef and vDef.costMultiplier) or 1.0
+	local scaled: { [string]: number } = {}
+	for k, v in pairs(base.cost) do
+		if type(v) == "number" and v > 0 then
+			scaled[k] = math.max(1, math.round(v * mult))
+		end
+	end
+	return formatUpgradeCost(scaled)
+end
+
+local function refreshBuildingVariantUI()
+	local bc = currentState.buildingCounts or {}
+	-- House
+	local ownedH = getOwnedBuildingVariants(HOUSE_VARIANT_ORDER, "StandardHouse")
+	local hOk = false
+	for _, vid in ipairs(ownedH) do if vid == selectedHouseVariantId then hOk = true; break end end
+	if not hOk then selectedHouseVariantId = "StandardHouse" end
+	local hDef = ContentCatalog.BUILDING_VARIANTS[selectedHouseVariantId] or ContentCatalog.BUILDING_VARIANTS.StandardHouse
+	local hPop = (houseDef.populationBonus or 2) + ((hDef.modifiers and hDef.modifiers.populationBonus) or 0)
+	local hGoldBase = 5 * (1 + ((hDef.modifiers and hDef.modifiers.passiveGoldBonus) or 0))
+	houseVarBtn.Text = string.format("Ev: %s [%s] (%d Sahip)", hDef.displayName or hDef.name, ContentCatalog.GetRarityDef(hDef.rarity).displayName, #ownedH)
+	houseBtn.Text = string.format("%s %d/%d (%s · +%dN · %.1fA/dk)", hDef.shortName or "Ev", bc.House or 0, bc.HouseCap or 3, computeScaledBuildingCostStr("House", selectedHouseVariantId), hPop, hGoldBase)
+
+	-- LumberCamp
+	local ownedL = getOwnedBuildingVariants(LUMBER_VARIANT_ORDER, "StandardLumberCamp")
+	local lOk = false
+	for _, vid in ipairs(ownedL) do if vid == selectedLumberVariantId then lOk = true; break end end
+	if not lOk then selectedLumberVariantId = "StandardLumberCamp" end
+	local lDef = ContentCatalog.BUILDING_VARIANTS[selectedLumberVariantId] or ContentCatalog.BUILDING_VARIANTS.StandardLumberCamp
+	local lCap = (lumberDef.workerCapacity or 3) + ((lDef.modifiers and lDef.modifiers.workerCapacityBonus) or 0)
+	lumberVarBtn.Text = string.format("Oduncu: %s (%d Sahip)", lDef.displayName or lDef.name, #ownedL)
+	lumberBtn.Text = string.format("%s (%s · %d İşçi · %s)", lDef.shortName or "Oduncu", computeScaledBuildingCostStr("LumberCamp", selectedLumberVariantId), lCap, lDef.bonusText or "")
+
+	-- MiningCamp
+	local ownedM = getOwnedBuildingVariants(MINING_VARIANT_ORDER, "StandardMiningCamp")
+	local mOk = false
+	for _, vid in ipairs(ownedM) do if vid == selectedMiningVariantId then mOk = true; break end end
+	if not mOk then selectedMiningVariantId = "StandardMiningCamp" end
+	local mDef = ContentCatalog.BUILDING_VARIANTS[selectedMiningVariantId] or ContentCatalog.BUILDING_VARIANTS.StandardMiningCamp
+	local mCap = (miningDef.workerCapacity or 3) + ((mDef.modifiers and mDef.modifiers.workerCapacityBonus) or 0)
+	miningVarBtn.Text = string.format("Madenci: %s (%d Sahip)", mDef.displayName or mDef.name, #ownedM)
+	miningBtn.Text = string.format("%s (%s · %d İşçi · %s)", mDef.shortName or "Madenci", computeScaledBuildingCostStr("MiningCamp", selectedMiningVariantId), mCap, mDef.bonusText or "")
+end
+
+houseVarBtn.Activated:Connect(function()
+	local owned = getOwnedBuildingVariants(HOUSE_VARIANT_ORDER, "StandardHouse")
+	if #owned <= 1 then
+		feedbackEvent:Fire({ ok = true, text = "Koleksiyon > Binalar > Evler sekmesinden yeni ev varyantı açabilirsin" })
+		return
+	end
+	for i, vid in ipairs(owned) do
+		if vid == selectedHouseVariantId then selectedHouseVariantId = owned[(i % #owned) + 1]; break end
+	end
+	refreshBuildingVariantUI()
+end)
+
+lumberVarBtn.Activated:Connect(function()
+	local owned = getOwnedBuildingVariants(LUMBER_VARIANT_ORDER, "StandardLumberCamp")
+	if #owned <= 1 then
+		feedbackEvent:Fire({ ok = true, text = "Koleksiyon > Binalar > Oduncu Kampı sekmesinden varyant açabilirsin" })
+		return
+	end
+	for i, vid in ipairs(owned) do
+		if vid == selectedLumberVariantId then selectedLumberVariantId = owned[(i % #owned) + 1]; break end
+	end
+	refreshBuildingVariantUI()
+end)
+
+miningVarBtn.Activated:Connect(function()
+	local owned = getOwnedBuildingVariants(MINING_VARIANT_ORDER, "StandardMiningCamp")
+	if #owned <= 1 then
+		feedbackEvent:Fire({ ok = true, text = "Koleksiyon > Binalar > Madenci Kampı sekmesinden varyant açabilirsin" })
+		return
+	end
+	for i, vid in ipairs(owned) do
+		if vid == selectedMiningVariantId then selectedMiningVariantId = owned[(i % #owned) + 1]; break end
+	end
+	refreshBuildingVariantUI()
+end)
+
 houseBtn.Activated:Connect(function()
-	buildModeEvent:Fire("House")
+	local hDef = ContentCatalog.BUILDING_VARIANTS[selectedHouseVariantId] or ContentCatalog.BUILDING_VARIANTS.StandardHouse
+	buildModeEvent:Fire({ defId = "House", variantId = selectedHouseVariantId })
 	infoLabel.TextColor3 = Color3.fromRGB(160, 235, 180)
-	infoLabel.Text = "İnşaat modu: Ev yerleştirmek için boş bir hücreye tıkla"
+	infoLabel.Text = string.format("İnşaat modu: %s yerleştirmek için boş bir hücreye tıkla", hDef.displayName or "Ev")
 end)
 
 cancelBtn.Activated:Connect(function()
@@ -2182,6 +2340,7 @@ local function applyState(st: any)
 		refreshTopBar()
 		refreshWorkerRecruitUI()
 		refreshSoldierVariantUI()
+		refreshBuildingVariantUI()
 		refreshWorkerList()
 		collectionWidget.Refresh(currentState)
 		if st.rng then

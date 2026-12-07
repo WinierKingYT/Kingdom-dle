@@ -77,13 +77,84 @@ function ModifierService.GetWorkerVariantCarryBonus(workerVariantId: string?): n
 	return math.max(0, math.floor(tonumber(m.carryCapacityBonus) or 0))
 end
 
--- Gather time = baseGatherTime / (1 + Skill + King + WorkerVariant), strictly scoped per resource & per worker (G5.2 Section 19)
-function ModifierService.GetWorkerGatherTime(player: Player, resType: string?, workerVariantId: string?): number
+-- G5.4 Building & Production Camp variant modifier helpers (strictly scoped to matching definitionId & resourceType)
+function ModifierService.GetBuildingVariantModifiers(definitionId: string?, buildingVariantId: string?): { [string]: number }
+	if type(definitionId) ~= "string" or type(buildingVariantId) ~= "string" then
+		return {}
+	end
+	local def = Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[buildingVariantId]
+	if not def or def.baseType ~= definitionId or def.enabled == false then
+		return {}
+	end
+	return def.modifiers or {}
+end
+
+function ModifierService.GetBuildingBuildCost(definitionId: string, buildingVariantId: string?): { [string]: number }
+	local base = Config.BUILDINGS[definitionId]
+	if not base or type(base.cost) ~= "table" then
+		return {}
+	end
+	local mult = 1.0
+	if type(buildingVariantId) == "string" then
+		local vDef = Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[buildingVariantId]
+		if vDef and vDef.baseType == definitionId and vDef.enabled ~= false and type(vDef.costMultiplier) == "number" and vDef.costMultiplier > 0 then
+			mult = vDef.costMultiplier
+		end
+	end
+	local out: { [string]: number } = {}
+	for k, v in pairs(base.cost) do
+		if type(v) == "number" and v > 0 then
+			out[k] = math.max(1, math.round(v * mult))
+		end
+	end
+	return out
+end
+
+-- Population bonus: baseDef.populationBonus * level + variantPopBonus (added ONCE, never multiplied by level — G5.4 Section 14)
+function ModifierService.GetBuildingPopulationBonus(definitionId: string, level: number, buildingVariantId: string?): number
+	local base = Config.BUILDINGS[definitionId]
+	if not base then
+		return 0
+	end
+	local lv = math.max(1, math.floor(tonumber(level) or 1))
+	local m = ModifierService.GetBuildingVariantModifiers(definitionId, buildingVariantId)
+	local varPop = math.max(0, math.floor(tonumber(m.populationBonus) or 0))
+	return (base.populationBonus or 0) * lv + varPop
+end
+
+-- Camp worker capacity: affects ONLY that physical camp (never global player population cap — G5.4 Section 19)
+function ModifierService.GetCampWorkerCapacity(definitionId: string, buildingVariantId: string?): number
+	local base = Config.BUILDINGS[definitionId]
+	local baseCap = (base and base.workerCapacity) or 3
+	local m = ModifierService.GetBuildingVariantModifiers(definitionId, buildingVariantId)
+	local extra = math.max(0, math.floor(tonumber(m.workerCapacityBonus) or 0))
+	return baseCap + extra
+end
+
+function ModifierService.GetCampVariantGatherBonus(campDefId: string?, campVariantId: string?, resType: string?): number
+	local m = ModifierService.GetBuildingVariantModifiers(campDefId, campVariantId)
+	if campDefId == "LumberCamp" and resType == "Wood" then
+		return math.clamp(m.woodGatherSpeed or 0, 0, 1.0)
+	elseif campDefId == "MiningCamp" and resType == "Stone" then
+		return math.clamp(m.miningSpeed or 0, 0, 1.0)
+	end
+	return 0
+end
+
+-- Gather time = baseGatherTime / (1 + Skill + King + WorkerVariant + ActiveCampVariant), strictly scoped per resource, worker & active camp (G5.2 / G5.4)
+function ModifierService.GetWorkerGatherTime(
+	player: Player,
+	resType: string?,
+	workerVariantId: string?,
+	activeCampDefId: string?,
+	activeCampVariantId: string?
+): number
 	local varBonus = ModifierService.GetWorkerVariantGatherBonus(workerVariantId, resType)
+	local campBonus = ModifierService.GetCampVariantGatherBonus(activeCampDefId, activeCampVariantId, resType)
 	if resType == "Wood" then
 		local base = Config.WORKER.WOOD_GATHER_TIME
 		local bonus = math.clamp(
-			ModifierService.GetWoodGatherSpeedBonus(player) + ModifierService.GetKingWoodGatherBonus(player) + varBonus,
+			ModifierService.GetWoodGatherSpeedBonus(player) + ModifierService.GetKingWoodGatherBonus(player) + varBonus + campBonus,
 			0,
 			2.5
 		)
@@ -91,7 +162,7 @@ function ModifierService.GetWorkerGatherTime(player: Player, resType: string?, w
 	elseif resType == "Stone" then
 		local base = Config.WORKER.STONE_GATHER_TIME
 		local bonus = math.clamp(
-			ModifierService.GetMiningSpeedBonus(player) + ModifierService.GetKingMiningGatherBonus(player) + varBonus,
+			ModifierService.GetMiningSpeedBonus(player) + ModifierService.GetKingMiningGatherBonus(player) + varBonus + campBonus,
 			0,
 			2.5
 		)
@@ -149,7 +220,8 @@ function ModifierService.IsTaxationUnlocked(player: Player): boolean
 	return SkillService.GetLevel(player, "Taxation") >= 1
 end
 
-function ModifierService.GetBuildingPassiveGoldRate(definitionId: string, level: number): number
+-- BuildingGoldRate = BaseLevelGoldRate * (1 + BuildingVariantGoldBonus) — affects ONLY that building (G5.4 Section 18)
+function ModifierService.GetBuildingPassiveGoldRate(definitionId: string, level: number, buildingVariantId: string?): number
 	local def = Config.BUILDINGS[definitionId]
 	if not def or def.worldPlacement then
 		return 0
@@ -161,7 +233,9 @@ function ModifierService.GetBuildingPassiveGoldRate(definitionId: string, level:
 	local lv = math.floor(tonumber(level) or 1)
 	local rate = pi.ratesPerMinByLevel[lv]
 	if type(rate) == "number" and rate > 0 then
-		return rate
+		local m = ModifierService.GetBuildingVariantModifiers(definitionId, buildingVariantId)
+		local varBonus = math.clamp(m.passiveGoldBonus or 0, 0, 2.0)
+		return rate * (1 + varBonus)
 	end
 	return 0
 end

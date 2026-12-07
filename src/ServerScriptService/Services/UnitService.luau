@@ -321,8 +321,8 @@ local function getWorkerMoveSpeed(player: Player): number
 	return ModifierService.GetWorkerMoveSpeed(player)
 end
 
-local function getWorkerGatherTime(player: Player, resType: string?, workerVariantId: string?): number
-	return ModifierService.GetWorkerGatherTime(player, resType, workerVariantId)
+local function getWorkerGatherTime(player: Player, resType: string?, workerVariantId: string?, activeCampDefId: string?, activeCampVariantId: string?): number
+	return ModifierService.GetWorkerGatherTime(player, resType, workerVariantId, activeCampDefId, activeCampVariantId)
 end
 
 local function getWorkerCarryCapacity(player: Player, resType: string?, workerVariantId: string?): number
@@ -430,7 +430,17 @@ local function stepSimulation(dt: number)
 				elseif arrived then
 					w.path = nil
 					w.state = "Gathering"
-					w.gatherTimer = getWorkerGatherTime(player, w.resourceType, w.workerVariantId)
+					-- G5.4 Section 15/19: Camp variant bonus applies ONLY when worker is actively working for that camp (autoEnabled == true)
+					local campDefId: string? = nil
+					local campVarId: string? = nil
+					if w.assignedCampId and w.autoEnabled then
+						local camp = BuildingService.GetCamp(w.assignedCampId)
+						if camp and camp.ownerUserId == player.UserId and not camp.pendingPlacement and camp.resourceType == w.resourceType then
+							campDefId = camp.definitionId
+							campVarId = camp.buildingVariantId
+						end
+					end
+					w.gatherTimer = getWorkerGatherTime(player, w.resourceType, w.workerVariantId, campDefId, campVarId)
 					updateWorkerVisual(w)
 					stateDirty = true
 				end

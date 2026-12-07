@@ -484,6 +484,7 @@ Config.RNG = {
 	KINGS = ContentCatalog.KINGS,
 	WORKER_VARIANTS = ContentCatalog.WORKER_VARIANTS,
 	SOLDIER_VARIANTS = ContentCatalog.SOLDIER_VARIANTS,
+	BUILDING_VARIANTS = ContentCatalog.BUILDING_VARIANTS,
 	TABLES = ContentCatalog.TABLES,
 }
 

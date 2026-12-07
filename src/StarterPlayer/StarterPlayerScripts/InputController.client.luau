@@ -207,9 +207,17 @@ rangePreviewPart.Transparency = 0.78
 rangePreviewPart.Size = Vector3.new(0.2, 48, 48)
 rangePreviewPart.Parent = nil
 
-local function setBuildMode(defId: string?)
-	activeBuildId = defId
-	if defId then
+local activeBuildVariantId: string? = nil
+
+local function setBuildMode(defOrPayload: any)
+	if type(defOrPayload) == "table" then
+		activeBuildId = defOrPayload.defId
+		activeBuildVariantId = defOrPayload.variantId
+	else
+		activeBuildId = defOrPayload
+		activeBuildVariantId = nil
+	end
+	if activeBuildId then
 		selectedWorkerId = nil
 		hoverTile.Parent = nil
 		highlight.Parent = nil
@@ -592,7 +600,7 @@ local function tryPlaceAt(screenPos: Vector2)
 
 	isPlacing = true
 	local ok, res = pcall(function()
-		return placeBuildingFunc:InvokeServer(activeBuildId, hit.gx, hit.gz)
+		return placeBuildingFunc:InvokeServer(activeBuildId, hit.gx, hit.gz, activeBuildVariantId)
 	end)
 	isPlacing = false
 
@@ -776,7 +784,7 @@ local function trySelectAtScreenPos(screenPos: Vector2)
 				if def.structureCategory == "DefenseStructure" then
 					ok, res = pcall(function() return placeDefenseFunc:InvokeServer(defId, r.Position) end)
 				else
-					ok, res = pcall(function() return placeWorldCampFunc:InvokeServer(defId, r.Position) end)
+					ok, res = pcall(function() return placeWorldCampFunc:InvokeServer(defId, r.Position, activeBuildVariantId) end)
 				end
 				feedbackEvent:Fire({
 					ok = ok and res and res.ok,

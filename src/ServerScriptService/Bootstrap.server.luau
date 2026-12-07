@@ -91,6 +91,7 @@ ResourceService.InitAllPlots()
 ResourceService.InitSharedRegions()
 CombatService.Init()
 BuildingService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
+BuildingService.SetHasContentProvider(RNGService.HasContent)
 SkillService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
 RNGService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
 RNGService.SetCivGenProvider(PlayerStateService.GetCivGeneration)
@@ -157,10 +158,15 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		elseif BuildingService.IsCampProductionBlockedByThreat(c) then
 			pauseReason = if c.threatState == "Recovering" then "Toparlanıyor" else "Düşman tehdidi"
 		end
+		local cvDef = c.buildingVariantId and Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[c.buildingVariantId]
 		table.insert(campList, {
 			id = c.id,
 			definitionId = c.definitionId,
-			name = def and def.name or c.definitionId,
+			buildingVariantId = c.buildingVariantId,
+			variantName = if cvDef then (cvDef.displayName or cvDef.name) else nil,
+			name = if cvDef and c.buildingVariantId ~= "StandardLumberCamp" and c.buildingVariantId ~= "StandardMiningCamp"
+				then (cvDef.displayName or (def and def.name) or c.definitionId)
+				else (def and def.name or c.definitionId),
 			level = c.level,
 			regionId = c.regionId,
 			resourceType = c.resourceType,
@@ -580,11 +586,11 @@ requestStateFunc.OnServerInvoke = function(player: Player)
 	return buildStatePayload(player, nil)
 end
 
-placeBuildingFunc.OnServerInvoke = function(player: Player, definitionId: any, gx: any, gz: any)
+placeBuildingFunc.OnServerInvoke = function(player: Player, definitionId: any, gx: any, gz: any, variantId: any?)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
 	PassiveIncomeService.FlushNow(player)
-	local ok, reason = BuildingService.TryPlaceBuilding(player, definitionId, gx, gz)
+	local ok, reason = BuildingService.TryPlaceBuilding(player, definitionId, gx, gz, variantId)
 	local state = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, state)
@@ -799,10 +805,10 @@ kingAttackFunc.OnServerInvoke = function(player: Player)
 	return { ok = ok, reason = reason, info = info, state = buildStatePayload(player, nil) }
 end
 
-placeWorldCampFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any)
+placeWorldCampFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any, variantId: any?)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
-	local ok, reason, camp = BuildingService.TryPlaceWorldCamp(player, definitionId, worldPos)
+	local ok, reason, camp = BuildingService.TryPlaceWorldCamp(player, definitionId, worldPos, variantId)
 	local st = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, st)

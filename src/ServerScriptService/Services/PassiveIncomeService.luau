@@ -72,7 +72,7 @@ function PassiveIncomeService.GetBaseGoldPerMinute(player: Player): number
 					skillOk = SkillService.GetLevel(player, pi.requiresSkill) >= 1
 				end
 				if skillOk then
-					total += ModifierService.GetBuildingPassiveGoldRate(b.definitionId, b.level or 1)
+					total += ModifierService.GetBuildingPassiveGoldRate(b.definitionId, b.level or 1, b.buildingVariantId)
 				end
 			end
 		end

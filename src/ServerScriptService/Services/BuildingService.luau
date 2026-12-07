@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ContentCatalog = require(Shared:WaitForChild("ContentCatalog"))
 local GridMath = require(Shared:WaitForChild("GridMath"))
 
 local PlotService = require(script.Parent.PlotService)
@@ -19,6 +20,7 @@ local BuildingService = {}
 export type CampRecord = {
 	id: string,
 	definitionId: string,
+	buildingVariantId: string?,
 	level: number,
 	ownerUserId: number,
 	regionId: string,
@@ -55,6 +57,7 @@ export type DefenseRecord = {
 type BuildingRecord = {
 	id: string,
 	definitionId: string,
+	buildingVariantId: string?,
 	gx: number,
 	gz: number,
 	sizeX: number,
@@ -62,6 +65,46 @@ type BuildingRecord = {
 	level: number,
 	model: Model?,
 }
+
+local hasContentProvider: ((Player, string) -> boolean)? = nil
+
+function BuildingService.SetHasContentProvider(fn: ((Player, string) -> boolean)?)
+	hasContentProvider = fn
+end
+
+local function resolveSavedBuildingVariant(definitionId: string, rawVariantId: any): string?
+	if type(rawVariantId) == "string" and Config.RNG.BUILDING_VARIANTS then
+		local vDef = Config.RNG.BUILDING_VARIANTS[rawVariantId]
+		if vDef and vDef.baseType == definitionId and vDef.enabled ~= false then
+			return vDef.id
+		end
+	end
+	return ContentCatalog.GetDefaultBuildingVariant(definitionId)
+end
+
+local function validateBuildingVariantForPlace(player: Player, definitionId: string, variantId: any?): (boolean, string?, string?)
+	if variantId == nil then
+		return true, nil, ContentCatalog.GetDefaultBuildingVariant(definitionId)
+	end
+	if type(variantId) ~= "string" or variantId == "" then
+		return false, "Geçersiz bina varyantı", nil
+	end
+	local vDef = Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[variantId]
+	if not vDef or vDef.enabled == false then
+		return false, "Bilinmeyen veya devre dışı bina varyantı", nil
+	end
+	if vDef.baseType ~= definitionId then
+		return false, "Bina varyantı seçilen bina türüyle uyuşmuyor", nil
+	end
+	if hasContentProvider and not hasContentProvider(player, variantId) then
+		return false, "Bu bina varyantına sahip değilsin", nil
+	end
+	local uOk, uErr = BuildingService.CheckUnlockAccess(player, vDef)
+	if not uOk then
+		return false, uErr, nil
+	end
+	return true, nil, vDef.id
+end
 
 local playerBuildings: { [number]: { BuildingRecord } } = {}
 local playerCamps: { [number]: { CampRecord } } = {}
@@ -172,6 +215,20 @@ local function applyHouseLevelVisual(model: Model?, level: number)
 	end
 end
 
+local function applyBuildingVariantVisual(model: Model?, buildingVariantId: string?)
+	if not model or type(buildingVariantId) ~= "string" then
+		return
+	end
+	model:SetAttribute("BuildingVariantId", buildingVariantId)
+	local vDef = Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[buildingVariantId]
+	if vDef and vDef.visualRef and vDef.visualRef.roofTint and buildingVariantId ~= "StandardHouse" then
+		local roof = model:FindFirstChild("Roof") or model:FindFirstChild("CampRoof")
+		if roof and roof:IsA("BasePart") then
+			roof.Color = vDef.visualRef.roofTint
+		end
+	end
+end
+
 local function spawnStableModel(parentFolder: Instance, worldPos: Vector3, buildingId: string): Model
 	local model = Instance.new("Model")
 	model.Name = buildingId
@@ -206,15 +263,18 @@ local function spawnStableModel(parentFolder: Instance, worldPos: Vector3, build
 	return model
 end
 
-local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3, def: any, gx: number, gz: number, level: number?): boolean
+local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3, def: any, gx: number, gz: number, level: number?, buildingVariantId: string?): boolean
 	nextBuildingSeq += 1
 	local buildingId = def.id .. "_" .. tostring(nextBuildingSeq)
 	local lv = level or 1
+	local varId = resolveSavedBuildingVariant(def.id, buildingVariantId)
+	local vDef = varId and Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[varId]
+	local baseLabel = if vDef and varId ~= "StandardHouse" then (vDef.displayName or def.name) else def.name
 
 	local occupied = PlotService.Occupy(plotId, gx, gz, def.sizeX, def.sizeZ, {
 		kind = "Building",
 		id = buildingId,
-		label = def.name .. (if lv > 1 then (" Lv." .. tostring(lv)) else ""),
+		label = baseLabel .. (if lv > 1 then (" Lv." .. tostring(lv)) else ""),
 	})
 	if not occupied then
 		return false
@@ -231,6 +291,7 @@ local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3
 		else
 			spawnedModel = spawnHouseModel(buildingsFolder, worldPos, buildingId)
 			applyHouseLevelVisual(spawnedModel, lv)
+			applyBuildingVariantVisual(spawnedModel, varId)
 		end
 	end
 
@@ -242,6 +303,7 @@ local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3
 	table.insert(list, {
 		id = buildingId,
 		definitionId = def.id,
+		buildingVariantId = varId,
 		gx = gx,
 		gz = gz,
 		sizeX = def.sizeX,
@@ -263,13 +325,13 @@ function BuildingService.InitPlayer(player: Player, savedBuildings: { any }?)
 		for _, b in ipairs(savedBuildings) do
 			local def = b.definitionId and Config.BUILDINGS[b.definitionId]
 			if def and def.buildable and not def.worldPlacement and type(b.gx) == "number" and type(b.gz) == "number" then
-				placeInternal(player, plot.plotId, plot.origin, def, b.gx, b.gz, tonumber(b.level) or 1)
+				placeInternal(player, plot.plotId, plot.origin, def, b.gx, b.gz, tonumber(b.level) or 1, b.buildingVariantId)
 			end
 		end
 	else
-		-- Spawn 1 free starting House at (5, 7) -> Keep (+2) + House (+2) = 4 starting capacity
+		-- Spawn 1 free starting StandardHouse at (5, 7) -> Keep (+2) + House (+2) = 4 starting capacity
 		local houseDef = Config.BUILDINGS.House
-		placeInternal(player, plot.plotId, plot.origin, houseDef, 5, 7)
+		placeInternal(player, plot.plotId, plot.origin, houseDef, 5, 7, 1, "StandardHouse")
 	end
 end
 
@@ -279,6 +341,7 @@ function BuildingService.SerializeBuildings(player: Player)
 	for _, rec in ipairs(list) do
 		table.insert(out, {
 			definitionId = rec.definitionId,
+			buildingVariantId = rec.buildingVariantId,
 			gx = rec.gx,
 			gz = rec.gz,
 			level = rec.level or 1,
@@ -287,13 +350,14 @@ function BuildingService.SerializeBuildings(player: Player)
 	return out
 end
 
--- P2: Read-only list of genuinely built, owned village buildings (never camps or empty slots)
-function BuildingService.GetVillageBuildings(player: Player): { { id: string, definitionId: string, level: number, gx: number, gz: number } }
+-- P2 / G5.4: Read-only list of genuinely built, owned village buildings (never camps or empty slots)
+function BuildingService.GetVillageBuildings(player: Player): { { id: string, definitionId: string, buildingVariantId: string?, level: number, gx: number, gz: number } }
 	local out = {}
 	for _, rec in ipairs(playerBuildings[player.UserId] or {}) do
 		table.insert(out, {
 			id = rec.id,
 			definitionId = rec.definitionId,
+			buildingVariantId = rec.buildingVariantId,
 			level = rec.level or 1,
 			gx = rec.gx,
 			gz = rec.gz,
@@ -313,14 +377,18 @@ function BuildingService.GetBuildingDetails(player: Player): { [string]: any }
 			local maxLv = def.maxLevel or 1
 			local nextLv = lv + 1
 			local nextCost = if lv < maxLv then ((def.upgradeCosts and def.upgradeCosts[nextLv]) or def.upgradeCost) else nil
-			local curBaseGold = ModifierService.GetBuildingPassiveGoldRate(rec.definitionId, lv)
-			local nextBaseGold = if lv < maxLv then ModifierService.GetBuildingPassiveGoldRate(rec.definitionId, nextLv) else curBaseGold
+			local curBaseGold = ModifierService.GetBuildingPassiveGoldRate(rec.definitionId, lv, rec.buildingVariantId)
+			local nextBaseGold = if lv < maxLv then ModifierService.GetBuildingPassiveGoldRate(rec.definitionId, nextLv, rec.buildingVariantId) else curBaseGold
+			local vDef = rec.buildingVariantId and Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[rec.buildingVariantId]
 			out[rec.id] = {
 				id = rec.id,
 				definitionId = rec.definitionId,
-				name = def.name,
+				buildingVariantId = rec.buildingVariantId,
+				variantName = if vDef then (vDef.displayName or vDef.name) else nil,
+				name = if vDef and rec.buildingVariantId ~= "StandardHouse" then (vDef.displayName or def.name) else def.name,
 				level = lv,
 				maxLevel = maxLv,
+				populationBonus = ModifierService.GetBuildingPopulationBonus(rec.definitionId, lv, rec.buildingVariantId),
 				nextUpgradeCost = nextCost,
 				currentBaseGoldPerMin = curBaseGold,
 				nextBaseGoldPerMin = nextBaseGold,
@@ -447,17 +515,20 @@ local function spawnCampModel(camp: CampRecord, def: any): Model
 		Material = Enum.Material.SmoothPlastic,
 		Parent = model,
 	})
+	local vDef = camp.buildingVariantId and Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[camp.buildingVariantId]
+	local roofColor = (vDef and vDef.visualRef and vDef.visualRef.roofTint)
+		or (if isLumber then Color3.fromRGB(56, 134, 68) else Color3.fromRGB(74, 104, 152))
 	makePart({
 		Name = "CampRoof",
 		Size = Vector3.new(10.8, 1.4, 10.8),
 		Position = base.Position + Vector3.new(0, 2.3, 0),
-		Color = if isLumber then Color3.fromRGB(56, 134, 68) else Color3.fromRGB(74, 104, 152),
+		Color = roofColor,
 		Material = Enum.Material.SmoothPlastic,
 		Parent = model,
 	})
 
 	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset(140, 26)
+	bb.Size = UDim2.fromOffset(160, 26)
 	bb.StudsOffset = Vector3.new(0, 4.5, 0)
 	bb.AlwaysOnTop = true
 	bb.MaxDistance = 260
@@ -469,12 +540,16 @@ local function spawnCampModel(camp: CampRecord, def: any): Model
 	lbl.TextColor3 = Color3.fromRGB(245, 248, 255)
 	lbl.Font = Enum.Font.GothamBold
 	lbl.TextSize = 11
-	lbl.Text = def.name .. " Lv." .. tostring(camp.level)
+	local campLabelName = if vDef and camp.buildingVariantId ~= "StandardLumberCamp" and camp.buildingVariantId ~= "StandardMiningCamp"
+		then (vDef.displayName or def.name)
+		else def.name
+	lbl.Text = campLabelName .. " Lv." .. tostring(camp.level)
 	lbl.Parent = bb
 	local c = Instance.new("UICorner")
 	c.CornerRadius = UDim.new(0, 6)
 	c.Parent = lbl
 
+	model:SetAttribute("BuildingVariantId", camp.buildingVariantId or "")
 	model.PrimaryPart = base
 	model.Parent = folder or workspace
 	return model
@@ -594,7 +669,8 @@ local function createCampInternal(
 	level: number?,
 	active: boolean?,
 	anchorNx: number?,
-	anchorNz: number?
+	anchorNz: number?,
+	buildingVariantId: string?
 ): CampRecord
 	local sumX, sumZ = 0, 0
 	for _, c in ipairs(cells) do
@@ -611,9 +687,11 @@ local function createCampInternal(
 		NavigationService.SetWorldObstacle(c, campId)
 	end
 
+	local resolvedVarId = resolveSavedBuildingVariant(def.id, buildingVariantId)
 	local camp: CampRecord = {
 		id = campId,
 		definitionId = def.id,
+		buildingVariantId = resolvedVarId,
 		level = level or 1,
 		ownerUserId = player.UserId,
 		regionId = regionId,
@@ -622,7 +700,7 @@ local function createCampInternal(
 		anchorNx = anchorNx,
 		anchorNz = anchorNz,
 		dropoffPos = dropoff,
-		workerCapacity = def.workerCapacity or 3,
+		workerCapacity = ModifierService.GetCampWorkerCapacity(def.id, resolvedVarId),
 		searchRadius = def.searchRadius or 30,
 		active = if active == nil then true else active,
 		threatState = "Safe",
@@ -639,13 +717,18 @@ local function createCampInternal(
 	return camp
 end
 
-function BuildingService.TryPlaceWorldCamp(player: Player, definitionId: any, worldPos: any): (boolean, string?, CampRecord?)
+function BuildingService.TryPlaceWorldCamp(player: Player, definitionId: any, worldPos: any, variantId: any?): (boolean, string?, CampRecord?)
 	if type(definitionId) ~= "string" or not UnitCommands.isValidWorldPos(worldPos) then
 		return false, "Geçersiz kamp parametresi", nil
 	end
 	local def = Config.BUILDINGS[definitionId]
 	if not def or not def.worldPlacement or def.structureCategory == "DefenseStructure" then
 		return false, "Bu yapı üretim kampı olarak kurulamaz", nil
+	end
+
+	local varOk, varErr, chosenVarId = validateBuildingVariantForPlace(player, definitionId, variantId)
+	if not varOk then
+		return false, varErr, nil
 	end
 
 	local regionId = findRegionForPos(worldPos)
@@ -672,11 +755,12 @@ function BuildingService.TryPlaceWorldCamp(player: Player, definitionId: any, wo
 		return false, reason or "Konum uygun değil", nil
 	end
 
-	if not EconomyService.TrySpend(player, def.cost) then
+	local scaledCost = ModifierService.GetBuildingBuildCost(definitionId, chosenVarId)
+	if not EconomyService.TrySpend(player, scaledCost) then
 		return false, "Yetersiz kaynak", nil
 	end
 
-	local camp = createCampInternal(player, def, regionId, cells, dropoff, nil, 1, true, anchorNx, anchorNz)
+	local camp = createCampInternal(player, def, regionId, cells, dropoff, nil, 1, true, anchorNx, anchorNz, chosenVarId)
 	return true, nil, camp
 end
 
@@ -1133,6 +1217,7 @@ function BuildingService.SerializeCamps(player: Player)
 		table.insert(out, {
 			id = c.id,
 			definitionId = c.definitionId,
+			buildingVariantId = c.buildingVariantId,
 			level = c.level,
 			regionId = c.regionId,
 			x = c.worldPos.X,
@@ -1178,21 +1263,23 @@ function BuildingService.InitCamps(player: Player, savedCamps: { any }?)
 					end
 				end
 			end
+			local savedVarId = resolveSavedBuildingVariant(def.id, sc.buildingVariantId)
 			if okFoot and cells and dropoff then
-				createCampInternal(player, def, regId, cells, dropoff, sc.id, tonumber(sc.level) or 1, sc.active ~= false, anchorNx, anchorNz)
+				createCampInternal(player, def, regId, cells, dropoff, sc.id, tonumber(sc.level) or 1, sc.active ~= false, anchorNx, anchorNz, savedVarId)
 			else
-				-- Never silently delete saved camp: preserve as pendingPlacement in memory & saves (W3.1)
+				-- Never silently delete saved camp or lose its buildingVariantId: preserve in pendingPlacement (W3.1 / G5.4)
 				local campId = if type(sc.id) == "string" then sc.id else (def.id .. "_" .. tostring(player.UserId) .. "_" .. tostring(nextCampSeq + 1))
 				local pendingCamp: CampRecord = {
 					id = campId,
 					definitionId = def.id,
+					buildingVariantId = savedVarId,
 					level = tonumber(sc.level) or 1,
 					ownerUserId = player.UserId,
 					regionId = regId,
 					resourceType = def.resourceType,
 					worldPos = targetPos,
 					dropoffPos = targetPos,
-					workerCapacity = def.workerCapacity or 3,
+					workerCapacity = ModifierService.GetCampWorkerCapacity(def.id, savedVarId),
 					searchRadius = def.searchRadius or 30,
 					active = false,
 					threatState = "Safe",
@@ -1213,16 +1300,13 @@ function BuildingService.GetPopulationCapacity(player: Player): number
 	local list = playerBuildings[player.UserId]
 	if list then
 		for _, rec in ipairs(list) do
-			local def = Config.BUILDINGS[rec.definitionId]
-			if def then
-				cap += def.populationBonus * (rec.level or 1)
-			end
+			cap += ModifierService.GetBuildingPopulationBonus(rec.definitionId, rec.level or 1, rec.buildingVariantId)
 		end
 	end
 	return cap
 end
 
-function BuildingService.TryPlaceBuilding(player: Player, definitionId: any, gx: any, gz: any): (boolean, string?)
+function BuildingService.TryPlaceBuilding(player: Player, definitionId: any, gx: any, gz: any, variantId: any?): (boolean, string?)
 	if type(definitionId) ~= "string" or type(gx) ~= "number" or type(gz) ~= "number" then
 		return false, "Geçersiz parametre"
 	end
@@ -1239,13 +1323,18 @@ function BuildingService.TryPlaceBuilding(player: Player, definitionId: any, gx:
 		return false, "Bu yapı yalnızca açık dünya bölgelerine kurulabilir"
 	end
 
+	local varOk, varErr, chosenVarId = validateBuildingVariantForPlace(player, definitionId, variantId)
+	if not varOk then
+		return false, varErr
+	end
+
 	-- M1 Section 12: Enforce unified server unlock requirements on village buildings (e.g., Stable requires Merge 1)
 	local unlockOk, unlockReason = BuildingService.CheckUnlockAccess(player, def)
 	if not unlockOk then
 		return false, unlockReason
 	end
 
-	-- Enforce data-driven building limit (P1-T11/T12; never deletes existing buildings)
+	-- Enforce data-driven building limit shared across all variants of same base type (P1-T11 / G5.4-B05)
 	local limit = BuildingService.GetBuildingLimit(player, definitionId)
 	if limit then
 		local curCount = BuildingService.GetBuildingCount(player, definitionId)
@@ -1264,19 +1353,20 @@ function BuildingService.TryPlaceBuilding(player: Player, definitionId: any, gx:
 		return false, reason or "Hücre uygun değil"
 	end
 
-	if not EconomyService.CanAfford(player, def.cost) then
+	local scaledCost = ModifierService.GetBuildingBuildCost(definitionId, chosenVarId)
+	if not EconomyService.CanAfford(player, scaledCost) then
 		return false, "Yetersiz kaynak"
 	end
 
 	-- Atomic mutation (no yield between check and commit)
-	if not EconomyService.TrySpend(player, def.cost) then
+	if not EconomyService.TrySpend(player, scaledCost) then
 		return false, "Yetersiz kaynak"
 	end
 
-	local ok = placeInternal(player, plot.plotId, plot.origin, def, gx, gz)
+	local ok = placeInternal(player, plot.plotId, plot.origin, def, gx, gz, 1, chosenVarId)
 	if not ok then
 		-- Refund safety net
-		EconomyService.AddResources(player, def.cost.Wood or 0, def.cost.Stone or 0, def.cost.Food or 0, def.cost.Gold or 0)
+		EconomyService.AddResources(player, scaledCost)
 		return false, "Yerleştirme başarısız"
 	end
 
@@ -1327,12 +1417,15 @@ function BuildingService.TryUpgradeBuilding(player: Player, buildingId: any): (b
 
 	target.level = nextLv
 	applyHouseLevelVisual(target.model, target.level)
+	applyBuildingVariantVisual(target.model, target.buildingVariantId)
 
 	local plot = PlotService.GetPlotForPlayer(player)
 	if plot then
 		local cell = PlotService.GetCellInfo(plot.plotId, target.gx, target.gz)
 		if cell then
-			cell.label = def.name .. " Lv." .. tostring(target.level)
+			local vDef = target.buildingVariantId and Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[target.buildingVariantId]
+			local lblBase = if vDef and target.buildingVariantId ~= "StandardHouse" then (vDef.displayName or def.name) else def.name
+			cell.label = lblBase .. " Lv." .. tostring(target.level)
 		end
 	end
 	return true, nil

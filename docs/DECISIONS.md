@@ -216,3 +216,25 @@
   2. **İşçi-Bazlı Toplamsal Modifier & Fiziksel Tavan:** `ModifierService.GetWorkerGatherTime(player, resType, workerVariantId?)` ve `GetWorkerCarryCapacity` her işçiyi kendi `workerVariantId` değerine göre hesaplar (`Skill + King + WorkerVariant`, `[0, 2.5]` tavanı, Odun `>=0.6 sn`, Taş/Gıda `>=0.8 sn`); `ExpertMiner` odunda `+0` verir.
   3. **Kamp Uzman Önceliği & Köy Atama Temizliği:** `CampAdjustWorker` boşta eşleşen uzmanı önceliklendirir (manuel RTS emirlerine dokunmaz). `UnitService.AssignWorker` ile açık köy kaynağı (`Tree_1`/`Rock_1`/`Farm_1`) atandığında uzak kamp bağlantısı (`assignedCampId`/`dropoffWorldPos`) temizlenerek teslimatın Ana Kale'ye dönmesi garanti edilir.
   4. **Bağımsız Arayüz (`CollectionUI.luau`):** Sahte sekme eklenmeden yalnızca 4 gerçek sekme (`Krallar`, `Ana Bina`, `İşçiler`, `Ekipman`) ve `WorkerPanel` varyant seçicisi eklendi.
+
+## DEC-031: G5.2.1 Transactional RNG Rollback, `CivilizationRunId` Bağlama & W4 Regresyon Denetimi
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **Atomik Geri Alma (Rollback):** `RNGService.RollTable` harcama (`spent = true`) ile tamamlama (`committed = true`) arasında oluşan herhangi bir hata veya boş seçimde `st.shards`, `st.collection[id]` ve `EconomyService.AddResources(player, tbl.cost)` ile tam geri alma uygular; `UnlockWithShards` da `pcall` geri alma + zorunlu `requestId` (`1..64` karakter) ile korunur.
+  2. **Kaynak `CivilizationRunId` Doğrulaması & İstemci İzolasyonu:** Tüm RNG ve Shard Remote çağrıları kaynak `CivilizationRunId` doğrular ve dedup anahtarını `scope:civRunId:requestId` ile kurar; istemciden `rngFn`, maliyet, nadirlik veya sonuç parametresi asla kabul edilmez.
+  3. **Seçilebilir Havuz Oran Politikası:** Açık tablo içindeki kilitli veya devre dışı içerikler hem `ContentCatalog.ComputeTableOdds(tableId, { mergeCount })` hem `PickWeightedEntry` havuzundan elenir; kilitli tablolar ön-harcama reddedilir.
+  4. **W4 21/21 vs 20/20 Denetimi:** `runW4VerifySuite` içinde 20 boolean test + 1 sayısal tanılama alanı (`T17_guardsSavedAndReloaded = 2`) bulunur; önceki rapor tüm anahtarları (`21`), G5 raporu yalnızca boolean testleri (`20`) saymıştır. Hiçbir test kaldırılmamıştır.
+
+## DEC-032: G5.3 Asker Varyant Koleksiyonu (`InfantryBanner`, `CavalryBanner`) & Maliyet Sırası
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **Temel Sınıf / Varyant Ayrımı:** `SoldierRecord` üzerinde `unitType` (`Infantry | Cavalry | Archer`) ve `soldierVariantId` ayrı tutulur; açık geçersiz veya temel sınıfla uyumsuz `variantId` asla sessizce standart varyanta düşürülmez.
+  2. **Eğitim Maliyeti Bileşimi:** `EffectiveCost = max(1, round(BaseCost × KeepSoldierCostMult × VariantTrainingCostMultiplier))` sırası belirlenip `ModifierService.GetSoldierTrainingCost` içine sabitlendi.
+  3. **Sınırlandırılmış Modifier & İyileştirme Engeli:** `GetSoldierEffectiveStats` hasarı `[0.5, 3.0]`, canı `[0.5, 3.0]`, hareket hızını `[0.5, 2.5]` çarpanlarıyla sınırlar; `CombatService.RefreshSoldierStats` Kral değişiminde varyant bonusunu korur, istiflemez ve asla can iyileştirmez. `Archer` eski kayıtları silinmez; yeni `Archer` varyantları kapsam dışı bırakıldı.
+
+## DEC-033: G5.4 Bina Varyant Koleksiyonu, Kapsamlı İzolasyon & Responsive `TopActionBar`
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **Ortak Kapasite & Tek Seferlik Nüfus Bonusu:** Tüm Ev varyantları (`StandardHouse..RoyalHouse`) tek ortak `HouseCapacity` sınırını paylaşır; varyant nüfus bonusu bina seviyesinden bağımsız yalnızca bir kez eklenir (`basePop × level + variantPop`).
+  2. **Dar Kapsamlı Pasif Altın & Kamp Bonusları:** Ev pasif Altın bonusu yalnızca o evin temel gelirini artırır; `Expanded*Camp` yalnızca o fiziksel kampın işçi kapasitesini (+1) artırır (global nüfusu etkilemez); `Master*Camp` toplama hızı yalnızca o kampa `autoEnabled = true` bağlı işçilere uygulanır. `FlushNow` canlı oyuncu inşa/yükseltme Remote'larında (`Bootstrap.server.luau`) çağrılarak `P2-T14` deterministik testleri korunur.
+  3. **Üst Bar Taşma Düzeltmesi (`TopActionBar`):** 7 üst-sağ HUD butonu `UIListLayout` (sağa hizalı, `4px` boşluk) içine alınarak sabit `790px` genişlik `606px`'e düşürüldü; mevcut tüm buton kimlikleri (`Name`) korundu.

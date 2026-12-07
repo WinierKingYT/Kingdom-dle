@@ -49,6 +49,30 @@ local TABS = {
 		},
 	},
 	{
+		id = "Buildings",
+		label = "Binalar",
+		subTabs = {
+			{
+				id = "House",
+				label = "Evler",
+				tableId = "HouseBanner",
+				itemIds = { "StandardHouse", "FamilyHouse", "MerchantHouse", "NobleHouse", "RoyalHouse" },
+			},
+			{
+				id = "LumberCamp",
+				label = "Oduncu Kampı",
+				tableId = "LumberCampBanner",
+				itemIds = { "StandardLumberCamp", "ExpandedLumberCamp", "MasterLumberCamp" },
+			},
+			{
+				id = "MiningCamp",
+				label = "Madenci Kampı",
+				tableId = "MiningCampBanner",
+				itemIds = { "StandardMiningCamp", "ExpandedMiningCamp", "MasterMiningCamp" },
+			},
+		},
+	},
+	{
 		id = "Equipment",
 		label = "Ekipman",
 		tableId = "EquipmentBanner",
@@ -173,7 +197,7 @@ function CollectionUI.Create(
 	tabBar.Parent = panel
 
 	local activeTabId = "Kings"
-	local activeSubTabByTab: { [string]: string } = { Soldiers = "Infantry" }
+	local activeSubTabByTab: { [string]: string } = { Soldiers = "Infantry", Buildings = "House" }
 	local tabButtons: { [string]: TextButton } = {}
 	local tabW = 1 / #TABS
 
@@ -288,6 +312,21 @@ function CollectionUI.Create(
 			return ""
 		end
 		local mult = (type(def.trainingCostMultiplier) == "number" and def.trainingCostMultiplier) or 1.0
+		local scaled: { [string]: number } = {}
+		for k, v in pairs(base.cost) do
+			if type(v) == "number" and v > 0 then
+				scaled[k] = math.max(1, math.round(v * mult))
+			end
+		end
+		return formatCost(scaled)
+	end
+
+	local function formatScaledBuildingCost(def: any): string
+		local base = def and def.baseType and Config.BUILDINGS and Config.BUILDINGS[def.baseType]
+		if not base or type(base.cost) ~= "table" then
+			return ""
+		end
+		local mult = (type(def.costMultiplier) == "number" and def.costMultiplier) or 1.0
 		local scaled: { [string]: number } = {}
 		for k, v in pairs(base.cost) do
 			if type(v) == "number" and v > 0 then
@@ -438,6 +477,9 @@ function CollectionUI.Create(
 			elseif def.category == "SoldierVariant" then
 				local lockNote = if lockedByMerge then string.format(" · Merge %d Gerekli", reqMerge) elseif owned then " · Ordu panelinden eğit" else ""
 				subLbl.Text = string.format("Eğitim: %s (x%.2f)%s", formatScaledSoldierCost(def), def.trainingCostMultiplier or 1, lockNote)
+			elseif def.category == "BuildingVariant" then
+				local buildNote = if owned then " · İnşa panelinden seç" else ""
+				subLbl.Text = string.format("İnşaat: %s (x%.2f)%s", formatScaledBuildingCost(def), def.costMultiplier or 1, buildNote)
 			elseif lockedByMerge then
 				subLbl.Text = string.format("Gereksinim: Merge %d", reqMerge)
 			else

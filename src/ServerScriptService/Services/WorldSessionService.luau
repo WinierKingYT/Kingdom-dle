@@ -163,7 +163,7 @@ local function buildFreshCivilizationPayload(plotId: number?, targetWorldRunId: 
 		},
 		passiveIncome = { fractionalGold = 0 },
 		buildings = {
-			{ definitionId = "House", gx = 5, gz = 7, level = 1 },
+			{ definitionId = "House", buildingVariantId = "StandardHouse", gx = 5, gz = 7, level = 1 },
 		},
 		camps = {},
 		defenses = {},

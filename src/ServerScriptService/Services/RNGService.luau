@@ -203,6 +203,9 @@ function RNGService.InitPlayer(player: Player, savedRNG: any?)
 		StandardWorker = true,
 		StandardInfantry = true,
 		StandardCavalry = true,
+		StandardHouse = true,
+		StandardLumberCamp = true,
+		StandardMiningCamp = true,
 	}
 	local active = "Standard"
 	local activeKing = "VillageKing"
@@ -299,6 +302,9 @@ function RNGService.GetSummary(player: Player)
 				StandardWorker = true,
 				StandardInfantry = true,
 				StandardCavalry = true,
+				StandardHouse = true,
+				StandardLumberCamp = true,
+				StandardMiningCamp = true,
 			},
 			activeVariant = "Standard",
 			activeKing = "VillageKing",

@@ -3,14 +3,14 @@
 **Son Güncelleme:** 2026-12-07  
 **Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1`  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **G5 (Genişletilmiş RNG & Koleksiyon Sistemi: G5.0 Birleşik `ContentCatalog` & RNG Güvenliği [`7299b7c`], G5.1 Kral Koleksiyonu [`6750d4e`] ve G5.2 İşçi Koleksiyonu + Bağımsız `CollectionUI` + Tam Doğrulama) tamamlandı, canlı Studio Play'de doğrulandı ve GitHub'a push edildi.** G5.3/G5.4 veya denge geçişine geçmeden önce kullanıcı incelemesi bekleniyor.
+**Genel Durum:** **G5 Tamamlandı (`G5.0` `7299b7c`, `G5.1` `6750d4e`, `G5.2` `a7c81f1`, `G5.2.1` `b6dd2b8`, `G5.3` `47151a7`, `G5.4` Commit #3): Birleşik `ContentCatalog`, Transactional RNG Güvenliği, Kral, İşçi, Asker (Piyade/Süvari) ve Bina (Ev/Oduncu/Madenci Kampı) Koleksiyonları, 6 sekmeli `CollectionUI`, Responsive `TopActionBar` ve 205/205 kabul/regresyon testi canlı Studio Play'de doğrulandı.** Merge 2 veya G6/denge geçişine geçmeden önce kullanıcı incelemesi bekleniyor.
 
 ---
 
 ## 1. Güncel Kaynak Dosya Envanteri (`src/` — 26 Luau Script)
 
 - **Paylaşılan (`src/ReplicatedStorage/Shared/`):**
-  - `ContentCatalog.luau` — Birleşik veri odaklı içerik kataloğu (`KeepVariant`, `King`, `WorkerVariant`, `Weapon`, `Armor`), 7 nadirlik kademesi (`Common..Secret`), RNG tabloları (`KeepVariantBanner`, `EquipmentBanner`, `KingBanner`, `WorkerBanner`) ve saf `GetContentDef` / `GetRarityDef` / `ComputeTableOdds` / `PickWeightedEntry` yardımcıları.
+  - `ContentCatalog.luau` — Birleşik veri odaklı içerik kataloğu (`KeepVariant`, `King`, `WorkerVariant`, `SoldierVariant`, `BuildingVariant`, `Weapon`, `Armor`), 7 nadirlik kademesi (`Common..Secret`), 9 RNG tablosu (`KeepVariantBanner`, `EquipmentBanner`, `KingBanner`, `WorkerBanner`, `InfantryBanner`, `CavalryBanner`, `HouseBanner`, `LumberCampBanner`, `MiningCampBanner`) ve saf `IsContentEligible` / `GetEligibleTableEntries` / `ComputeTableOdds` / `PickWeightedEntry` yardımcıları.
   - `Config.luau` — `WORLD_BOUNDS`, `CURRENCIES`, `STARTING_RESOURCES`, `PASSIVE_INCOME`, `REGIONS`, `PROTECTED_ROADS`, `BUILDINGS` (`House` Lv.1–3, `Barracks`, `Stable` 2×2 `MinMerge=1`, `LumberCamp`/`MiningCamp`, `ArcherTower` `MinMerge=2`), `PROTOTYPE_ACCESS` (`ALLOW_ARCHER_TOWER = false`, `STUDIO_TEST_UNLOCK_BYPASS = false`), `WORLD_SESSION` (`ALLOW_NEW_WORLD_IN_PROD = false`, `ALLOW_MERGE_IN_PROD = false`), `MERGE_TIERS[1]`, `CAMP_GUARD`, `CAMP_THREAT`, `WORKER`, `RESOURCE_TYPES`, `OFFLINE`, `SOLDIER_TYPES` (`Infantry`, `Cavalry`, `Archer`), `ENEMIES`, `KING_COMBAT`, `RNG` (`ContentCatalog` köprüsü), `SKILL_CATEGORIES`, `SKILLS` (`MiningSpeed` dahil).
   - `GridMath.luau` — 12×12 plot grid koordinat dönüşümleri.
   - `UnitCommands.luau` — Ortak emir sözleşmesi (`Move`, `Gather`, `Attack`, `Stop`, `Return`, `HoldPosition`, `ResumeAuto`).
@@ -37,11 +37,11 @@
   - `InputController.client.luau` — Basit + RTS kutu seçimi, sağ tık emirler, `Stable` 2×2 / kamp / `ArcherTower` önizleme, Kral `WASD/E/F`.
   - `HUDController.client.luau` — Üst bar, `[Koleksiyon]` butonu, `WorkerPanel` varyant seçici + satır etiketleri, `BuildPanel`, `ArmyPanel`, `CampPanel`, `TowerPanel`, `WorldPanel`, `MergePanel`.
   - `SkillTreeUI.luau` — Bağımsız veri odaklı Civilization Skill Tree kart modülü.
-  - `CollectionUI.luau` — Bağımsız veri odaklı 4 sekmeli (`Krallar`, `Ana Bina`, `İşçiler`, `Ekipman`) RNG & Koleksiyon arayüzü.
+  - `CollectionUI.luau` — Bağımsız veri odaklı 6 sekmeli (`Krallar`, `Ana Bina`, `İşçiler`, `Askerler`, `Binalar`, `Ekipman`) + alt sekmeli (`Piyade`/`Süvari`, `Evler`/`Oduncu`/`Madenci`) RNG & Koleksiyon arayüzü.
 
 ---
 
 ## 2. Onaylanan Sıradaki Aşamalar (Kullanıcı Onayı Bekleniyor)
 
-1. **G5.3 (`SoldierVariant`) & G5.4 (`BuildingVariant`) veya Ekonomi/Mobil HUD Denge Geçişi.**
+1. **Ekonomi & Shard Arbitraj Denge Geçişi / Gerçek 2 İstemci & Mobil QA.**
 2. **Merge 2 (`ArcheryRange`, `Archer`, `ArcherTower` tam akışı) & Yayımlanmış Çok Sunuculu Teleport Doğrulaması.**

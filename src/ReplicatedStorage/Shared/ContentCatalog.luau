@@ -570,6 +570,224 @@ ContentCatalog.SOLDIER_VARIANTS = {
 	},
 }
 
+-- G5.4 Building Variant Collection (House, LumberCamp, MiningCamp provisional values; weights kept strictly separate in TABLES)
+ContentCatalog.BUILDING_VARIANTS = {
+	-- House Variants (BaseType = House; all share HouseCapacity)
+	StandardHouse = {
+		id = "StandardHouse",
+		category = "BuildingVariant",
+		baseType = "House",
+		order = 1,
+		name = "Standart Ev",
+		displayName = "Standart Ev",
+		shortName = "Standart",
+		description = "Ücretsiz temel köy evi.",
+		rarity = "Common",
+		bonusText = "Temel Ev",
+		modifiers = {},
+		costMultiplier = 1.00,
+		unlockRequirements = {},
+		shardUnlockCost = 0,
+		visualRef = { roofTint = Color3.fromRGB(186, 78, 62) },
+		enabled = true,
+		provisional = true,
+	},
+	FamilyHouse = {
+		id = "FamilyHouse",
+		category = "BuildingVariant",
+		baseType = "House",
+		order = 2,
+		name = "Aile Evi",
+		displayName = "Aile Evi",
+		shortName = "Aile+",
+		description = "Geniş aile konutu (+1 Nüfus kapasitesi, bir kez eklenir).",
+		rarity = "Uncommon",
+		bonusText = "+1 Nüfus",
+		modifiers = { populationBonus = 1 },
+		costMultiplier = 1.15,
+		unlockRequirements = {},
+		shardUnlockCost = 40,
+		visualRef = { roofTint = Color3.fromRGB(72, 168, 98) },
+		enabled = true,
+		provisional = true,
+	},
+	MerchantHouse = {
+		id = "MerchantHouse",
+		category = "BuildingVariant",
+		baseType = "House",
+		order = 3,
+		name = "Tüccar Evi",
+		displayName = "Tüccar Evi",
+		shortName = "Tüccar+",
+		description = "Yalnızca bu evin pasif Altın gelirini +%25 artırır.",
+		rarity = "Rare",
+		bonusText = "+%25 Pasif Altın (Bu Ev)",
+		modifiers = { passiveGoldBonus = 0.25 },
+		costMultiplier = 1.25,
+		unlockRequirements = {},
+		shardUnlockCost = 80,
+		visualRef = { roofTint = Color3.fromRGB(68, 134, 214) },
+		enabled = true,
+		provisional = true,
+	},
+	NobleHouse = {
+		id = "NobleHouse",
+		category = "BuildingVariant",
+		baseType = "House",
+		order = 4,
+		name = "Soylu Konağı",
+		displayName = "Soylu Konağı",
+		shortName = "Soylu",
+		description = "+2 Nüfus ve bu evin pasif Altın gelirine +%15 bonus verir.",
+		rarity = "Epic",
+		bonusText = "+2 Nüfus · +%15 Pasif Altın",
+		modifiers = { populationBonus = 2, passiveGoldBonus = 0.15 },
+		costMultiplier = 1.50,
+		unlockRequirements = {},
+		shardUnlockCost = 140,
+		visualRef = { roofTint = Color3.fromRGB(158, 76, 216) },
+		enabled = true,
+		provisional = true,
+	},
+	RoyalHouse = {
+		id = "RoyalHouse",
+		category = "BuildingVariant",
+		baseType = "House",
+		order = 5,
+		name = "Kraliyet Malikanesi",
+		displayName = "Kraliyet Malikanesi",
+		shortName = "Kraliyet",
+		description = "+3 Nüfus ve bu evin pasif Altın gelirine +%30 bonus verir.",
+		rarity = "Legendary",
+		bonusText = "+3 Nüfus · +%30 Pasif Altın",
+		modifiers = { populationBonus = 3, passiveGoldBonus = 0.30 },
+		costMultiplier = 1.75,
+		unlockRequirements = {},
+		shardUnlockCost = 240,
+		visualRef = { roofTint = Color3.fromRGB(238, 184, 52) },
+		enabled = true,
+		provisional = true,
+	},
+
+	-- LumberCamp Variants (BaseType = LumberCamp)
+	StandardLumberCamp = {
+		id = "StandardLumberCamp",
+		category = "BuildingVariant",
+		baseType = "LumberCamp",
+		order = 6,
+		name = "Standart Oduncu Kampı",
+		displayName = "Standart Oduncu Kampı",
+		shortName = "Standart",
+		description = "Ücretsiz temel oduncu kampı.",
+		rarity = "Common",
+		bonusText = "Temel Kamp",
+		modifiers = {},
+		costMultiplier = 1.00,
+		unlockRequirements = {},
+		shardUnlockCost = 0,
+		visualRef = { roofTint = Color3.fromRGB(56, 134, 68) },
+		enabled = true,
+		provisional = true,
+	},
+	ExpandedLumberCamp = {
+		id = "ExpandedLumberCamp",
+		category = "BuildingVariant",
+		baseType = "LumberCamp",
+		order = 7,
+		name = "Geniş Oduncu Kampı",
+		displayName = "Geniş Oduncu Kampı",
+		shortName = "Geniş+",
+		description = "Yalnızca bu kampın işçi kapasitesini +1 artırır.",
+		rarity = "Rare",
+		bonusText = "+1 Kamp İşçi Kapasitesi",
+		modifiers = { workerCapacityBonus = 1 },
+		costMultiplier = 1.25,
+		unlockRequirements = {},
+		shardUnlockCost = 75,
+		visualRef = { roofTint = Color3.fromRGB(64, 158, 214) },
+		enabled = true,
+		provisional = true,
+	},
+	MasterLumberCamp = {
+		id = "MasterLumberCamp",
+		category = "BuildingVariant",
+		baseType = "LumberCamp",
+		order = 8,
+		name = "Usta Oduncu Kampı",
+		displayName = "Usta Oduncu Kampı",
+		shortName = "Usta+",
+		description = "Bu kampa bağlı odunculara +%15 odun toplama hızı sağlar.",
+		rarity = "Epic",
+		bonusText = "+%15 Odun Hızı (Bu Kamp)",
+		modifiers = { woodGatherSpeed = 0.15 },
+		costMultiplier = 1.50,
+		unlockRequirements = {},
+		shardUnlockCost = 140,
+		visualRef = { roofTint = Color3.fromRGB(168, 78, 224) },
+		enabled = true,
+		provisional = true,
+	},
+
+	-- MiningCamp Variants (BaseType = MiningCamp)
+	StandardMiningCamp = {
+		id = "StandardMiningCamp",
+		category = "BuildingVariant",
+		baseType = "MiningCamp",
+		order = 9,
+		name = "Standart Madenci Kampı",
+		displayName = "Standart Madenci Kampı",
+		shortName = "Standart",
+		description = "Ücretsiz temel madenci kampı.",
+		rarity = "Common",
+		bonusText = "Temel Kamp",
+		modifiers = {},
+		costMultiplier = 1.00,
+		unlockRequirements = {},
+		shardUnlockCost = 0,
+		visualRef = { roofTint = Color3.fromRGB(74, 104, 152) },
+		enabled = true,
+		provisional = true,
+	},
+	ExpandedMiningCamp = {
+		id = "ExpandedMiningCamp",
+		category = "BuildingVariant",
+		baseType = "MiningCamp",
+		order = 10,
+		name = "Geniş Madenci Kampı",
+		displayName = "Geniş Madenci Kampı",
+		shortName = "Geniş+",
+		description = "Yalnızca bu kampın işçi kapasitesini +1 artırır.",
+		rarity = "Rare",
+		bonusText = "+1 Kamp İşçi Kapasitesi",
+		modifiers = { workerCapacityBonus = 1 },
+		costMultiplier = 1.25,
+		unlockRequirements = {},
+		shardUnlockCost = 75,
+		visualRef = { roofTint = Color3.fromRGB(76, 166, 224) },
+		enabled = true,
+		provisional = true,
+	},
+	MasterMiningCamp = {
+		id = "MasterMiningCamp",
+		category = "BuildingVariant",
+		baseType = "MiningCamp",
+		order = 11,
+		name = "Usta Madenci Kampı",
+		displayName = "Usta Madenci Kampı",
+		shortName = "Usta+",
+		description = "Bu kampa bağlı madencilere +%15 taş toplama hızı sağlar.",
+		rarity = "Epic",
+		bonusText = "+%15 Maden Hızı (Bu Kamp)",
+		modifiers = { miningSpeed = 0.15 },
+		costMultiplier = 1.50,
+		unlockRequirements = {},
+		shardUnlockCost = 140,
+		visualRef = { roofTint = Color3.fromRGB(174, 86, 228) },
+		enabled = true,
+		provisional = true,
+	},
+}
+
 -- Unified RNG Tables (KeepVariant & Equipment weights strictly preserved; KingBanner & WorkerBanner provisional)
 ContentCatalog.TABLES = {
 	KeepVariantBanner = {
@@ -684,6 +902,59 @@ ContentCatalog.TABLES = {
 			{ contentId = "RoyalCavalry", weight = 1 },
 		},
 	},
+	HouseBanner = {
+		id = "HouseBanner",
+		displayName = "Ev Çekilişi",
+		category = "BuildingVariant",
+		allowedCategories = { BuildingVariant = true },
+		source = "Roll",
+		enabled = true,
+		provisional = true,
+		unlockRequirements = {},
+		cost = { Wood = 40, Stone = 30, Food = 0 },
+		duplicateShards = 10,
+		entries = {
+			{ contentId = "StandardHouse", weight = 50 },
+			{ contentId = "FamilyHouse", weight = 28 },
+			{ contentId = "MerchantHouse", weight = 15 },
+			{ contentId = "NobleHouse", weight = 6 },
+			{ contentId = "RoyalHouse", weight = 1 },
+		},
+	},
+	LumberCampBanner = {
+		id = "LumberCampBanner",
+		displayName = "Oduncu Kampı Çekilişi",
+		category = "BuildingVariant",
+		allowedCategories = { BuildingVariant = true },
+		source = "Roll",
+		enabled = true,
+		provisional = true,
+		unlockRequirements = {},
+		cost = { Wood = 50, Stone = 30, Food = 0 },
+		duplicateShards = 10,
+		entries = {
+			{ contentId = "StandardLumberCamp", weight = 65 },
+			{ contentId = "ExpandedLumberCamp", weight = 25 },
+			{ contentId = "MasterLumberCamp", weight = 10 },
+		},
+	},
+	MiningCampBanner = {
+		id = "MiningCampBanner",
+		displayName = "Madenci Kampı Çekilişi",
+		category = "BuildingVariant",
+		allowedCategories = { BuildingVariant = true },
+		source = "Roll",
+		enabled = true,
+		provisional = true,
+		unlockRequirements = {},
+		cost = { Wood = 50, Stone = 30, Food = 0 },
+		duplicateShards = 10,
+		entries = {
+			{ contentId = "StandardMiningCamp", weight = 65 },
+			{ contentId = "ExpandedMiningCamp", weight = 25 },
+			{ contentId = "MasterMiningCamp", weight = 10 },
+		},
+	},
 }
 
 function ContentCatalog.GetContentDef(contentId: string): any?
@@ -695,6 +966,7 @@ function ContentCatalog.GetContentDef(contentId: string): any?
 		or ContentCatalog.KINGS[contentId]
 		or ContentCatalog.WORKER_VARIANTS[contentId]
 		or ContentCatalog.SOLDIER_VARIANTS[contentId]
+		or ContentCatalog.BUILDING_VARIANTS[contentId]
 end
 
 function ContentCatalog.GetDefaultSoldierVariant(unitType: string): string?
@@ -702,6 +974,17 @@ function ContentCatalog.GetDefaultSoldierVariant(unitType: string): string?
 		return "StandardInfantry"
 	elseif unitType == "Cavalry" then
 		return "StandardCavalry"
+	end
+	return nil
+end
+
+function ContentCatalog.GetDefaultBuildingVariant(definitionId: string): string?
+	if definitionId == "House" then
+		return "StandardHouse"
+	elseif definitionId == "LumberCamp" then
+		return "StandardLumberCamp"
+	elseif definitionId == "MiningCamp" then
+		return "StandardMiningCamp"
 	end
 	return nil
 end

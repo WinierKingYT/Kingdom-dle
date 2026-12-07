@@ -14,6 +14,7 @@ local CombatService = require(script.Parent.CombatService)
 local KingService = require(script.Parent.KingService)
 local PlayerStateService = require(script.Parent.PlayerStateService)
 local EconomyService = require(script.Parent.EconomyService)
+local RNGService = require(script.Parent.RNGService)
 local WorldSessionService = require(script.Parent.WorldSessionService)
 
 local EncounterService = {}
@@ -86,9 +87,190 @@ local loopStarted = false
 
 local onStateChangedCallback: ((Player) -> ())? = nil
 local sessionValidator: ((number) -> boolean)? = nil
+local processedRewardIdsInMemory: { [number]: { [string]: boolean } } = {}
 local stageRewardCallback: ((Player, EncounterRun, number) -> (boolean, string?, any?))? = nil
 local completionRewardCallback: ((Player, EncounterRun) -> (boolean, string?, any?))? = nil
 local cooldownProvider: ((Player, string) -> number)? = nil
+
+local function recordInMemoryRewardId(userId: number, rewardId: string)
+	local m = processedRewardIdsInMemory[userId]
+	if not m then
+		m = {}
+		processedRewardIdsInMemory[userId] = m
+	end
+	m[rewardId] = true
+end
+
+local function isRewardAlreadyProcessed(player: Player, rewardId: string): boolean
+	local m = processedRewardIdsInMemory[player.UserId]
+	if m and m[rewardId] then
+		return true
+	end
+	return PlayerStateService.HasProcessedRewardId(player, rewardId)
+end
+
+-- G6.3 Hardened Server-Authoritative Encounter Reward Settlement (idempotent, session/civ-bound, persistent)
+local function defaultGrantStageReward(player: Player, run: EncounterRun, stageIndex: number): (boolean, string?, any?)
+	if not isPlayerSessionValid(player) then
+		return false, "Oturum ödül için uygun değil", nil
+	end
+	if not isRunCivStillValid(player, run) then
+		return false, "Eski medeniyete ait karşılaşma ödülü reddedildi", nil
+	end
+	local def = EncounterCatalog.ENCOUNTERS[run.encounterId]
+	local stageDef = def and def.stages and def.stages[stageIndex]
+	local rawRew = stageDef and stageDef.floorReward
+	if type(rawRew) ~= "table" then
+		return true, nil, nil
+	end
+	local rewardId = string.format("%s_S%d", run.rewardId, stageIndex)
+	if isRewardAlreadyProcessed(player, rewardId) then
+		return false, "Mükerrer kat ödülü reddedildi", nil
+	end
+
+	local floorKey = string.format("%s_Floor%d", run.encounterId, stageIndex)
+	local isFirstFloorClear = not PlayerStateService.HasEncounterFirstClear(player, floorKey)
+	local mult = if isFirstFloorClear then 1.0 else (def.repeatFloorRewardMult or 0.50)
+
+	local wood = if (rawRew.Wood or 0) > 0 then math.max(1, math.floor(rawRew.Wood * mult)) else 0
+	local stone = if (rawRew.Stone or 0) > 0 then math.max(1, math.floor(rawRew.Stone * mult)) else 0
+	local food = if (rawRew.Food or 0) > 0 then math.max(1, math.floor(rawRew.Food * mult)) else 0
+	local gold = if (rawRew.Gold or 0) > 0 then math.max(1, math.floor(rawRew.Gold * mult)) else 0
+	local xp = if (rawRew.XP or 0) > 0 then math.max(1, math.floor(rawRew.XP * mult)) else 0
+
+	if not PlayerStateService.RecordProcessedRewardId(player, rewardId) then
+		return false, "Ödül kimliği zaten işlenmiş", nil
+	end
+	recordInMemoryRewardId(player.UserId, rewardId)
+	if isFirstFloorClear then
+		PlayerStateService.MarkEncounterFirstClear(player, floorKey)
+	end
+
+	if wood > 0 or stone > 0 or food > 0 or gold > 0 then
+		EconomyService.AddResources(player, { Wood = wood, Stone = stone, Food = food, Gold = gold })
+	end
+	local xpInfo = nil
+	if xp > 0 then
+		local _, _, xi = PlayerStateService.AddPlayerXP(player, xp, "EncounterStage:" .. run.encounterId)
+		xpInfo = xi
+	end
+
+	return true, nil, {
+		rewardId = rewardId,
+		kind = "StageFloor",
+		stageIndex = stageIndex,
+		firstClear = isFirstFloorClear,
+		Wood = wood,
+		Stone = stone,
+		Food = food,
+		Gold = gold,
+		Shards = 0,
+		XP = xp,
+		levelsGained = xpInfo and xpInfo.levelsGained or 0,
+		equipmentLoot = nil,
+	}
+end
+
+local function defaultGrantCompletionReward(player: Player, run: EncounterRun): (boolean, string?, any?)
+	if not isPlayerSessionValid(player) then
+		return false, "Oturum ödül için uygun değil", nil
+	end
+	if not isRunCivStillValid(player, run) then
+		return false, "Eski medeniyete ait karşılaşma ödülü reddedildi", nil
+	end
+	if isRewardAlreadyProcessed(player, run.rewardId) then
+		return false, "Mükerrer karşılaşma ödülü reddedildi", nil
+	end
+
+	local def = EncounterCatalog.ENCOUNTERS[run.encounterId]
+	if not def then
+		return false, "Karşılaşma tanımı bulunamadı", nil
+	end
+
+	if not PlayerStateService.RecordProcessedRewardId(player, run.rewardId) then
+		return false, "Ödül kimliği zaten işlenmiş", nil
+	end
+	recordInMemoryRewardId(player.UserId, run.rewardId)
+
+	local wood, stone, food, gold, shards, xp = 0, 0, 0, 0, 0, 0
+	local equipLoot: any = nil
+	local firstClearTriggered = false
+
+	if def.completionReward then
+		local r = def.completionReward
+		firstClearTriggered = PlayerStateService.MarkEncounterFirstClear(player, def.id)
+		wood = r.Wood or 0
+		stone = r.Stone or 0
+		food = r.Food or 0
+		gold = r.Gold or 0
+		shards = r.Shards or 0
+		xp = r.XP or 0
+		if r.equipDropTable and (r.equipDropChance or 0) > 0 and math.random() <= r.equipDropChance then
+			equipLoot = RNGService.GrantMobLoot(player, r.equipDropTable)
+		end
+	elseif def.firstClearMilestone then
+		local m = def.firstClearMilestone
+		if not PlayerStateService.HasEncounterFirstClear(player, m.id) then
+			firstClearTriggered = PlayerStateService.MarkEncounterFirstClear(player, m.id)
+			shards = m.Shards or 0
+			if m.guaranteedEquip and m.equipDropTable then
+				equipLoot = RNGService.GrantMobLoot(player, m.equipDropTable)
+			end
+		elseif def.repeatCompletionReward then
+			local rep = def.repeatCompletionReward
+			shards = rep.Shards or 0
+			if rep.equipDropTable and (rep.equipDropChance or 0) > 0 and math.random() <= rep.equipDropChance then
+				equipLoot = RNGService.GrantMobLoot(player, rep.equipDropTable)
+			end
+		end
+	end
+
+	if wood > 0 or stone > 0 or food > 0 or gold > 0 then
+		EconomyService.AddResources(player, { Wood = wood, Stone = stone, Food = food, Gold = gold })
+	end
+	if shards > 0 then
+		RNGService.AddShards(player, shards)
+	end
+	local xpInfo = nil
+	if xp > 0 then
+		local _, _, xi = PlayerStateService.AddPlayerXP(player, xp, "EncounterComplete:" .. run.encounterId)
+		xpInfo = xi
+	end
+
+	if type(def.reentryCooldown) == "number" and def.reentryCooldown > 0 then
+		PlayerStateService.SetEncounterCooldown(player, def.id, def.reentryCooldown)
+	end
+
+	-- Persist permanent XP, Shards, Equipment, FirstClear, RewardId & Cooldown via existing single-record UpdateAsync
+	task.spawn(function()
+		if PlayerStateService.IsSessionActive(player) and not PlayerStateService.IsTransitionUnknown(player) then
+			PlayerStateService.SavePlayer(player, false)
+		end
+	end)
+
+	return true, nil, {
+		rewardId = run.rewardId,
+		kind = "Completion",
+		encounterId = run.encounterId,
+		firstClear = firstClearTriggered,
+		Wood = wood,
+		Stone = stone,
+		Food = food,
+		Gold = gold,
+		Shards = shards,
+		XP = xp,
+		levelsGained = xpInfo and xpInfo.levelsGained or 0,
+		equipmentLoot = equipLoot,
+	}
+end
+
+-- Public idempotent reward settlement entry point (used by completion & directly testable for negative security checks)
+function EncounterService.GrantCompletionRewardForRun(player: Player, run: EncounterRun): (boolean, string?, any?)
+	if completionRewardCallback then
+		return completionRewardCallback(player, run)
+	end
+	return defaultGrantCompletionReward(player, run)
+end
 
 function EncounterService.SetSessionValidator(fn: ((number) -> boolean)?)
 	sessionValidator = fn
@@ -248,7 +430,7 @@ local function clearRunEnemies(run: EncounterRun)
 	run.enemies = {}
 end
 
-local function spawnEncounterEnemy(run: EncounterRun, defId: string, offset: Vector3): EncounterEnemy?
+local function spawnEncounterEnemy(run: EncounterRun, defId: string, offset: Vector3, spawnOrder: number?): EncounterEnemy?
 	local def = EncounterCatalog.ENEMIES[defId]
 	if not def then
 		return nil
@@ -334,7 +516,7 @@ local function spawnEncounterEnemy(run: EncounterRun, defId: string, offset: Vec
 		moveSpeed = def.moveSpeed,
 		pos = spawnPos,
 		alive = true,
-		attackTimer = 0.5, -- Small opening delay so enemies never instahit on spawn tick
+		attackTimer = 0.6 + math.max(0, (spawnOrder or 1) - 1) * 0.45, -- Staggered initial swing prevents simultaneous alpha-strike on solo starter gear (G6 Section 8)
 		bossAbilities = abilitiesCopy,
 		abilityCooldowns = {},
 		triggeredPhases = {},
@@ -355,8 +537,8 @@ local function spawnStageEnemies(run: EncounterRun): boolean
 	clearRunEnemies(run)
 	local stageDef = def.stages[run.stageIndex]
 	local count = 0
-	for _, sp in ipairs(stageDef.spawns or {}) do
-		local e = spawnEncounterEnemy(run, sp.defId, sp.offset or Vector3.new(0, 0.5, -10))
+	for idx, sp in ipairs(stageDef.spawns or {}) do
+		local e = spawnEncounterEnemy(run, sp.defId, sp.offset or Vector3.new(0, 0.5, -10), idx)
 		if e then
 			count += 1
 		end
@@ -444,11 +626,11 @@ function EncounterService.CheckEligibility(player: Player, encounterId: any): (b
 	if type(req.minMerge) == "number" and mergeCount < req.minMerge then
 		return false, string.format("Merge %d gerekli (Mevcut: Merge %d)", req.minMerge, mergeCount), 0
 	end
-	if cooldownProvider then
-		local remCd = cooldownProvider(player, encounterId)
-		if remCd > 0 then
-			return false, string.format("Tekrar giriş bekleme süresinde (%d sn)", math.ceil(remCd)), math.ceil(remCd)
-		end
+	local remCd = if cooldownProvider
+		then cooldownProvider(player, encounterId)
+		else PlayerStateService.GetEncounterCooldownRemaining(player, encounterId)
+	if remCd > 0 then
+		return false, string.format("Tekrar giriş bekleme süresinde (%d sn)", math.ceil(remCd)), math.ceil(remCd)
 	end
 	return true, nil, 0
 end
@@ -590,11 +772,12 @@ local function handleStageCleared(player: Player, run: EncounterRun)
 		PlayerStateService.RecordHighestTowerFloor(player, run.stageIndex)
 	end
 
-	-- Optional per-stage reward (e.g. BattleTower floor reward in G6.3)
-	if stageRewardCallback and not run.stageRewardsGranted[run.stageIndex] then
+	-- Per-stage reward (e.g. BattleTower floor reward; idempotent per run + stageIndex)
+	if not run.stageRewardsGranted[run.stageIndex] then
 		if isPlayerSessionValid(player) and isRunCivStillValid(player, run) then
 			run.stageRewardsGranted[run.stageIndex] = true
-			local rOk, _, rInfo = stageRewardCallback(player, run, run.stageIndex)
+			local fn = stageRewardCallback or defaultGrantStageReward
+			local rOk, _, rInfo = fn(player, run, run.stageIndex)
 			if rOk and rInfo then
 				run.lastRewardSummary = rInfo
 			end
@@ -609,18 +792,12 @@ local function handleStageCleared(player: Player, run: EncounterRun)
 		if not run.rewardGranted then
 			run.state = "RewardPending"
 			if isPlayerSessionValid(player) and isRunCivStillValid(player, run) then
-				if completionRewardCallback then
-					local rOk, _, rInfo = completionRewardCallback(player, run)
-					if rOk then
-						run.rewardGranted = true
-						finalReward = rInfo
-						run.lastRewardSummary = rInfo
-						releaseRunResources(run, "Rewarded", finalReward)
-						return
-					end
-				else
+				local rOk, _, rInfo = EncounterService.GrantCompletionRewardForRun(player, run)
+				if rOk then
 					run.rewardGranted = true
-					releaseRunResources(run, "Rewarded", nil)
+					finalReward = rInfo
+					run.lastRewardSummary = rInfo
+					releaseRunResources(run, "Rewarded", finalReward)
 					return
 				end
 			end
@@ -669,11 +846,24 @@ function EncounterService.AdvanceStage(player: Player): (boolean, string?, any?)
 	return true, nil, EncounterService.GetSummary(player)
 end
 
--- Safe manual leave (cancels active stage without completion reward; preserves already-earned BattleTower cleared-floor rewards)
+-- Safe manual leave (cancels active stage without completion reward; preserves already-earned BattleTower cleared-floor rewards & applies cooldown if rewards were earned)
 function EncounterService.LeaveEncounter(player: Player): (boolean, string?, any?)
 	local run = activeRunsByUser[player.UserId]
 	if not run then
 		return false, "Aktif karşılaşma yok", nil
+	end
+	local clearedAnyFloor = false
+	for _, v in pairs(run.stageRewardsGranted) do
+		if v then
+			clearedAnyFloor = true
+			break
+		end
+	end
+	if clearedAnyFloor then
+		local def = EncounterCatalog.ENCOUNTERS[run.encounterId]
+		if def and type(def.reentryCooldown) == "number" and def.reentryCooldown > 0 then
+			PlayerStateService.SetEncounterCooldown(player, def.id, def.reentryCooldown)
+		end
 	end
 	local finalState = if run.kind == "BattleTower" and run.state == "StageCleared" then "Completed" else "Cancelled"
 	releaseRunResources(run, finalState, run.lastRewardSummary)
@@ -695,6 +885,7 @@ function EncounterService.CleanupPlayer(player: Player)
 		releaseRunResources(run, "Cancelled", nil)
 	end
 	lastOutcomeByUser[player.UserId] = nil
+	processedRewardIdsInMemory[player.UserId] = nil
 end
 
 -- KingService Encounter combat hooks (strictly scoped to ownerUserId + active encounterRunId + current stageIndex)

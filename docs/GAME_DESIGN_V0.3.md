@@ -168,7 +168,17 @@
   - **`MageBanner` (`80W+50S+30G`, `+10` Shard) & `MageTowerBanner` (`90W+70S+40G`, `+10` Shard, `MinMerge = 3`):** `Standard*` (`%50`, `1.00x`, RNG'siz), `Fire*` (`%28`, `+%25` alan, `1.15x`), `Frost*` (`%15`, `+%20` menzil, `1.25x`), `Lightning*` (`%6`, `+%25` saldırı hızı, `1.50x`), `Royal*` (`%1`, `+%20` hasar + `+%25` alan, `1.75x`). Yeni yakma/dondurma/zincirleme efekt motoru yoktur.
   - **Military Skill Tree (`MinMerge = 3`, `maxLevel = 5`):** `MagicMastery` (`+%10 MageDamage/lv`, `60W+60F+100G`, yalnızca Büyücü) ve `ArcaneEngineering` (`+%10 MageTowerDamage/lv`, `60W+80S+100G`, yalnızca `MageTower`; genel `TowerEngineering` ile toplamsal).
 
-## 18. Onaylanan Geliştirme Sıralaması (M3 Sonrası)
-1. ~~**P1.1..M2 & M3 (M3.0–M3.2 kod + offline kontroller):**~~ Tamamlandı.
-2. **Kapsamlı Canlı Studio Play Doğrulama Oturumu (`docs/TEST_BACKLOG.md` — M3 kabul + tüm regresyon + 60 sn performans) & Denge Revizyonu** *(kullanıcı onayıyla başlatılacak)*.
-3. **G6 / Çok Oyunculu & Mobil QA / Yayımlanmış Cross-Server Teleport** *(kendiliğinden başlatılmayacak)*.
+## 18. G6 — Active King Gameplay, Dungeon & Battle Tower (G6.0–G6.3 — Uygulandı, Studio Play Backlog'da)
+- **Kral Savaş Yetenekleri (`Config.KING_ABILITIES`, *geçici*, sunucu otoritesi):**
+  - `BasicAttack` (`1.0x`, aktif silah hasarı & saldırı aralığı), `HeavyAttack` (`1.8x`, `6 sn` CD, tek hedef), `Dash` (`8 stud`, `5 sn` CD, katı engel/sınır kontrolü, hasar bağışıklığı yok), `AreaStrike` (`1.0x` ana / `0.60x` ikincil, `6 stud` yarıçap, maks `4` hedef, `10 sn` CD, M3 `ApplyAreaDamage` / `SelectAreaSecondaryTargets` altyapısını yeniden kullanır), `Guard` (`%50` hasar azaltma, `3 sn`, `15 sn` CD, istiflenemez).
+  - Kral/ekipman değişimi veya XP seviye atlaması asla ücretsiz iyileştirme yapmaz ve cooldown sıfırlamaz. Güvenli köyde sınırlı veri odaklı iyileşme (`5 HP/sn`, Encounter dışında) tanımlıdır.
+- **Kalıcı XP & Oyuncu Seviyesi (`Config.PLAYER_LEVEL`, *geçici*):** Level `1..50`, gereksinim `100 + 50 × (mevcut seviye - 1)` XP, kazanılan her seviye `+%0.5` temel kral hasarı ve maksimum can (kümülatif üst sınır `%25`). Yalnızca aktif kral öldürmesi (`WORLD_KING_KILL_XP = 15`), Dungeon ve Savaş Kulesi XP üretir; asker/kule öldürmeleri XP üretmez. Merge/NewWorld ile sıfırlanmaz.
+- **Savaş Bağlamı & Ortak Encounter Sistemi (`EncounterCatalog`, `EncounterService`):** `World` vs `Encounter` ayrımı; `4` sınırlı izole arena slotu (`X = 480 + (slot-1)*120`, `44×44` iç alan, katı duvarlar — açık dünya `[-180, 180]` genişletilmedi). Durumlar: `Preparing`, `Active`, `StageCleared`, `Completed`, `Failed`, `Cancelled`, `RewardPending`, `Rewarded`. Encounter sırasında açık dünya toplaması/saldırısı engellenir, medeniyet üretimi ve kamp savunmaları normal çalışmaya devam eder; aktif karşılaşma sırasında Merge/NewWorld reddedilir.
+- **İlk Dungeon (`BanditHideout`, *geçici*):** Çağ `>= 2`, Merge yok. Aşama 1 (`3 Bandit`), Aşama 2 (`3 Bandit + 1 EliteBandit`), Aşama 3 (`1 BanditLeader`). Tamamlama: `60W, 40S, 30F, 25G, 15 Shard, 100 XP`, `%25` `EquipmentBanner`, `120 sn` kalıcı cooldown.
+- **Ortak Boss Yetenekleri (`EncounterCatalog.BOSS_ABILITIES`, *geçici*):** `GroundSlam` (`1 sn` görsel uyarı, `6 stud`, `18` hasar, `8 sn` CD, darbe anında gerçek kral konumu doğrulanır — kaçınılabilir) ve `Enrage50` (`%50` HP altında tek seferlik `1.25x` hasar ve `+%15` saldırı hızı).
+- **Savaş Kulesi (`BattleTower`, 5 Kat, *geçici*):** Merge `>= 1`, Çağ `>= 2`. Kat 1 (`2 Bandit`), Kat 2 (`3 Bandit`), Kat 3 (`2 Bandit + 1 EliteBandit`), Kat 4 (`2 EliteBandit`), Kat 5 (`TowerGuardian` `320 HP / 14 Hasar / 2.2 sn`). Katlar arası otomatik can dolumu yok; her kattan sonra `Sonraki Kat` veya `Güvenli Çıkış`. Kat bazlı kaynak + XP (tekrarda `%50`), Kat 5 kalıcı ilk tamamlama (`+40 Shard` + garantili ekipman; tekrarda `+5 Shard` + `%15` ekipman), `highestTowerFloor` kalıcı kaydı.
+
+## 19. Onaylanan Geliştirme Sıralaması (G6 Sonrası)
+1. ~~**P1.1..M3 & G6 (G6.0–G6.3 kod + offline kontroller):**~~ Tamamlandı.
+2. **Kapsamlı Canlı Studio Play Doğrulama Oturumu (`docs/TEST_BACKLOG.md` — M3 + G6 kabul + tüm regresyon + 60 sn performans) & Denge Revizyonu** *(kullanıcı onayıyla başlatılacak)*.
+3. **G7 / Çok Oyunculu & Mobil QA / Yayımlanmış Cross-Server Teleport** *(kendiliğinden başlatılmayacak)*.

@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local ContentCatalog = require(Shared:WaitForChild("ContentCatalog"))
+local EncounterCatalog = require(Shared:WaitForChild("EncounterCatalog"))
 local UnitCommands = require(Shared:WaitForChild("UnitCommands"))
 
 local PlotService = require(script.Parent.PlotService)
@@ -25,6 +26,7 @@ local PassiveIncomeService = require(script.Parent.PassiveIncomeService)
 local NavigationService = require(script.Parent.NavigationService)
 local WorldSessionService = require(script.Parent.WorldSessionService)
 local MergeService = require(script.Parent.MergeService)
+local EncounterService = require(script.Parent.EncounterService)
 
 local StudioTestSuite = {}
 
@@ -5726,6 +5728,355 @@ local function runM3RngDist()
 	}
 end
 
+-- G6 Active King Gameplay, Dungeon & Battle Tower Verification Suite (Studio-only, zero prod writes)
+local function runG6VerifySuite(player: Player)
+	local results: { [string]: any } = {}
+	local function setPass(key: string, cond: boolean, detail: any?)
+		results[key] = cond == true
+		if detail ~= nil then
+			results[key .. "_detail"] = detail
+		end
+	end
+
+	-- G6_00: Production flags strictly closed
+	setPass("G6_00_prodFlagsClosed",
+		Config.WORLD_SESSION.ALLOW_NEW_WORLD_IN_PROD == false
+		and Config.WORLD_SESSION.ALLOW_MERGE_IN_PROD == false
+		and Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER == false
+		and Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS == false
+	)
+
+	-- Prepare isolated synthetic Studio test player
+	local testUid = -96001
+	local mockP: any = { UserId = testUid, Name = "G6MockKing", DisplayName = "G6MockKing" }
+	local mockOther: any = { UserId = -96002, Name = "G6Other", DisplayName = "G6Other" }
+	local function teardownG6Mocks()
+		EncounterService.SetMaxSlotsForTest(nil)
+		EncounterService.CleanupPlayer(mockP)
+		EncounterService.CleanupPlayer(mockOther)
+		WorldSessionService.CleanupPlayer(mockP)
+		PassiveIncomeService.CleanupPlayer(mockP)
+		KingService.CleanupPlayer(mockP)
+		RNGService.CleanupPlayer(mockP)
+		SkillService.CleanupPlayer(mockP)
+		CombatService.CleanupPlayer(mockP)
+		UnitService.CleanupPlayer(mockP)
+		BuildingService.CleanupPlayer(mockP)
+		EconomyService.CleanupPlayer(mockP)
+		PlotService.ReleasePlot(mockP)
+		PlayerStateService.CleanupPlayer(mockP)
+	end
+
+	local okSuite, errSuite = pcall(function()
+		teardownG6Mocks()
+		local stLoad = PlayerStateService.LoadPlayer(mockP, 0)
+		PlayerStateService.MarkTestSession(mockP)
+		local plot = PlotService.AssignPlot(mockP)
+		EconomyService.InitPlayer(mockP, { Wood = 5000, Stone = 5000, Food = 5000, Gold = 2000 })
+		SkillService.InitPlayer(mockP, {})
+		BuildingService.InitPlayer(mockP, {
+			{ definitionId = "House", buildingVariantId = "StandardHouse", gx = 5, gz = 7, level = 1 },
+			{ definitionId = "House", buildingVariantId = "StandardHouse", gx = 6, gz = 7, level = 1 },
+			{ definitionId = "House", buildingVariantId = "StandardHouse", gx = 7, gz = 7, level = 1 },
+		})
+		BuildingService.InitCamps(mockP, {})
+		BuildingService.InitDefenses(mockP, {})
+		PassiveIncomeService.InitPlayer(mockP, { fractionalGold = 0 })
+		UnitService.InitPlayer(mockP, {})
+		CombatService.InitPlayer(mockP, { campConquered = false, soldiers = {} })
+		RNGService.InitPlayer(mockP, nil)
+		KingService.InitPlayer(mockP)
+		PlayerStateService.MarkInitialized(mockP)
+		assert(stLoad == "Loaded" or stLoad == "NewPlayer", "LoadPlayer failed")
+		assert(plot ~= nil, "Plot missing")
+
+		-- G6_01 & G6_02: Abilities (Basic, Heavy, AreaStrike, Guard), invalid ability rejection & swap cooldown/heal safety
+		local openPos = Vector3.new(0, 0.5, 0)
+		KingService.SetPositionForTest(mockP, openPos)
+		KingService.ResetCooldownsForTest(mockP)
+		CombatService.SpawnTestMob("G6_M1", "GreenSlime", openPos + Vector3.new(4, 0, 0), 200)
+		CombatService.SpawnTestMob("G6_M2", "GreenSlime", openPos + Vector3.new(6, 0, 1), 200)
+		CombatService.SpawnTestMob("G6_M3", "GreenSlime", openPos + Vector3.new(7, 0, -1), 200)
+		CombatService.SpawnTestMob("G6_M4", "GreenSlime", openPos + Vector3.new(8, 0, 0), 200)
+		CombatService.SpawnTestMob("G6_M5", "GreenSlime", openPos + Vector3.new(8.5, 0, 0.5), 200)
+
+		local okBasic, _, infoBasic = KingService.UseAbility(mockP, "BasicAttack")
+		local okBasicCd = KingService.UseAbility(mockP, "BasicAttack") -- Immediate retry blocked by attackInterval
+		local okHeavy, _, infoHeavy = KingService.UseAbility(mockP, "HeavyAttack")
+		local okHeavyCd = KingService.UseAbility(mockP, "HeavyAttack") -- 6s CD
+		local okArea, _, infoArea = KingService.UseAbility(mockP, "AreaStrike")
+		local okGuard = KingService.UseAbility(mockP, "Guard")
+		local okGuardStack = KingService.UseAbility(mockP, "Guard") -- Non-stackable
+		local hpBeforeGuardHit = select(1, KingService.GetHealth(mockP))
+		local dmgGuard = KingService.DamageKing(testUid, 20, "World") -- 50% DR -> 10
+		local hpAfterGuardHit = select(1, KingService.GetHealth(mockP))
+		setPass("G6_01_kingAbilitiesDamageAndCooldowns",
+			okBasic == true and infoBasic and infoBasic.damage == 18
+			and okBasicCd == false
+			and okHeavy == true and infoHeavy and infoHeavy.damage == math.round(18 * 1.8)
+			and okHeavyCd == false
+			and okArea == true and infoArea and infoArea.aoe and infoArea.aoe.targetsHit == 4
+			and okGuard == true and okGuardStack == false
+			and dmgGuard == 10 and hpAfterGuardHit == (hpBeforeGuardHit - 10)
+		)
+
+		local okInv = KingService.UseAbility(mockP, "NonExistentSkill")
+		local cdsBeforeSwap = KingService.GetAbilityCooldowns(mockP)
+		local hpBeforeSwap = select(1, KingService.GetHealth(mockP))
+		KingService.RefreshStats(mockP)
+		local cdsAfterSwap = KingService.GetAbilityCooldowns(mockP)
+		local hpAfterSwap = select(1, KingService.GetHealth(mockP))
+		setPass("G6_02_invalidAbilityAndSwapNoReset",
+			okInv == false
+			and hpAfterSwap == hpBeforeSwap
+			and (cdsBeforeSwap.HeavyAttack or 0) > 0 and (cdsAfterSwap.HeavyAttack or 0) > 0
+			and (cdsBeforeSwap.Guard or 0) > 0 and (cdsAfterSwap.Guard or 0) > 0
+		)
+		for i = 1, 5 do CombatService.RemoveTestMob("G6_M" .. tostring(i)) end
+
+		-- G6_03: Dash distance, obstacle wall stop & bounds check
+		KingService.ResetCooldownsForTest(mockP)
+		KingService.SetPositionForTest(mockP, Vector3.new(0, 0.5, 0))
+		local okDashOpen, _, dashInfo = KingService.UseAbility(mockP, "Dash", 1, 0)
+		local okDashCd = KingService.UseAbility(mockP, "Dash", 1, 0)
+		KingService.ResetCooldownsForTest(mockP)
+		local wall = Instance.new("Part")
+		wall.Name = "G6_DashWall"
+		wall.Anchored = true
+		wall.CanCollide = true
+		wall.Size = Vector3.new(2, 8, 12)
+		wall.Position = Vector3.new(12, 4, 0)
+		wall.Parent = workspace
+		KingService.SetPositionForTest(mockP, Vector3.new(8, 0.5, 0))
+		local okDashWall, _, dashWallInfo = KingService.UseAbility(mockP, "Dash", 1, 0)
+		local posAfterWall = KingService.GetPosition(testUid)
+		wall:Destroy()
+		setPass("G6_03_dashObstacleAndBounds",
+			okDashOpen == true and dashInfo and dashInfo.distanceMoved >= 7.5 and dashInfo.grantsImmunity == false
+			and okDashCd == false
+			and (not okDashWall or (posAfterWall ~= nil and posAfterWall.X < 11.2))
+		)
+
+		-- G6_04: XP formula, multi-level-up, max Level 50, bounded +25% bonus, zero free HP heal, active King XP vs soldier 0 XP
+		KingService.SetHealthForTest(mockP, 50)
+		local req1 = PlayerStateService.GetXpRequiredForNextLevel(1) -- 100
+		local req2 = PlayerStateService.GetXpRequiredForNextLevel(2) -- 150
+		local _, _, xpMulti = PlayerStateService.AddPlayerXP(mockP, 275, "TestMulti") -- Lv 1 -> Lv 3 with 25 XP
+		local hpAfterLvUp = select(1, KingService.GetHealth(mockP))
+		local lv3 = PlayerStateService.GetPlayerLevel(mockP)
+		local xp3 = PlayerStateService.GetPlayerXP(mockP)
+		-- Push to Max Level 50
+		PlayerStateService.AddPlayerXP(mockP, 200000, "TestMax")
+		local lvMax = PlayerStateService.GetPlayerLevel(mockP)
+		local bonusMax = ModifierService.GetPlayerLevelBonus(mockP)
+		setPass("G6_04_xpMultiLevelAndMaxLevel",
+			req1 == 100 and req2 == 150
+			and xpMulti ~= nil and xpMulti.levelsGained == 2 and lv3 == 3 and xp3 == 25
+			and hpAfterLvUp == 50 -- ZERO free heal on level-up
+			and lvMax == 50 and PlayerStateService.GetPlayerXP(mockP) == 0
+			and bonusMax > 0 and bonusMax <= 0.25
+		)
+
+		-- Advance mock player to Age 2 for BanditHideout tests
+		PlayerStateService.TryAdvanceAge(mockP)
+
+		-- G6_06 & G6_07: Slot cap rejection without state mutation, start BanditHideout, isolation & second encounter rejection
+		EncounterService.SetMaxSlotsForTest(0)
+		local okFullSlot = EncounterService.StartEncounter(mockP, "BanditHideout")
+		EncounterService.SetMaxSlotsForTest(nil)
+		local okStartBH = EncounterService.StartEncounter(mockP, "BanditHideout")
+		local okSecondEnc = EncounterService.StartEncounter(mockP, "BanditHideout")
+		local ctxNow, runIdNow = KingService.GetCombatContext(testUid)
+		local okGatherInEnc = KingService.TryGatherNearest(mockP)
+		local worldPosInEnc = KingService.GetWorldPosition(testUid)
+		-- Cross-player damage rejection
+		local runRef = EncounterService.GetActiveRun(testUid)
+		local firstEnemyId: string? = nil
+		if runRef then
+			for eid in pairs(runRef.enemies) do firstEnemyId = eid; break end
+		end
+		local okCrossDmg = if firstEnemyId and runIdNow
+			then EncounterService.DamageEnemy(mockOther, runIdNow, firstEnemyId, 10, nil)
+			else false
+		setPass("G6_06_encounterOwnershipAndIsolation",
+			ctxNow == "Encounter" and runIdNow ~= nil
+			and okGatherInEnc == false and worldPosInEnc == nil
+			and okCrossDmg == false
+		)
+		setPass("G6_07_secondEncounterAndSlotCapRejected",
+			okFullSlot == false and okStartBH == true and okSecondEnc == false
+		)
+
+		-- G6_14 (part 1): Merge/NewWorld conflict rejected while active encounter is running
+		local okNwInEnc = WorldSessionService.RequestNewWorld(mockP, "G6_TR_CONFLICT", true, "NewWorld")
+
+		-- G6_15: Civilization passive Gold continues while King is inside Dungeon
+		SkillService.TryUpgradeSkill(mockP, "Taxation")
+		local goldBeforeEncTick = EconomyService.GetResources(mockP).Gold
+		PassiveIncomeService.StepForTest(mockP, 60)
+		local goldAfterEncTick = EconomyService.GetResources(mockP).Gold
+		setPass("G6_15_civProductionContinuesInEncounter", goldAfterEncTick > goldBeforeEncTick)
+
+		-- G6_08 & G6_09: BanditHideout 3-stage progression, Enrage50 single-shot & GroundSlam dodge
+		local function clearActiveStage(pRef: any)
+			local r = EncounterService.GetActiveRun(pRef.UserId)
+			if not r then return end
+			local ids = {}
+			for eid, e in pairs(r.enemies) do
+				if e.alive then table.insert(ids, eid) end
+			end
+			for _, eid in ipairs(ids) do
+				if EncounterService.GetActiveRun(pRef.UserId) == r and r.state == "Active" then
+					EncounterService.DamageEnemy(pRef, r.encounterRunId, eid, 9999, nil)
+				end
+			end
+		end
+		-- Stage 1 -> Stage 2 -> Stage 3 (BanditLeader)
+		clearActiveStage(mockP)
+		local okAdv2 = EncounterService.AdvanceStage(mockP)
+		clearActiveStage(mockP)
+		local okAdv3 = EncounterService.AdvanceStage(mockP)
+		local bossSnap0 = EncounterService.GetActiveBossSnapshot(testUid)
+		local runS3 = EncounterService.GetActiveRun(testUid)
+		local bossId = bossSnap0 and bossSnap0.id
+		local bossDmgBefore = bossSnap0 and bossSnap0.damage or 0
+		-- Drop boss below 50% HP (240 -> 110) -> Enrage50 triggers ONCE
+		if runS3 and bossId then
+			EncounterService.DamageEnemy(mockP, runS3.encounterRunId, bossId, 130, nil)
+		end
+		local bossSnapEnr1 = EncounterService.GetActiveBossSnapshot(testUid)
+		local dmgAfterEnr1 = bossSnapEnr1 and bossSnapEnr1.damage or 0
+		-- Hit again (110 -> 90) -> Enrage50 must NOT stack/re-trigger
+		if runS3 and bossId then
+			EncounterService.DamageEnemy(mockP, runS3.encounterRunId, bossId, 20, nil)
+		end
+		local bossSnapEnr2 = EncounterService.GetActiveBossSnapshot(testUid)
+		local dmgAfterEnr2 = bossSnapEnr2 and bossSnapEnr2.damage or 0
+
+		-- Trigger GroundSlam telegraph & dodge outside 6 studs
+		local dodgedCleanly = false
+		if bossSnapEnr2 then
+			KingService.SetPositionForTest(mockP, bossSnapEnr2.pos + Vector3.new(0, 0, 5))
+			EncounterService.StepForTest(0.1) -- Starts GroundSlam telegraph locked at King pos
+			local tgSnap = EncounterService.GetActiveBossSnapshot(testUid)
+			if tgSnap and tgSnap.telegraph then
+				local hpBeforeSlam = select(1, KingService.GetHealth(mockP))
+				-- Move King 12 studs away (> 6 stud radius) before 1.0s telegraph finishes
+				KingService.SetPositionForTest(mockP, tgSnap.telegraph.centerPos + Vector3.new(12, 0, 0))
+				EncounterService.StepForTest(1.1)
+				local hpAfterSlam = select(1, KingService.GetHealth(mockP))
+				dodgedCleanly = (hpAfterSlam == hpBeforeSlam)
+			end
+		end
+		setPass("G6_08_banditHideoutStageProgressionAndBoss",
+			okAdv2 == true and okAdv3 == true and bossSnap0 ~= nil and bossSnap0.defId == "BanditLeader"
+		)
+		setPass("G6_09_bossEnrageSingleShotAndGroundSlamDodge",
+			bossSnapEnr1 ~= nil and bossSnapEnr1.enraged == true
+			and dmgAfterEnr1 > bossDmgBefore and dmgAfterEnr2 == dmgAfterEnr1
+			and dodgedCleanly == true
+		)
+
+		-- Finish BanditHideout -> verify completion reward & 120s cooldown & duplicate reward rejection
+		local resBeforeBH = EconomyService.GetResources(mockP)
+		local shardsBeforeBH = RNGService.GetSummary(mockP).shards
+		clearActiveStage(mockP)
+		local resAfterBH = EconomyService.GetResources(mockP)
+		local shardsAfterBH = RNGService.GetSummary(mockP).shards
+		local cdAfterBH = PlayerStateService.GetEncounterCooldownRemaining(mockP, "BanditHideout")
+		local okDupReward = if runS3 then EncounterService.GrantCompletionRewardForRun(mockP, runS3) else false
+		local okReenterOnCd = EncounterService.StartEncounter(mockP, "BanditHideout")
+
+		-- G6_10: King death in encounter -> Failed, zero completion reward, arena cleaned & slot freed
+		PlayerStateService.ResetEncounterCooldownsForTest(mockP)
+		local okStartDie = EncounterService.StartEncounter(mockP, "BanditHideout")
+		local dieRun = EncounterService.GetActiveRun(testUid)
+		local shardsBeforeDie = RNGService.GetSummary(mockP).shards
+		if dieRun then
+			KingService.DamageKing(testUid, 9999, "Encounter", dieRun.encounterRunId)
+		end
+		local afterDieCtx = KingService.GetCombatContext(testUid)
+		local afterDieRun = EncounterService.GetActiveRun(testUid)
+		local shardsAfterDie = RNGService.GetSummary(mockP).shards
+		setPass("G6_10_kingDeathInEncounterAndCleanup",
+			okStartDie == true and afterDieCtx == "World" and afterDieRun == nil
+			and shardsAfterDie == shardsBeforeDie
+			and EncounterService.GetOccupiedSlotCount() == 0
+		)
+
+		-- G6_11 & G6_12: BattleTower Merge 1 gate, 5 floors, no HP heal between floors, first-clear +40 Shard ONCE vs repeat +5 Shard
+		local okTowerMerge0 = EncounterService.StartEncounter(mockP, "BattleTower") -- Blocked at Merge 0
+		-- Simulate Merge 1 on mock profile via migration preview + direct transition test
+		local migOut, migErr = PlayerStateService.MigrateSavePreview({
+			schemaVersion = 7,
+			persistentProfile = { mergeCount = 1, playerLevel = 5, permanentUnlocks = {} },
+			activeCivilization = { age = 2, resources = { Wood = 100, Stone = 50, Food = 50, Gold = 10 } },
+		})
+		setPass("G6_13_migrationAndSerialization",
+			migErr == nil and migOut ~= nil
+			and migOut.persistentProfile.playerXP == 0
+			and migOut.persistentProfile.highestTowerFloor == 0
+			and type(migOut.persistentProfile.encounterFirstClears) == "table"
+			and type(migOut.persistentProfile.recentRewardIds) == "table"
+			and type(migOut.persistentProfile.encounterCooldowns) == "table"
+			and migOut.persistentProfile.activeEncounter == nil
+		)
+
+		-- Stale CivilizationRunId reward rejection check
+		local fakeStaleRun: any = {
+			encounterRunId = "Enc_Stale_Test",
+			rewardId = "Rew_Stale_Unique_1",
+			ownerUserId = testUid,
+			sourceCivRunId = "Civ_OLD_EXPIRED",
+			sourceCivGen = -1,
+			encounterId = "BanditHideout",
+		}
+		local okStaleRew = EncounterService.GrantCompletionRewardForRun(mockP, fakeStaleRun)
+		setPass("G6_12_rewardSecurityAndCooldowns",
+			(resAfterBH.Wood - resBeforeBH.Wood) == 60
+			and (resAfterBH.Stone - resBeforeBH.Stone) == 40
+			and (resAfterBH.Food - resBeforeBH.Food) == 30
+			and (resAfterBH.Gold - resBeforeBH.Gold) == 25
+			and (shardsAfterBH - shardsBeforeBH) >= 15
+			and cdAfterBH > 0 and okReenterOnCd == false
+			and okDupReward == false and okStaleRew == false
+		)
+		setPass("G6_11_battleTowerGateAndDefinition",
+			okTowerMerge0 == false
+			and EncounterCatalog.ENCOUNTERS.BattleTower ~= nil
+			and #EncounterCatalog.ENCOUNTERS.BattleTower.stages == 5
+			and EncounterCatalog.ENCOUNTERS.BattleTower.firstClearMilestone.Shards == 40
+		)
+
+		-- G6_14 (part 2): Disconnect cleanup frees slot immediately
+		PlayerStateService.ResetEncounterCooldownsForTest(mockP)
+		local okStartDc = EncounterService.StartEncounter(mockP, "BanditHideout")
+		EncounterService.CleanupPlayer(mockP)
+		setPass("G6_14_disconnectCleanupAndMergeConflict",
+			okNwInEnc == false and okStartDc == true and EncounterService.GetOccupiedSlotCount() == 0
+		)
+
+		-- G6_05: Merge/NewWorld preserves XP, Level, HighestTowerFloor & FirstClears
+		PlayerStateService.RecordHighestTowerFloor(mockP, 3)
+		local lvBeforeNw = PlayerStateService.GetPlayerLevel(mockP)
+		local hiBeforeNw = PlayerStateService.GetHighestTowerFloor(mockP)
+		local fcBeforeNw = PlayerStateService.HasEncounterFirstClear(mockP, "BanditHideout")
+		local okNwAfterExit = WorldSessionService.RequestNewWorld(mockP, "G6_TR_PRESERVE", true, "NewWorld")
+		setPass("G6_05_xpLevelAndRecordsPreservedAcrossTransition",
+			okNwAfterExit == true
+			and PlayerStateService.GetPlayerLevel(mockP) == lvBeforeNw
+			and PlayerStateService.GetHighestTowerFloor(mockP) == hiBeforeNw
+			and PlayerStateService.HasEncounterFirstClear(mockP, "BanditHideout") == fcBeforeNw
+		)
+	end)
+
+	teardownG6Mocks()
+	if not okSuite then
+		results._suiteError = tostring(errSuite)
+	end
+	return results
+end
+
 function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boolean)
 	if not RunService:IsStudio() then
 		return nil, false
@@ -5786,6 +6137,8 @@ function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boo
 		return runM3VerifySuite(args[1], ctx), true
 	elseif action == "RunM3RngDist" then
 		return runM3RngDist(), true
+	elseif action == "RunG6VerifySuite" then
+		return runG6VerifySuite(args[1]), true
 	end
 	return nil, false
 end

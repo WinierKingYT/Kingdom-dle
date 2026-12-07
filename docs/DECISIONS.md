@@ -282,3 +282,25 @@
   2. **Skill Kapsam Ayrımı:** `TowerEngineering` tüm savunma kulelerine (`ArcherTower` + `MageTower`), `ArcaneEngineering` yalnızca `MageTower`'a, `MagicMastery` yalnızca `Mage`'e, `ArcheryDamage` yalnızca `Archer`'a toplamsal olarak uygulanır.
   3. **Kapasite & Yoğunluk Notu:** `MageTower` (`maks 2`) ile `ArcherTower` (`maks 2`) ayrı temel kapasiteler kullanır (aynı türün varyantları kendi kapasitesini paylaşır); ileride küresel savunma kulesi limiti ihtiyacı `TEST_BACKLOG.md`'ye kaydedildi.
   4. **Offline Doğrulama Politikası:** M3'te Studio Play başlatılmadı; `rojo build`, statik taramalar ve Python offline 10k RNG/AoE/DPS analizleri çalıştırılıp tüm Studio Play testleri `docs/TEST_BACKLOG.md`'ye kaydedildi.
+
+## DEC-040: G6.0 Kral Yetenekleri, Kalıcı XP/Level & `CombatContext` İzolasyonu
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **Sunucu Otoriteli Yetenekler & AoE Paylaşımı:** `Config.KING_ABILITIES` (`BasicAttack`, `HeavyAttack`, `Dash`, `AreaStrike`, `Guard`) tamamen sunucu otoritelidir. `AreaStrike` yeni savaş motoru yerine doğrudan M3 `CombatService.ApplyAreaDamage` ve ortak `CombatService.SelectAreaSecondaryTargets` seçicisini kullanır.
+  2. **Kalıcı Seviye & Sınırlı Bonus:** `PersistentProfile.playerXP` geriye uyumlu olarak Schema v7'ye eklendi; seviye bonusu temel kral hasarı ve maksimum cana `+%0.5/seviye` (üst sınır `%25`) uygulanır. Yalnızca aktif kral öldürmesi ve Encounter'lar XP verir; asker/kule öldürmeleri sınırsız pasif XP üretmez.
+  3. **Savaş Bağlamı & Güvenli İyileşme Politikası:** `KingService.GetWorldPosition` Encounter içindeyken `nil` dönerek açık dünya mob aggro'sunu tamamen keser. Ücretsiz tam iyileştirme yapılmaz; yalnızca açık dünya güvenli köyünde `5 HP/sn` sınırlı iyileşme tanımlıdır.
+
+## DEC-041: G6.1–G6.2 Ortak `EncounterService`, İzole Arena Slotları, Boss Yetenekleri & Savaş Kulesi
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **Fiziksel İzolasyon (Cross-Server Olmadan):** `EncounterCatalog.ARENA` açık dünya `[-180, 180]` sınırları dışında `4` katı duvarlı arena slotu (`X = 480 + (slot-1)*120`) tahsis eder; `NavigationService` açık dünya sınırları değişmez, `CameraController` yalnızca kral arenadayken (`X > 250`) takibi açar.
+  2. **Veri Odaklı Ortak Boss Yetenekleri:** `GroundSlam` (`1 sn` uyarı, `6 stud`, `18` hasar, `8 sn` CD, darbe anında canlı kral konumu kontrolü) ve `Enrage50` (`%50` HP altında tek seferlik güçlenme) hem `BanditLeader` hem `TowerGuardian` için tek paylaşılan motorla çalışır.
+  3. **Başlangıç Ekipmanı Solo Oynanabilirliği (Bölüm 8):** Analitik kontrol sonrası başlangıç ekipmanlı solo oyuncunun aynı karede 4 düşmandan eşzamanlı darbe almaması için `BanditHideout` Aşama 1–2 spawn mesafeleri kademelendirildi ve düşman açılış saldırı zamanlayıcıları (`0.6 + (idx-1)*0.45 sn`) ayrıştırıldı.
+  4. **Merge/NewWorld Çakışma Koruması:** `WorldSessionService.SetActiveEncounterChecker` ile aktif karşılaşma sürerken `NewWorld` ve `Merge` reddedilir.
+
+## DEC-042: G6.3 Ödül Güvenliği, Kalıcılık Sınırları & Shard Arbitrajı Notu
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **İdempotent Ödül & Kalıcı Cooldown:** `PersistentProfile` geriye uyumlu olarak `highestTowerFloor`, `encounterFirstClears`, `recentRewardIds` (son `32` ödül kimliği) ve `encounterCooldowns` (`os.time() + 120`) alanlarıyla genişletildi. Encounter düşmanları açık dünya ganimeti düşürmez; tamamlama ödülü yalnızca `RewardPending → Rewarded` yolundan oturum, `CivilizationRunId`/`civGen` ve `rewardId` doğrulamasıyla tek kez verilir.
+  2. **Kalıcılık Sınırı (Açık Risk):** Tamamlama sonrası tek oyuncu kaydına mevcut `PlayerStateService.SavePlayer(player, false)` (`UpdateAsync`) tetiklenir. `UpdateAsync` dönmeden hemen önce sunucu ani çökmesi durumunda bellekte verilen ödül ile DataStore kaydı arasında dar bir tutarsızlık penceresi teorik olarak kalır; büyük yeni transaction motoru yazılmadı ve tüm üretim güvenlik bayrakları (`ALLOW_NEW_WORLD_IN_PROD`, `ALLOW_MERGE_IN_PROD`, `ALLOW_ARCHER_TOWER`, `STUDIO_TEST_UNLOCK_BYPASS`) kapalı tutuldu.
+  3. **Shard Arbitrajı Denge Notu:** Geçici değerlerle `BanditHideout` tekrarı `15 Shard / ~2.5 dk` (`~6.0 Shard/dk`), `BattleTower` tekrarı `5 Shard / ~2.75 dk` (`~1.82 Shard/dk`) üretmektedir. Sonraki denge revizyonunda `BanditHideout` tekrar Shard miktarı (ör. ilk temizleme `15`, tekrar `5–8`) canlı veriye göre gözden geçirilmelidir.

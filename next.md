@@ -3,14 +3,15 @@
 **Son Güncelleme:** 2026-12-07  
 **Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1`  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **M3 Uygulandı (`M3.0` `9cbe106`, `M3.1` `c3f3fdb`, `M3.2` Commit #3): `Merge 2 → 3` (Merge 4 kapalı), `MageAcademy`, `Mage`, paylaşılan `ApplyAreaDamage` AoE sistemi, M2 menzilli/LoS/kule oturum düzeltmeleri, `MageTower`, `MageBanner` & `MageTowerBanner`, Military Skill Tree (`MagicMastery`, `ArcaneEngineering`) ve offline kontroller tamamlandı.** Canlı Studio Play doğrulamaları `docs/TEST_BACKLOG.md`'ye kaydedildi; G6'ya geçmeden önce kullanıcı incelemesi bekleniyor.
+**Genel Durum:** **G6 Uygulandı (`G6.0` `9a32872`, `G6.1` `3b59674`, `G6.2` `519fae0`, `G6.3` Commit #4): Aktif Kral yetenekleri (`BasicAttack`, `HeavyAttack`, `Dash`, `AreaStrike`, `Guard`), kalıcı XP/Level (`1..50`, maks `+%25`), `CombatContext` izolasyonu, ortak `EncounterService` (`4` arena slotu), `BanditHideout`, ortak boss yetenekleri (`GroundSlam`, `Enrage50`), 5 katlı `BattleTower`, ödül güvenliği & kalıcılık, minimum UI ve `RunG6VerifySuite` tamamlandı.** M3 ve G6 canlı Studio Play doğrulamaları `docs/TEST_BACKLOG.md`'ye kaydedildi; G7'ye geçmeden önce kullanıcı incelemesi bekleniyor.
 
 ---
 
-## 1. Güncel Kaynak Dosya Envanteri (`src/` — 26 Luau Script)
+## 1. Güncel Kaynak Dosya Envanteri (`src/` — 28 Luau Script)
 
 - **Paylaşılan (`src/ReplicatedStorage/Shared/`):**
-  - `ContentCatalog.luau` — Birleşik veri odaklı içerik kataloğu (`KeepVariant`, `King`, `WorkerVariant`, `SoldierVariant` [Piyade/Süvari/Okçu], `BuildingVariant` [Ev/Kamp/Okçu Kulesi], `Weapon`, `Armor`), 7 nadirlik kademesi (`Common..Secret`), 11 RNG tablosu (`ArcherBanner` & `ArcherTowerBanner` dahil), veri odaklı `GetDefaultSoldierVariant`/`GetDefaultBuildingVariant` ve saf `IsContentEligible` / `GetEligibleTableEntries` / `ComputeTableOdds` / `PickWeightedEntry` yardımcıları.
+  - `ContentCatalog.luau` — Birleşik veri odaklı içerik kataloğu (M3 `MageBanner`/`MageTowerBanner` dahil).
+  - `EncounterCatalog.luau` — G6 izole arena slotları (`4`), `Bandit`/`EliteBandit`/`BanditLeader`/`TowerGuardian`, ortak `BOSS_ABILITIES` (`GroundSlam`, `Enrage50`), `BanditHideout` ve 5 katlı `BattleTower`.
   - `Config.luau` — `WORLD_BOUNDS`, `CURRENCIES`, `STARTING_RESOURCES`, `PASSIVE_INCOME`, `REGIONS`, `PROTECTED_ROADS`, `BUILDINGS` (`House` Lv.1–3, `Barracks`, `Stable` 2×2 `MinMerge=1`, `ArcheryRange` 2×2 `MinMerge=2`, `LumberCamp`/`MiningCamp`, `ArcherTower` `MinMerge=2`), `PROTOTYPE_ACCESS` (`ALLOW_ARCHER_TOWER = false`, `STUDIO_TEST_UNLOCK_BYPASS = false`), `WORLD_SESSION` (`ALLOW_NEW_WORLD_IN_PROD = false`, `ALLOW_MERGE_IN_PROD = false`), `MERGE_TIERS[1..2]`, `CAMP_GUARD`, `CAMP_THREAT`, `WORKER`, `RESOURCE_TYPES`, `OFFLINE`, `SOLDIER_TYPES` (`Infantry`, `Cavalry`, `Archer` → `ArcheryRange`), `ENEMIES`, `KING_COMBAT`, `RNG` (`ContentCatalog` köprüsü), `SKILL_CATEGORIES`, `SKILLS` (`MiningSpeed`, `ArcheryDamage`, `TowerEngineering` dahil).
   - `GridMath.luau` — 12×12 plot grid koordinat dönüşümleri.
   - `UnitCommands.luau` — Ortak emir sözleşmesi (`Move`, `Gather`, `Attack`, `Stop`, `Return`, `HoldPosition`, `ResumeAuto`).
@@ -30,8 +31,9 @@
   - `Services/RNGService.luau` — Sertleştirilmiş `RollTable` (`ValidateTableDef`, zorunlu `requestId`, `tableId:civGen:requestId` dedup, oturum/geçiş koruması), evrensel `UnlockWithShards`, `EquipKing`, bilinmeyen koleksiyon kimliği koruması.
   - `Services/PlayerStateService.luau` — `SCHEMA_VERSION = 7` (`activeKing` + `savedWorkers[i].workerVariantId` dahil), `Committed | DefinitiveFailure | Unknown` atomik geçiş, salt-okunur `UpdateAsync` doğrulama, atomik offline Food damgası, `civGenerations`, `IdleKingdoms_Studio_V1` izolasyonu.
   - `Services/WorldSessionService.luau` — Mantıksal `WorldRunId` / `CivilizationRunId` koordinasyonu, oyuncu bazlı tam dondurma, `Unknown` & post-commit init kurtarması, ortak `NewWorld` & `ExecuteMergeTransition` hattı.
-  - `Services/MergeService.luau` — Veri odaklı çok seviyeli Merge (`0 → 1 → 2`, `Merge 3` kapalı) gereksinim değerlendirme, zorunlu `expectedSourceCivId` doğrulaması ve atomik Merge koordinasyonu.
-  - `Services/StudioTestSuite.luau` — Studio-only izole P2.1..M1, G5 (`G5-T01..T32`, `G5.3`, `G5.4`) ve M2 (`RunM2VerifySuite`, `RunM2RngDist`, `RunM2BalanceCompare`, `RunM2Perf60s`) doğrulama modülü.
+  - `Services/MergeService.luau` — Veri odaklı çok seviyeli Merge (`0 → 1 → 2 → 3`, `Merge 4` kapalı).
+  - `Services/EncounterService.luau` — G6 ortak Dungeon & BattleTower koordinasyonu, izole arena/düşman yaşam döngüsü, boss yetenekleri ve idempotent ödül güvenliği.
+  - `Services/StudioTestSuite.luau` — Studio-only izole P2.1..M3 ve G6 (`RunG6VerifySuite`) doğrulama modülü.
 - **İstemci (`src/StarterPlayer/StarterPlayerScripts/`):**
   - `CameraController.client.luau` — İzometrik `Scriptable` kamera, Kral takip (`K`) ve köy ziyareti.
   - `InputController.client.luau` — Basit + RTS kutu seçimi, sağ tık emirler, `Stable`/`ArcheryRange` 2×2, kamp & `ArcherTower` varyant aktarımı + dinamik menzil önizlemesi, Kral `WASD/E/F`.
@@ -43,5 +45,5 @@
 
 ## 2. Onaylanan Sıradaki Aşamalar (Kullanıcı Onayı Bekleniyor)
 
-1. **Kapsamlı Canlı Roblox Studio Play Doğrulama Oturumu (`docs/TEST_BACKLOG.md`: `RunM3VerifySuite`, `RunM3RngDist`, tüm regresyonlar ve 60 sn NPC performansı).**
-2. **Denge Revizyonu (Shard arbitrajı, Merge erişim süreleri, kule yoğunluğu, kamp kesintisi) / G6** *(kendiliğinden başlatılmayacak, kullanıcı onayı bekleniyor)*.
+1. **Kapsamlı Canlı Roblox Studio Play Doğrulama Oturumu (`docs/TEST_BACKLOG.md`: `RunM3VerifySuite`, `RunM3RngDist`, `RunG6VerifySuite`, tüm regresyonlar, gerçek DataStore çıkış-giriş ve 60 sn NPC/Encounter performansı).**
+2. **Denge Revizyonu (BanditHideout & ucuz banner Shard arbitrajı, solo Dungeon dengesi, kule yoğunluğu) / G7** *(kendiliğinden başlatılmayacak, kullanıcı onayı bekleniyor)*.

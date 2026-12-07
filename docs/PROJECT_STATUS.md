@@ -623,3 +623,27 @@
 ### C. Ertelenen Testler & Açık Riskler
 - Çalışma politikası (Bölüm 1) gereği canlı Roblox Studio Play başlatılmadı. `RunM3VerifySuite`, `RunM3RngDist`, uyarlanmış `RunM2VerifySuite`, tüm önceki regresyonlar (`P2..G5.4`), 60 sn canlı NPC performansı ve gerçek DataStore giriş-çıkışı [TEST_BACKLOG.md](TEST_BACKLOG.md) dosyasına kaydedildi.
 - **Açık Riskler:** Luau çalışma zamanı sözdizimi/tip veya Roblox `workspace:Raycast` kenar durumları canlı Studio Play çalıştırılana kadar tam doğrulanmamış kabul edilir; `ArcherTower` (`2`) + `MageTower` (`2`) toplam `4` kule yoğunluğu ileride küresel savunma sınırı gerektirebilir. Tüm M3 değerleri `provisional = true` olarak işaretlenmiştir.
+
+---
+
+## 30. G6 Active King Gameplay, Dungeon & Battle Tower Geliştirme & Offline Doğrulama Sonuçları (2026-12-07)
+
+### A. Commit Yapısı, Rojo Derleme & Statik Kontroller
+- **G6.0 (`9a32872`):** `Config.KING_ABILITIES`, `Config.PLAYER_LEVEL`, `PlayerStateService` kalıcı `playerXP`/seviye artışı (çoklu seviye, maks Lv.50, sıfır ücretsiz iyileştirme), `ModifierService.GetKingEffectiveStats`, `KingService` (`CombatContext` `World|Encounter`, 5 yetenek, `Guard` %50 DR, `Dash` engel/sınır kontrolü, sınırlı güvenli köy iyileşmesi), `CombatService.SelectAreaSecondaryTargets` & aktif Kral-only XP kancası (`rojo build` OK).
+- **G6.1 (`3b59674`):** `EncounterCatalog.luau`, `EncounterService.luau` (4 izole arena slotu, durum makinesi, sahiplik/izolasyon, `BanditHideout` 3 aşama), `WorldSessionService` aktif encounter çakışma reddi, `Bootstrap` Encounter Remote'ları (`rojo build` OK).
+- **G6.2 (`519fae0`):** Ortak `BOSS_ABILITIES` (`GroundSlam` 1 sn uyarı + canlı konum kontrolü, `Enrage50` tek seferlik faz), `TowerGuardian`, 5 katlı `BattleTower` (Merge 1 + Çağ 2, katlar arası can dolmaz, `Sonraki Kat` / `Güvenli Çıkış`), `PersistentProfile.highestTowerFloor` (`rojo build` OK).
+- **G6.3 (Commit #4):** İdempotent ödül yerleşimi (`BanditHideout`, `BattleTower` kat/ilk tamamlama `+40 Shard` + ekipman vs tekrar `+5 Shard`), `encounterFirstClears`/`recentRewardIds`/`encounterCooldowns` (`120 sn`), minimum istemci UI (`HUDController` yetenek çubuğu & `EncounterPanel`, `CameraController` arena takibi), `StudioTestSuite.RunG6VerifySuite` (`G6_00..G6_15`) ve dokümanlar.
+- **Derleme & Statik Sonuç:** `rojo build default.project.json -o KingdomIdle.rbxlx` → OK · `28` Luau scriptinde `DUP_COUNT = 0` · 4 üretim güvenlik bayrağı kapalı (`4/4`).
+
+### B. Offline Analitik Değerlendirme *(Python — canlı Luau/Studio çalışma zamanı değildir)*
+- **Kral DPS & Seviye Etkisi (Temel + Ağır Darbe + Alan Vuruşu):**
+  - Başlangıç (`WoodenSword/LeatherArmor`, Lv.1, `+0%`): `100 HP`, `18` Hasar → `24.83` tek-hedef / `27.03` 3-hedef DPS.
+  - Orta (`IronSword/IronArmor`, Lv.10, `+4.5%`): `134 HP`, `27` Hasar, `2` Sav → `37.42` / `40.62` DPS.
+  - İleri (`RoyalSword/RoyalArmor`, Lv.50, `+24.5%`): `195 HP`, `40` Hasar, `4` Sav → `55.33` / `60.13` DPS.
+- **Analitik Solo Oynanabilirlik (`BanditHideout` & `BattleTower`):** Sabit kafa-kafaya duruşta başlangıç ekipmanı yüksek hasar aldığından (`~129.9` vs `100 HP` sabit duruşta) Bölüm 8 gereği `BanditHideout` Aşama 1–2 spawn mesafeleri kademelendirildi ve başlangıç vuruş zamanlayıcıları (`0.6 + (idx-1)*0.45 sn`) ayrıştırıldı; `Iron` ekipman/Lv.10 ile `BanditHideout` `~18.3 sn / ~60.4 hasar`, `BattleTower` 5 kat `~24.6 sn / ~88.1 hasar` tahmin edilir (ölçülmemiş analitik tahmin, gerçek oyuncu süresi değildir).
+- **XP Eğrisi (`100 + 50×(lv-1)`):** Lv.2 `100 XP`, Lv.5 `700 XP`, Lv.10 `2.700 XP`, Lv.20 `10.450 XP`, Lv.50 `63.700 XP`.
+- **Tekrar Ödülleri vs AFK (Çağ 2 `3×Lv.2 Ev` = `30 Gold/dk`, `6` işçi `~180` kaynak/dk, `0` Shard/XP):** `BanditHideout` tekrar (`~2.5 dk` döngü): `24W/16S/12F/10G/dk`, `6.0 Shard/dk`, `40 XP/dk`; `BattleTower` tekrar (`~2.75 dk` döngü): `26.9W/22.5S/22.5F/18.2G/dk`, `1.82 Shard/dk`, `49.5 XP/dk`.
+
+### C. Ertelenen Doğrulamalar & Açık Riskler
+- Çalışma politikası (Bölüm 1) gereği Studio Play başlatılmadı; `RunG6VerifySuite` (`G6_00..G6_15`), canlı Raycast `Dash` testi, gerçek DataStore çıkış-giriş turu ve canlı NPC/Boss performansı [TEST_BACKLOG.md](TEST_BACKLOG.md) dosyasına eklendi.
+- **Açık Riskler:** Canlı Luau çalışma zamanı/Raycast doğrulaması beklemede; `SavePlayer` (`UpdateAsync`) öncesi ani sunucu çökmesinde dar ödül-kalıcılık penceresi; `BanditHideout` tekrar Shard hızı (`6.0/dk` vs `BattleTower` `1.82/dk`) arbitraj riski; tüm G6 değerleri `provisional = true`.

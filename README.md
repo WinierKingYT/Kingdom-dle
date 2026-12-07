@@ -2,9 +2,9 @@
 
 RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2.5D çok oyunculu köy kurma, açık dünya kaynak/kamp yönetimi, askeri otomasyon ve medeniyet geliştirme oyunu prototipi.
 
-- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-039`) · [TEST_BACKLOG.md](docs/TEST_BACKLOG.md)
-- **Güncel Aşama:** **M3 Uygulandı (`M3.0`–`M3.2`: `Merge 2 → 3`, `MageAcademy`, `Mage`, Ortak Sunucu AoE Alan Hasarı, M2 Ranged/LoS/Oturum Düzeltmeleri, `MageTower`, `MageBanner` & `MageTowerBanner`, Military Skill Tree `MagicMastery`/`ArcaneEngineering`)** — `rojo build` + statik/offline kontroller tamamlandı; canlı Studio Play doğrulaması [TEST_BACKLOG.md](docs/TEST_BACKLOG.md)'ye kaydedildi.
-- **Sıradaki Aşama:** **Kapsamlı Studio Play Doğrulama Oturumu (M3 + Regresyon + 60 sn Perf) / Denge Revizyonu / G6** *(kullanıcı onayıyla başlatılacak)*.
+- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-042`) · [TEST_BACKLOG.md](docs/TEST_BACKLOG.md)
+- **Güncel Aşama:** **G6 Uygulandı (`G6.0`–`G6.3`: Aktif Kral Yetenekleri, Kalıcı XP/Level, `CombatContext`, Ortak `EncounterService`, `BanditHideout`, Boss Yetenekleri `GroundSlam`/`Enrage50`, 5 Katlı `BattleTower`, Ödül Güvenliği & Minimum UI)** — `rojo build` + statik/offline kontroller tamamlandı; M3 & G6 canlı Studio Play doğrulamaları [TEST_BACKLOG.md](docs/TEST_BACKLOG.md)'ye kaydedildi.
+- **Sıradaki Aşama:** **Kapsamlı Studio Play Doğrulama Oturumu (M3 + G6 + Regresyon + 60 sn Perf) / Denge Revizyonu / G7** *(kullanıcı onayıyla başlatılacak)*.
 
 ## Temel Sistemler
 
@@ -32,13 +32,14 @@ RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2
    - **Mod & Paneller:** `Mod: Basit / RTS`, `[İnşa]`, `[İşçiler]` (varyant seçici dahil), `[Ordu]`, `[Yetenekler]`, `[Koleksiyon]`, `[RNG]`, `[Ekipman]`, `[Rekabet]`, `[Dünya]`, `[Merge]`, kamp tıklayınca `CampPanel`.
 3. **İki oyunculu & Mobil Test:** `Test → Clients and Servers → 2 Players` ve `Test → Device`.
 
-## Proje Yapısı (`src/` — 26 Script)
+## Proje Yapısı (`src/` — 28 Script)
 
 ```text
 src/
   ReplicatedStorage/Shared/
-    ContentCatalog.luau        # G5 birleşik RNG & Koleksiyon kataloğu, nadirlikler ve oran/çekiliş yardımcıları
-    Config.luau                # Dünya, bina, kaynak, ekonomi, RNG köprüsü, Skill Tree, W4-M1 tanımları
+    ContentCatalog.luau        # G5/M2/M3 birleşik RNG & Koleksiyon kataloğu
+    EncounterCatalog.luau      # G6 izole arena slotları, düşmanlar, boss yetenekleri, BanditHideout & BattleTower
+    Config.luau                # Dünya, bina, kaynak, ekonomi, kral yetenekleri, XP/Level, Skill Tree & Merge tanımları
     GridMath.luau              # 12x12 yerel grid <-> dünya koordinat dönüşümleri
     UnitCommands.luau          # Ortak birim emir sözleşmesi ve doğrulama
   ServerScriptService/
@@ -58,8 +59,9 @@ src/
       RNGService.luau          # Genel Roll tabloları, Shard açma ve ekipman kuşanma
       PlayerStateService.luau  # Schema v7 DataStore (PersistentProfile + ActiveCivilization), migration & Studio izolasyonu
       WorldSessionService.luau # Mantıksal WorldRunId/CivilizationRunId, oyuncu bazlı dondurma & atomik geçiş hattı
-      MergeService.luau        # M1 Merge 0->1 hedef değerlendirme, açılımlar & güvenli Merge koordinasyonu
-      StudioTestSuite.luau     # Studio-only izole P2.1..W6/M1/G5 kabul, performans & RNG dağılım test modülü
+      MergeService.luau        # M1–M3 Merge 0->1->2->3 hedef değerlendirme & güvenli Merge koordinasyonu
+      EncounterService.luau    # G6 ortak Dungeon & BattleTower koordinasyonu, boss yetenekleri & ödül güvenliği
+      StudioTestSuite.luau     # Studio-only izole P2.1..M3 & G6 kabul, performans & RNG dağılım test modülü
   StarterPlayer/StarterPlayerScripts/
     CameraController.client.luau
     InputController.client.luau

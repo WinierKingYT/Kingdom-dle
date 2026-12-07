@@ -114,18 +114,18 @@ EncounterCatalog.ENCOUNTERS = {
 			[1] = {
 				name = "Aşama 1 · Haydut Nöbetçileri",
 				spawns = {
-					{ defId = "Bandit", offset = Vector3.new(-10, 0.5, -10) },
-					{ defId = "Bandit", offset = Vector3.new(0, 0.5, -14) },
-					{ defId = "Bandit", offset = Vector3.new(10, 0.5, -10) },
+					{ defId = "Bandit", offset = Vector3.new(-10, 0.5, -6) },
+					{ defId = "Bandit", offset = Vector3.new(10, 0.5, -12) },
+					{ defId = "Bandit", offset = Vector3.new(0, 0.5, -18) },
 				},
 			},
 			[2] = {
 				name = "Aşama 2 · Elit Muhafızlar",
 				spawns = {
-					{ defId = "Bandit", offset = Vector3.new(-12, 0.5, -10) },
-					{ defId = "Bandit", offset = Vector3.new(12, 0.5, -10) },
-					{ defId = "Bandit", offset = Vector3.new(-5, 0.5, -15) },
-					{ defId = "EliteBandit", offset = Vector3.new(5, 0.5, -15) },
+					{ defId = "Bandit", offset = Vector3.new(-11, 0.5, -6) },
+					{ defId = "Bandit", offset = Vector3.new(11, 0.5, -10) },
+					{ defId = "Bandit", offset = Vector3.new(-6, 0.5, -16) },
+					{ defId = "EliteBandit", offset = Vector3.new(6, 0.5, -20) },
 				},
 			},
 			[3] = {

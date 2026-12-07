@@ -31,6 +31,9 @@ export type PersistentProfile = {
 	playerLevel: number,
 	playerXP: number,
 	highestTowerFloor: number,
+	encounterFirstClears: { [string]: boolean },
+	recentRewardIds: { string },
+	encounterCooldowns: { [string]: number },
 	permanentUnlocks: { [string]: boolean },
 }
 
@@ -53,6 +56,49 @@ local persistentProfiles: { [number]: PersistentProfile } = {}
 local activeCivMeta: { [number]: ActiveCivMeta } = {}
 local lastTransitions: { [number]: { id: string?, reason: string?, recentIds: { string }? } } = {}
 local MAX_RECENT_TRANSITION_IDS = 12
+local MAX_RECENT_REWARD_IDS = 32
+
+local function normalizeRecentRewardIds(rawList: any): { string }
+	local out: { string } = {}
+	local seen: { [string]: boolean } = {}
+	if type(rawList) == "table" then
+		for _, v in ipairs(rawList) do
+			if type(v) == "string" and v ~= "" and not seen[v] then
+				seen[v] = true
+				table.insert(out, v)
+			end
+		end
+	end
+	while #out > MAX_RECENT_REWARD_IDS do
+		table.remove(out, 1)
+	end
+	return out
+end
+
+local function sanitizeFirstClears(raw: any): { [string]: boolean }
+	local out: { [string]: boolean } = {}
+	if type(raw) == "table" then
+		for k, v in pairs(raw) do
+			if type(k) == "string" and k ~= "" and v == true then
+				out[k] = true
+			end
+		end
+	end
+	return out
+end
+
+local function sanitizeEncounterCooldowns(raw: any): { [string]: number }
+	local out: { [string]: number } = {}
+	if type(raw) == "table" then
+		for k, v in pairs(raw) do
+			local ts = tonumber(v)
+			if type(k) == "string" and k ~= "" and ts and ts == ts and ts > 0 then
+				out[k] = math.floor(ts)
+			end
+		end
+	end
+	return out
+end
 
 local function normalizeRecentTransitionIds(rawList: any, lastId: string?): { string }
 	local out: { string } = {}
@@ -158,6 +204,9 @@ local function ensureProfileDefaults(prof: any)
 	prof.playerLevel = math.clamp(math.floor(tonumber(prof.playerLevel) or 1), 1, maxLv)
 	prof.playerXP = if prof.playerLevel >= maxLv then 0 else math.max(0, math.floor(tonumber(prof.playerXP) or 0))
 	prof.highestTowerFloor = math.max(0, math.floor(tonumber(prof.highestTowerFloor) or 0))
+	prof.encounterFirstClears = sanitizeFirstClears(prof.encounterFirstClears)
+	prof.recentRewardIds = normalizeRecentRewardIds(prof.recentRewardIds)
+	prof.encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns)
 	if type(prof.permanentUnlocks) ~= "table" then
 		prof.permanentUnlocks = {}
 	end
@@ -448,6 +497,104 @@ function PlayerStateService.RecordHighestTowerFloor(player: Player, floor: numbe
 	return false
 end
 
+function PlayerStateService.HasEncounterFirstClear(player: Player, milestoneId: string): boolean
+	local prof = persistentProfiles[player.UserId]
+	return prof ~= nil and type(milestoneId) == "string" and prof.encounterFirstClears ~= nil and prof.encounterFirstClears[milestoneId] == true
+end
+
+function PlayerStateService.MarkEncounterFirstClear(player: Player, milestoneId: string): boolean
+	if not PlayerStateService.IsSessionActive(player) or PlayerStateService.IsTransitionUnknown(player) then
+		return false
+	end
+	if type(milestoneId) ~= "string" or milestoneId == "" then
+		return false
+	end
+	local prof = persistentProfiles[player.UserId]
+	if not prof then
+		return false
+	end
+	prof.encounterFirstClears = prof.encounterFirstClears or {}
+	if prof.encounterFirstClears[milestoneId] then
+		return false
+	end
+	prof.encounterFirstClears[milestoneId] = true
+	return true
+end
+
+function PlayerStateService.HasProcessedRewardId(player: Player, rewardId: string): boolean
+	if type(rewardId) ~= "string" or rewardId == "" then
+		return false
+	end
+	local prof = persistentProfiles[player.UserId]
+	if not prof or type(prof.recentRewardIds) ~= "table" then
+		return false
+	end
+	for _, oldId in ipairs(prof.recentRewardIds) do
+		if oldId == rewardId then
+			return true
+		end
+	end
+	return false
+end
+
+function PlayerStateService.RecordProcessedRewardId(player: Player, rewardId: string): boolean
+	if not PlayerStateService.IsSessionActive(player) or PlayerStateService.IsTransitionUnknown(player) then
+		return false
+	end
+	if type(rewardId) ~= "string" or rewardId == "" or #rewardId > 80 then
+		return false
+	end
+	local prof = persistentProfiles[player.UserId]
+	if not prof then
+		return false
+	end
+	prof.recentRewardIds = prof.recentRewardIds or {}
+	for _, oldId in ipairs(prof.recentRewardIds) do
+		if oldId == rewardId then
+			return false
+		end
+	end
+	table.insert(prof.recentRewardIds, rewardId)
+	while #prof.recentRewardIds > MAX_RECENT_REWARD_IDS do
+		table.remove(prof.recentRewardIds, 1)
+	end
+	return true
+end
+
+function PlayerStateService.GetEncounterCooldownRemaining(player: Player, encounterId: string): number
+	local prof = persistentProfiles[player.UserId]
+	if not prof or type(prof.encounterCooldowns) ~= "table" or type(encounterId) ~= "string" then
+		return 0
+	end
+	local expiresAt = tonumber(prof.encounterCooldowns[encounterId]) or 0
+	return math.max(0, expiresAt - os.time())
+end
+
+function PlayerStateService.SetEncounterCooldown(player: Player, encounterId: string, durationSec: number)
+	if not PlayerStateService.IsSessionActive(player) or PlayerStateService.IsTransitionUnknown(player) then
+		return
+	end
+	if type(encounterId) ~= "string" or encounterId == "" or type(durationSec) ~= "number" or durationSec <= 0 then
+		return
+	end
+	local prof = persistentProfiles[player.UserId]
+	if not prof then
+		return
+	end
+	prof.encounterCooldowns = prof.encounterCooldowns or {}
+	prof.encounterCooldowns[encounterId] = os.time() + math.floor(durationSec)
+end
+
+function PlayerStateService.ResetEncounterCooldownsForTest(player: Player)
+	if not RunService:IsStudio() then
+		return
+	end
+	local prof = persistentProfiles[player.UserId]
+	if prof then
+		prof.encounterCooldowns = {}
+	end
+end
+
 -- G6.0 Persistent XP & Level progression (supports multi-level-up & max level cap; never heals King HP)
 function PlayerStateService.AddPlayerXP(player: Player, amount: number, _source: string?): (boolean, string?, { xpGained: number, levelsGained: number, playerLevel: number, playerXP: number, nextLevelXP: number }?)
 	if not PlayerStateService.IsSessionActive(player) or PlayerStateService.IsTransitionUnknown(player) then
@@ -459,7 +606,16 @@ function PlayerStateService.AddPlayerXP(player: Player, amount: number, _source:
 	local userId = player.UserId
 	local prof = persistentProfiles[userId]
 	if not prof then
-		prof = { mergeCount = 0, playerLevel = 1, playerXP = 0, highestTowerFloor = 0, permanentUnlocks = {} }
+		prof = {
+			mergeCount = 0,
+			playerLevel = 1,
+			playerXP = 0,
+			highestTowerFloor = 0,
+			encounterFirstClears = {},
+			recentRewardIds = {},
+			encounterCooldowns = {},
+			permanentUnlocks = {},
+		}
 		persistentProfiles[userId] = prof
 	end
 	local maxLv = (Config.PLAYER_LEVEL and Config.PLAYER_LEVEL.MAX_LEVEL) or 50
@@ -536,7 +692,16 @@ end
 function PlayerStateService.GetPersistentProfile(player: Player): PersistentProfile
 	local prof = persistentProfiles[player.UserId]
 	if not prof then
-		return { mergeCount = 0, playerLevel = 1, playerXP = 0, highestTowerFloor = 0, permanentUnlocks = {} }
+		return {
+			mergeCount = 0,
+			playerLevel = 1,
+			playerXP = 0,
+			highestTowerFloor = 0,
+			encounterFirstClears = {},
+			recentRewardIds = {},
+			encounterCooldowns = {},
+			permanentUnlocks = {},
+		}
 	end
 	local unlocksCopy: { [string]: boolean } = {}
 	for k, v in pairs(prof.permanentUnlocks) do
@@ -547,6 +712,9 @@ function PlayerStateService.GetPersistentProfile(player: Player): PersistentProf
 		playerLevel = prof.playerLevel,
 		playerXP = prof.playerXP,
 		highestTowerFloor = prof.highestTowerFloor or 0,
+		encounterFirstClears = sanitizeFirstClears(prof.encounterFirstClears),
+		recentRewardIds = normalizeRecentRewardIds(prof.recentRewardIds),
+		encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
 		permanentUnlocks = unlocksCopy,
 	}
 end
@@ -731,6 +899,9 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 					playerLevel = prof.playerLevel,
 					playerXP = prof.playerXP,
 					highestTowerFloor = prof.highestTowerFloor or 0,
+					encounterFirstClears = sanitizeFirstClears(prof.encounterFirstClears),
+					recentRewardIds = normalizeRecentRewardIds(prof.recentRewardIds),
+					encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
 					permanentUnlocks = deepCopy(prof.permanentUnlocks),
 				}
 				local offlineGain = computedOfflineGain or { seconds = 0, Wood = 0, Stone = 0, Food = 0 }
@@ -759,6 +930,9 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 					playerLevel = prof.playerLevel,
 					playerXP = prof.playerXP,
 					highestTowerFloor = prof.highestTowerFloor or 0,
+					encounterFirstClears = sanitizeFirstClears(prof.encounterFirstClears),
+					recentRewardIds = normalizeRecentRewardIds(prof.recentRewardIds),
+					encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
 					permanentUnlocks = deepCopy(prof.permanentUnlocks),
 				}
 				local newCivId = "Civ_" .. HttpService:GenerateGUID(false)
@@ -853,12 +1027,24 @@ function PlayerStateService.ReleaseSessionLockOnly(player: Player): (boolean, st
 end
 
 local function buildPersistentProfilePayload(player: Player)
-	local prof = persistentProfiles[player.UserId] or { mergeCount = 0, playerLevel = 1, playerXP = 0, highestTowerFloor = 0, permanentUnlocks = {} }
+	local prof = persistentProfiles[player.UserId] or {
+		mergeCount = 0,
+		playerLevel = 1,
+		playerXP = 0,
+		highestTowerFloor = 0,
+		encounterFirstClears = {},
+		recentRewardIds = {},
+		encounterCooldowns = {},
+		permanentUnlocks = {},
+	}
 	return {
 		mergeCount = prof.mergeCount,
 		playerLevel = prof.playerLevel,
 		playerXP = prof.playerXP or 0,
 		highestTowerFloor = prof.highestTowerFloor or 0,
+		encounterFirstClears = sanitizeFirstClears(prof.encounterFirstClears),
+		recentRewardIds = normalizeRecentRewardIds(prof.recentRewardIds),
+		encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
 		rng = RNGService.Serialize(player) or defaultRNGData(),
 		permanentUnlocks = deepCopy(prof.permanentUnlocks),
 	}
@@ -1206,6 +1392,9 @@ function PlayerStateService.CommitCivilizationTransition(
 		playerLevel = profPayload.playerLevel,
 		playerXP = profPayload.playerXP or 0,
 		highestTowerFloor = profPayload.highestTowerFloor or 0,
+		encounterFirstClears = sanitizeFirstClears(profPayload.encounterFirstClears),
+		recentRewardIds = normalizeRecentRewardIds(profPayload.recentRewardIds),
+		encounterCooldowns = sanitizeEncounterCooldowns(profPayload.encounterCooldowns),
 		permanentUnlocks = deepCopy(profPayload.permanentUnlocks),
 	}
 	activeCivMeta[userId] = {
@@ -1262,6 +1451,9 @@ function PlayerStateService.SyncFromAuthoritativeRecord(player: Player, record: 
 		playerLevel = prof.playerLevel,
 		playerXP = prof.playerXP or 0,
 		highestTowerFloor = prof.highestTowerFloor or 0,
+		encounterFirstClears = sanitizeFirstClears(prof.encounterFirstClears),
+		recentRewardIds = normalizeRecentRewardIds(prof.recentRewardIds),
+		encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
 		permanentUnlocks = deepCopy(prof.permanentUnlocks),
 	}
 	activeCivMeta[userId] = {

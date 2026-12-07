@@ -34,6 +34,11 @@ local equipKingFunc = Remotes:WaitForChild("EquipKing") :: RemoteFunction
 local CollectionUI = require(script.Parent:WaitForChild("CollectionUI"))
 local kingGatherFunc = Remotes:WaitForChild("KingGather") :: RemoteFunction
 local kingAttackFunc = Remotes:WaitForChild("KingAttack") :: RemoteFunction
+local kingUseAbilityFunc = Remotes:WaitForChild("KingUseAbility") :: RemoteFunction
+local startEncounterFunc = Remotes:WaitForChild("StartEncounter") :: RemoteFunction
+local advanceEncounterStageFunc = Remotes:WaitForChild("AdvanceEncounterStage") :: RemoteFunction
+local leaveEncounterFunc = Remotes:WaitForChild("LeaveEncounter") :: RemoteFunction
+local requestEncounterStateFunc = Remotes:WaitForChild("RequestEncounterState") :: RemoteFunction
 local campAdjustWorkerFunc = Remotes:WaitForChild("CampAdjustWorker") :: RemoteFunction
 local campAdjustGuardFunc = Remotes:WaitForChild("CampAdjustGuard") :: RemoteFunction
 local toggleCampActiveFunc = Remotes:WaitForChild("ToggleCampActive") :: RemoteFunction
@@ -249,20 +254,229 @@ kingAttackBtn.Visible = false
 kingAttackBtn.Parent = screenGui
 addCorner(kingAttackBtn, 10)
 
+-- G6.0 / G6.3 Minimal King Ability Bar (visible when King mode or active Encounter is running)
+local kingAbilityBar = Instance.new("Frame")
+kingAbilityBar.Name = "KingAbilityBar"
+kingAbilityBar.Size = UDim2.new(0, 396, 0, 34)
+kingAbilityBar.Position = UDim2.new(0.5, -198, 1, -152)
+kingAbilityBar.BackgroundTransparency = 1
+kingAbilityBar.Visible = false
+kingAbilityBar.Parent = screenGui
+
+local abilitySpecs = {
+	{ id = "HeavyAttack", label = "Ağır (1)", key = Enum.KeyCode.One, x = 0, color = Color3.fromRGB(196, 86, 44) },
+	{ id = "Dash", label = "Atıl (2)", key = Enum.KeyCode.Two, x = 100, color = Color3.fromRGB(52, 134, 198) },
+	{ id = "AreaStrike", label = "Alan (3)", key = Enum.KeyCode.Three, x = 200, color = Color3.fromRGB(154, 64, 196) },
+	{ id = "Guard", label = "Siper (4)", key = Enum.KeyCode.Four, x = 300, color = Color3.fromRGB(54, 152, 98) },
+}
+local kingAbilityButtons: { [string]: TextButton } = {}
+local function doKingAbility(abilityId: string)
+	local ok, res = pcall(function()
+		return kingUseAbilityFunc:InvokeServer(abilityId)
+	end)
+	if ok and res and res.ok then
+		feedbackEvent:Fire({ ok = true, text = "Kral yeteneği kullanıldı: " .. abilityId })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Yetenek kullanılamadı" })
+	end
+end
+for _, sp in ipairs(abilitySpecs) do
+	local abBtn = Instance.new("TextButton")
+	abBtn.Name = "KingAbility_" .. sp.id
+	abBtn.Size = UDim2.new(0, 94, 0, 32)
+	abBtn.Position = UDim2.new(0, sp.x, 0, 0)
+	abBtn.BackgroundColor3 = sp.color
+	abBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	abBtn.Font = Enum.Font.GothamBold
+	abBtn.TextSize = 11
+	abBtn.Text = sp.label
+	abBtn.Parent = kingAbilityBar
+	addCorner(abBtn, 7)
+	abBtn.Activated:Connect(function()
+		doKingAbility(sp.id)
+	end)
+	kingAbilityButtons[sp.id] = abBtn
+end
+
+-- G6.3 Minimal Encounter (Dungeon & Battle Tower) toggle & panel
+local encounterToggleBtn = Instance.new("TextButton")
+encounterToggleBtn.Name = "EncounterToggleButton"
+encounterToggleBtn.LayoutOrder = 9
+encounterToggleBtn.Size = UDim2.new(0, 64, 0, 32)
+encounterToggleBtn.BackgroundColor3 = Color3.fromRGB(146, 52, 62)
+encounterToggleBtn.TextColor3 = Color3.fromRGB(255, 240, 232)
+encounterToggleBtn.Font = Enum.Font.GothamBold
+encounterToggleBtn.TextSize = 11
+encounterToggleBtn.Text = "Zindan"
+encounterToggleBtn.Parent = topActionBar
+addCorner(encounterToggleBtn, 8)
+
+local encounterPanel = Instance.new("Frame")
+encounterPanel.Name = "EncounterPanel"
+encounterPanel.Size = UDim2.new(0, 320, 0, 300)
+encounterPanel.Position = UDim2.new(1, -332, 0, 104)
+encounterPanel.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
+encounterPanel.BackgroundTransparency = 0.08
+encounterPanel.Visible = false
+encounterPanel.Parent = screenGui
+addCorner(encounterPanel, 10)
+
+local encHeaderLbl = Instance.new("TextLabel")
+encHeaderLbl.Size = UDim2.new(1, -16, 0, 38)
+encHeaderLbl.Position = UDim2.new(0, 8, 0, 6)
+encHeaderLbl.BackgroundTransparency = 1
+encHeaderLbl.TextXAlignment = Enum.TextXAlignment.Left
+encHeaderLbl.TextWrapped = true
+encHeaderLbl.Font = Enum.Font.GothamBold
+encHeaderLbl.TextSize = 11
+encHeaderLbl.TextColor3 = Color3.fromRGB(255, 236, 178)
+encHeaderLbl.Text = "Seviye 1 · XP: 0/100 (+%0) · Kule Rekoru: Kat 0"
+encHeaderLbl.Parent = encounterPanel
+
+local startDungeonBtn = Instance.new("TextButton")
+startDungeonBtn.Name = "StartBanditHideoutButton"
+startDungeonBtn.Size = UDim2.new(1, -16, 0, 34)
+startDungeonBtn.Position = UDim2.new(0, 8, 0, 48)
+startDungeonBtn.BackgroundColor3 = Color3.fromRGB(168, 66, 52)
+startDungeonBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+startDungeonBtn.Font = Enum.Font.GothamBold
+startDungeonBtn.TextSize = 11
+startDungeonBtn.Text = "Haydut Sığınağı (Çağ 2)"
+startDungeonBtn.Parent = encounterPanel
+addCorner(startDungeonBtn, 7)
+
+local startTowerBtn = Instance.new("TextButton")
+startTowerBtn.Name = "StartBattleTowerButton"
+startTowerBtn.Size = UDim2.new(1, -16, 0, 34)
+startTowerBtn.Position = UDim2.new(0, 8, 0, 88)
+startTowerBtn.BackgroundColor3 = Color3.fromRGB(108, 62, 168)
+startTowerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+startTowerBtn.Font = Enum.Font.GothamBold
+startTowerBtn.TextSize = 11
+startTowerBtn.Text = "Savaş Kulesi (Merge 1 · Çağ 2)"
+startTowerBtn.Parent = encounterPanel
+addCorner(startTowerBtn, 7)
+
+local encStatusLbl = Instance.new("TextLabel")
+encStatusLbl.Name = "EncounterStatusLabel"
+encStatusLbl.Size = UDim2.new(1, -16, 0, 84)
+encStatusLbl.Position = UDim2.new(0, 8, 0, 128)
+encStatusLbl.BackgroundColor3 = Color3.fromRGB(30, 36, 48)
+encStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+encStatusLbl.TextYAlignment = Enum.TextYAlignment.Top
+encStatusLbl.TextWrapped = true
+encStatusLbl.Font = Enum.Font.GothamSemibold
+encStatusLbl.TextSize = 11
+encStatusLbl.TextColor3 = Color3.fromRGB(232, 238, 248)
+encStatusLbl.Text = "Aktif karşılaşma yok."
+encStatusLbl.Parent = encounterPanel
+addCorner(encStatusLbl, 6)
+
+local encAdvanceBtn = Instance.new("TextButton")
+encAdvanceBtn.Name = "AdvanceEncounterStageButton"
+encAdvanceBtn.Size = UDim2.new(0.47, 0, 0, 32)
+encAdvanceBtn.Position = UDim2.new(0, 8, 0, 218)
+encAdvanceBtn.BackgroundColor3 = Color3.fromRGB(54, 152, 86)
+encAdvanceBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+encAdvanceBtn.Font = Enum.Font.GothamBold
+encAdvanceBtn.TextSize = 11
+encAdvanceBtn.Text = "Sonraki Kat"
+encAdvanceBtn.Visible = false
+encAdvanceBtn.Parent = encounterPanel
+addCorner(encAdvanceBtn, 7)
+
+local encLeaveBtn = Instance.new("TextButton")
+encLeaveBtn.Name = "LeaveEncounterButton"
+encLeaveBtn.Size = UDim2.new(0.47, 0, 0, 32)
+encLeaveBtn.Position = UDim2.new(0.51, 0, 0, 218)
+encLeaveBtn.BackgroundColor3 = Color3.fromRGB(162, 62, 62)
+encLeaveBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+encLeaveBtn.Font = Enum.Font.GothamBold
+encLeaveBtn.TextSize = 11
+encLeaveBtn.Text = "Güvenli Çıkış"
+encLeaveBtn.Visible = false
+encLeaveBtn.Parent = encounterPanel
+addCorner(encLeaveBtn, 7)
+
+local encRewardLbl = Instance.new("TextLabel")
+encRewardLbl.Name = "EncounterRewardLabel"
+encRewardLbl.Size = UDim2.new(1, -16, 0, 38)
+encRewardLbl.Position = UDim2.new(0, 8, 0, 256)
+encRewardLbl.BackgroundTransparency = 1
+encRewardLbl.TextXAlignment = Enum.TextXAlignment.Left
+encRewardLbl.TextWrapped = true
+encRewardLbl.Font = Enum.Font.Gotham
+encRewardLbl.TextSize = 10
+encRewardLbl.TextColor3 = Color3.fromRGB(178, 224, 186)
+encRewardLbl.Text = ""
+encRewardLbl.Parent = encounterPanel
+
+encounterToggleBtn.Activated:Connect(function()
+	encounterPanel.Visible = not encounterPanel.Visible
+	if encounterPanel.Visible then
+		pcall(function() requestEncounterStateFunc:InvokeServer() end)
+	end
+end)
+
 local isKingActive = false
-local function toggleKingMode()
-	isKingActive = not isKingActive
+local function setKingModeEnabled(enabled: boolean, silent: boolean?)
+	isKingActive = enabled
 	kingBtn.Text = if isKingActive then "Kral: Aktif (K)" else "Kral: Kapalı (K)"
 	kingBtn.BackgroundColor3 = if isKingActive then Color3.fromRGB(148, 68, 214) else Color3.fromRGB(98, 42, 152)
 	kingGatherBtn.Visible = isKingActive
 	kingAttackBtn.Visible = isKingActive
+	kingAbilityBar.Visible = isKingActive
 	kingModeEvent:Fire(isKingActive)
-	feedbackEvent:Fire({
-		ok = true,
-		text = if isKingActive
-			then "Kral Kontrolü: WASD yürü, E topla, F saldır (NPC'ler çalışmaya devam eder)"
-			else "Serbest Medeniyet Kamerasına dönüldü",
-	})
+	if not silent then
+		feedbackEvent:Fire({
+			ok = true,
+			text = if isKingActive
+				then "Kral Kontrolü: WASD yürü, E topla, F saldır, 1-4 yetenekler"
+				else "Serbest Medeniyet Kamerasına dönüldü",
+		})
+	end
+end
+
+startDungeonBtn.Activated:Connect(function()
+	local ok, res = pcall(function() return startEncounterFunc:InvokeServer("BanditHideout") end)
+	if ok and res and res.ok then
+		setKingModeEnabled(true, true)
+		feedbackEvent:Fire({ ok = true, text = "Haydut Sığınağı başlatıldı!" })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Zindan başlatılamadı" })
+	end
+end)
+
+startTowerBtn.Activated:Connect(function()
+	local ok, res = pcall(function() return startEncounterFunc:InvokeServer("BattleTower") end)
+	if ok and res and res.ok then
+		setKingModeEnabled(true, true)
+		feedbackEvent:Fire({ ok = true, text = "Savaş Kulesi başlatıldı!" })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Savaş Kulesi başlatılamadı" })
+	end
+end)
+
+encAdvanceBtn.Activated:Connect(function()
+	local ok, res = pcall(function() return advanceEncounterStageFunc:InvokeServer() end)
+	if ok and res and res.ok then
+		feedbackEvent:Fire({ ok = true, text = "Sonraki kata geçildi!" })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Sonraki kata geçilemedi" })
+	end
+end)
+
+encLeaveBtn.Activated:Connect(function()
+	local ok, res = pcall(function() return leaveEncounterFunc:InvokeServer() end)
+	if ok and res and res.ok then
+		feedbackEvent:Fire({ ok = true, text = "Güvenle köye dönüldü." })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Çıkış yapılamadı" })
+	end
+end)
+
+local function toggleKingMode()
+	setKingModeEnabled(not isKingActive, false)
 end
 
 local function doKingGather()
@@ -296,6 +510,13 @@ game:GetService("UserInputService").InputBegan:Connect(function(input, gp)
 		doKingGather()
 	elseif input.KeyCode == Enum.KeyCode.F and isKingActive then
 		doKingAttack()
+	elseif isKingActive then
+		for _, sp in ipairs(abilitySpecs) do
+			if input.KeyCode == sp.key then
+				doKingAbility(sp.id)
+				break
+			end
+		end
 	end
 end)
 
@@ -2778,6 +2999,82 @@ local function applyState(st: any)
 			startNewWorldBtn.Active = allowed
 			startNewWorldBtn.BackgroundColor3 = if allowed then Color3.fromRGB(178, 66, 56) else Color3.fromRGB(72, 76, 86)
 			startNewWorldBtn.Text = if allowed then "Yeni Dünya Başlat" else "Yeni Dünya (Kapalı)"
+		end
+		if st.progression or st.king or st.encounter then
+			local pr = st.progression or {}
+			local lv = pr.playerLevel or 1
+			local xp = pr.playerXP or 0
+			local nextXp = pr.nextLevelXP or 0
+			local bonusPct = pr.levelBonusPct or 0
+			local hiFloor = pr.highestTowerFloor or 0
+			encHeaderLbl.Text = string.format(
+				"Lv.%d · XP: %d/%s (+%%%.1f Kral) · Kule Rekoru: Kat %d",
+				lv, xp, if nextXp > 0 then tostring(nextXp) else "MAKS", bonusPct, hiFloor
+			)
+			if st.king and st.king.cooldowns then
+				for _, sp in ipairs(abilitySpecs) do
+					local b = kingAbilityButtons[sp.id]
+					if b then
+						local cd = tonumber(st.king.cooldowns[sp.id]) or 0
+						b.Text = if cd > 0 then string.format("%s (%.0fs)", sp.label, math.ceil(cd)) else sp.label
+					end
+				end
+			end
+			local enc = st.encounter
+			if enc then
+				local av = enc.available or {}
+				local bh = av.BanditHideout
+				if bh then
+					local cdStr = if (bh.cooldownRemaining or 0) > 0 then (" · " .. tostring(bh.cooldownRemaining) .. "s") else ""
+					startDungeonBtn.Text = if bh.eligible
+						then "Haydut Sığınağı Başlat (Çağ 2)"
+						else string.format("Haydut Sığınağı: %s%s", bh.reason or "Kapalı", cdStr)
+				end
+				local bt = av.BattleTower
+				if bt then
+					local cdStr = if (bt.cooldownRemaining or 0) > 0 then (" · " .. tostring(bt.cooldownRemaining) .. "s") else ""
+					startTowerBtn.Text = if bt.eligible
+						then "Savaş Kulesi Başlat (Merge 1 · Çağ 2)"
+						else string.format("Savaş Kulesi: %s%s", bt.reason or "Kapalı", cdStr)
+				end
+				local act = enc.active
+				if act then
+					local bossStr = ""
+					if act.boss then
+						local enrTag = if act.boss.enraged then " [ÖFKELİ]" else ""
+						local tgTag = if act.boss.telegraphActive then " · ALAN UYARISI!" else ""
+						bossStr = string.format("\nBOSS %s%s: %d/%d%s", act.boss.name, enrTag, act.boss.hp, act.boss.maxHp, tgTag)
+					end
+					encStatusLbl.Text = string.format(
+						"%s · %s (%d/%d)\nDurum: %s · Kalan Düşman: %d%s",
+						act.displayName or act.encounterId,
+						act.stageName or "",
+						act.stageIndex or 1,
+						act.totalStages or 1,
+						act.state or "Active",
+						act.aliveEnemies or 0,
+						bossStr
+					)
+					encAdvanceBtn.Visible = act.canAdvanceStage == true
+					encLeaveBtn.Visible = true
+				else
+					encStatusLbl.Text = string.format(
+						"Aktif karşılaşma yok.\nArena Slot: %d/%d",
+						enc.occupiedSlots or 0,
+						enc.maxSlots or 4
+					)
+					encAdvanceBtn.Visible = false
+					encLeaveBtn.Visible = false
+				end
+				local rew = (act and act.lastReward) or (enc.lastOutcome and enc.lastOutcome.reward)
+				if rew then
+					local eqTxt = if rew.equipmentLoot then (" · Ekipman: " .. tostring(rew.equipmentLoot.name)) else ""
+					encRewardLbl.Text = string.format(
+						"Son Ödül: +%dO +%dT +%dG +%dA · +%d Parça · +%d XP%s",
+						rew.Wood or 0, rew.Stone or 0, rew.Food or 0, rew.Gold or 0, rew.Shards or 0, rew.XP or 0, eqTxt
+					)
+				end
+			end
 		end
 		if st.offlineGain and (st.offlineGain.Wood > 0 or st.offlineGain.Stone > 0 or st.offlineGain.Food > 0) then
 			feedbackEvent:Fire({

@@ -227,7 +227,13 @@ RunService:BindToRenderStep("IdleKingdomsCamera", Enum.RenderPriority.Camera.Val
 		local kingsFolder = world and world:FindFirstChild("Kings")
 		local myKing = kingsFolder and kingsFolder:FindFirstChild("King_" .. tostring(localPlayer.UserId))
 		if myKing and myKing:IsA("Model") and myKing.PrimaryPart then
-			targetPos = clampTarget(Vector3.new(myKing.PrimaryPart.Position.X, 0, myKing.PrimaryPart.Position.Z))
+			local kp = myKing.PrimaryPart.Position
+			-- G6.1: Follow King inside isolated Encounter arenas (X > 250) without clamping back to open-world [-180, 180]
+			if kp.X > 250 then
+				targetPos = Vector3.new(kp.X, 0, kp.Z)
+			else
+				targetPos = clampTarget(Vector3.new(kp.X, 0, kp.Z))
+			end
 		end
 	elseif moveX ~= 0 or moveZ ~= 0 then
 		local dir = (flatRight * moveX + flatForward * moveZ).Unit

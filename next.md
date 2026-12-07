@@ -3,7 +3,7 @@
 **Son Güncelleme:** 2026-12-07  
 **Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1`  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **M2 Tamamlandı (`M2.0` `a373e6e`, `M2.1` `a41e980`, `M2.2` Commit #3): Çok seviyeli `Merge 0 → 1 → 2` (Merge 3 kapalı), `ArcheryRange` (`2×2`, `+4` ordu), menzilli Okçu savaşı & sınırlı Raycast görüş hattı, doğal Merge 2 `ArcherTower` erişimi, `ArcherBanner` & `ArcherTowerBanner` varyant koleksiyonları, Military Skill Tree (`ArcheryDamage`, `TowerEngineering`), veri odaklı `MergePanel` ve `236/236` kabul/regresyon testi canlı Studio Play'de doğrulandı.** M3 veya G6'ya geçmeden önce kullanıcı incelemesi bekleniyor.
+**Genel Durum:** **M3 Uygulandı (`M3.0` `9cbe106`, `M3.1` `c3f3fdb`, `M3.2` Commit #3): `Merge 2 → 3` (Merge 4 kapalı), `MageAcademy`, `Mage`, paylaşılan `ApplyAreaDamage` AoE sistemi, M2 menzilli/LoS/kule oturum düzeltmeleri, `MageTower`, `MageBanner` & `MageTowerBanner`, Military Skill Tree (`MagicMastery`, `ArcaneEngineering`) ve offline kontroller tamamlandı.** Canlı Studio Play doğrulamaları `docs/TEST_BACKLOG.md`'ye kaydedildi; G6'ya geçmeden önce kullanıcı incelemesi bekleniyor.
 
 ---
 
@@ -43,5 +43,5 @@
 
 ## 2. Onaylanan Sıradaki Aşamalar (Kullanıcı Onayı Bekleniyor)
 
-1. **Denge Revizyonu (Bölüm 23 açık notları: Shard arbitrajı, Merge erişim süresi, savunmasız kamp kesintisi, RNG maliyet/fayda) & Gerçek 2 İstemci / Mobil QA.**
-2. **Yayımlanmış Çok Sunuculu Teleport Doğrulaması / M3 veya G6** *(kendiliğinden başlatılmayacak, kullanıcı onayı bekleniyor)*.
+1. **Kapsamlı Canlı Roblox Studio Play Doğrulama Oturumu (`docs/TEST_BACKLOG.md`: `RunM3VerifySuite`, `RunM3RngDist`, tüm regresyonlar ve 60 sn NPC performansı).**
+2. **Denge Revizyonu (Shard arbitrajı, Merge erişim süreleri, kule yoğunluğu, kamp kesintisi) / G6** *(kendiliğinden başlatılmayacak, kullanıcı onayı bekleniyor)*.

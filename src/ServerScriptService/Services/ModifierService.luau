@@ -276,6 +276,18 @@ function ModifierService.GetTowerEngineeringSkillBonus(player: Player): number
 	return math.clamp(lv * (def and def.bonusPerLevel or 0.10), 0, 1.0)
 end
 
+function ModifierService.GetMagicMasterySkillBonus(player: Player): number
+	local def = Config.SKILLS.MagicMastery
+	local lv = SkillService.GetLevel(player, "MagicMastery")
+	return math.clamp(lv * (def and def.bonusPerLevel or 0.10), 0, 1.0)
+end
+
+function ModifierService.GetArcaneEngineeringSkillBonus(player: Player): number
+	local def = Config.SKILLS.ArcaneEngineering
+	local lv = SkillService.GetLevel(player, "ArcaneEngineering")
+	return math.clamp(lv * (def and def.bonusPerLevel or 0.10), 0, 1.0)
+end
+
 local function getSoldierVariantModifiers(unitType: string, soldierVariantId: string?): { [string]: number }
 	if type(soldierVariantId) ~= "string" then
 		return {}

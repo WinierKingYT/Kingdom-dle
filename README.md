@@ -2,9 +2,9 @@
 
 RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2.5D çok oyunculu köy kurma, açık dünya kaynak/kamp yönetimi, askeri otomasyon ve medeniyet geliştirme oyunu prototipi.
 
-- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-036`)
-- **Güncel Aşama:** **M2 Tamamlandı (`M2.0`–`M2.2`: Çok Seviyeli `Merge 0 → 1 → 2`, `ArcheryRange`, Menzilli Okçu Savaşı & Sınırlı Raycast Görüş Hattı, Doğal Merge 2 `ArcherTower`, `ArcherBanner` & `ArcherTowerBanner` Varyant Koleksiyonları, Military Skill Tree `ArcheryDamage`/`TowerEngineering`)** — canlı Studio Play'de doğrulandı (`236/236` kabul/regresyon PASS).
-- **Sıradaki Aşama:** **Denge Revizyonu (Shard arbitrajı, Merge hızı, kamp kesintisi) / Canlı 2 İstemci & Mobil QA / M3 veya G6** *(kullanıcı onayıyla başlatılacak)*.
+- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-039`) · [TEST_BACKLOG.md](docs/TEST_BACKLOG.md)
+- **Güncel Aşama:** **M3 Uygulandı (`M3.0`–`M3.2`: `Merge 2 → 3`, `MageAcademy`, `Mage`, Ortak Sunucu AoE Alan Hasarı, M2 Ranged/LoS/Oturum Düzeltmeleri, `MageTower`, `MageBanner` & `MageTowerBanner`, Military Skill Tree `MagicMastery`/`ArcaneEngineering`)** — `rojo build` + statik/offline kontroller tamamlandı; canlı Studio Play doğrulaması [TEST_BACKLOG.md](docs/TEST_BACKLOG.md)'ye kaydedildi.
+- **Sıradaki Aşama:** **Kapsamlı Studio Play Doğrulama Oturumu (M3 + Regresyon + 60 sn Perf) / Denge Revizyonu / G6** *(kullanıcı onayıyla başlatılacak)*.
 
 ## Temel Sistemler
 
@@ -72,6 +72,7 @@ src/
 
 - [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) — V0.3 Dünya, Kaynak, Skill Tree, Pasif Altın, W4, W5, W6, M1 & G5 tasarımı
 - [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) — W6.0/W6.3 mimari analiz, dünya oturumu politikası & Roblox API araştırması
-- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-036`)
+- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-039`)
 - [PROJECT_STATUS.md](docs/PROJECT_STATUS.md) — Aşama durumu ve doğrulama kanıtları
+- [TEST_BACKLOG.md](docs/TEST_BACKLOG.md) — Ertelenen Studio Play, çok istemcili & mobil doğrulama listesi
 - [next.md](next.md) — Güncel dosya envanteri ve sıradaki aşamalar

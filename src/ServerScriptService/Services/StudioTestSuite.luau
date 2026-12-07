@@ -4516,14 +4516,29 @@ local function runM2VerifySuite(realPlayer: Player, ctx: any)
 		and quarryAfter == quarryBefore
 	)
 
-	-- M2-09 (part 2), M2-10 (part 2), M2-12: Duplicate Merge 2 id, stale M1 civId, and Merge 2 -> 3 all rejected!
+	-- M2-09 (part 2), M2-10 (part 2), M2-12: Duplicate Merge 2 id, stale M1 civId, and Merge 2 -> 3 boundary
+	-- M3 Section 13 adaptation: Merge 2 -> 3 is now active, so verify BOTH:
+	-- (a) fresh Merge 2 civ with missing Merge 3 requirements is rejected (nextMerge == 3, allMet == false), AND
+	-- (b) isolated M2-only tier fixture (temporarily hiding MERGE_TIERS[3]) preserves maxTierReached == true behavior.
 	local okDupM2 = MergeService.RequestMerge(m1, "M2_TR_1TO2", true, m2Civ)
 	local okStaleM1Civ = MergeService.RequestMerge(m1, "M2_TR_STALE_C1", true, m1Civ)
 	local sumAtM2 = MergeService.GetSummary(m1)
-	local okMerge3 = MergeService.RequestMerge(m1, "M2_TR_2TO3", true, m2Civ)
+	local okMerge3Missing = MergeService.RequestMerge(m1, "M2_TR_2TO3", true, m2Civ)
+	local savedTier3 = Config.MERGE_TIERS[3]
+	Config.MERGE_TIERS[3] = nil
+	local m2OnlyMaxReached = (MergeService.GetSummary(m1).maxTierReached == true)
+	local okMerge3InM2Only = MergeService.RequestMerge(m1, "M2_TR_2TO3_FIXT", true, m2Civ)
+	Config.MERGE_TIERS[3] = savedTier3
 	out.M2_09_duplicateMergeNoExtraReward = (not okReuseM1TrId and not okDupM2 and PlayerStateService.GetMergeCount(m1) == 2)
 	out.M2_10_staleCivConfirmationRejected = (not okStaleM0Civ and not okStaleM1Civ and PlayerStateService.GetMergeCount(m1) == 2)
-	out.M2_12_merge3Blocked = (sumAtM2.maxTierReached == true and sumAtM2.nextMerge == nil and sumAtM2.canMerge == false and not okMerge3 and PlayerStateService.GetMergeCount(m1) == 2)
+	out.M2_12_merge3Blocked = (
+		not okMerge3Missing
+		and sumAtM2.nextMerge == 3
+		and sumAtM2.allMet == false
+		and m2OnlyMaxReached
+		and not okMerge3InM2Only
+		and PlayerStateService.GetMergeCount(m1) == 2
+	)
 
 	-- M2-11: Unknown DataStore result during Merge 1 -> 2 recovers cleanly via VerifyAuthoritativeRecord!
 	PlayerStateService.ReleaseSessionLockOnly(mPeer)
@@ -5319,6 +5334,398 @@ local function runM2Perf60s(realPlayer: Player, ctx: any)
 	}
 end
 
+-- ============================================================================
+-- M3 — Magic Warfare & Merge 3 Technical Verification Suite (Section 13)
+-- ============================================================================
+
+local function runM3VerifySuite(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	local out: { [string]: boolean } = {}
+	local details: { [string]: any } = {}
+
+	out.M3_00_prodFlagsClosed = (
+		Config.WORLD_SESSION.ALLOW_NEW_WORLD_IN_PROD == false
+		and Config.WORLD_SESSION.ALLOW_MERGE_IN_PROD == false
+		and Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER == false
+		and Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS == false
+	)
+
+	CombatService.RemoveTestMob("CampRaiderForest_1")
+	CombatService.RemoveTestMob("ForestSlime_1")
+	CombatService.RemoveTestMob("CampRaiderQuarry_1")
+	CombatService.RemoveTestMob("QuarrySlime_1")
+
+	local baseUid = -945000 - math.random(1, 5000)
+	local m1 = { UserId = baseUid, Name = "M3MockMain", DisplayName = "M3MockMain" } :: any
+
+	local function bootM3Mock(mp: any, initRes: { [string]: number }?, savedRng: any?)
+		PlayerStateService.LoadPlayer(mp, 0)
+		PlotService.AssignPlot(mp)
+		EconomyService.InitPlayer(mp, initRes or { Wood = 8000, Stone = 8000, Food = 8000, Gold = 2000 })
+		SkillService.InitPlayer(mp, nil)
+		BuildingService.InitPlayer(mp, nil)
+		BuildingService.InitCamps(mp, nil)
+		BuildingService.InitDefenses(mp, nil)
+		PassiveIncomeService.InitPlayer(mp, nil)
+		UnitService.InitPlayer(mp, nil)
+		CombatService.InitPlayer(mp, nil)
+		RNGService.InitPlayer(mp, savedRng)
+		KingService.InitPlayer(mp)
+		KingService.RefreshStats(mp)
+		PlayerStateService.MarkInitialized(mp)
+	end
+
+	local function placeM3TowerNearCamp(mp: any, campRec: any, defId: string, variantId: string?): (boolean, any)
+		for _, off in ipairs({ Vector3.new(10, 0, 0), Vector3.new(-10, 0, 0), Vector3.new(0, 0, 10), Vector3.new(0, 0, -10), Vector3.new(14, 0, 8), Vector3.new(-14, 0, -8), Vector3.new(8, 0, -14), Vector3.new(-8, 0, 14) }) do
+			local okT, _, recT = BuildingService.TryPlaceDefenseStructure(mp, defId, campRec.worldPos + off, variantId)
+			if okT and recT then return true, recT end
+		end
+		return false, nil
+	end
+
+	bootM3Mock(m1, { Wood = 10000, Stone = 10000, Food = 10000, Gold = 2000 }, {
+		collection = {
+			Standard = true, WoodenSword = true, LeatherArmor = true, VillageKing = true, WarKing = true,
+			StandardWorker = true, StandardInfantry = true, StandardCavalry = true, StandardArcher = true, RoyalArcher = true,
+			StandardMage = true, StandardHouse = true, FamilyHouse = true, RoyalHouse = true,
+			StandardLumberCamp = true, StandardMiningCamp = true, StandardArcherTower = true, WatchTower = true, StandardMageTower = true,
+		},
+		activeVariant = "Standard",
+		activeKing = "VillageKing",
+		equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
+		shards = 200,
+	})
+
+	-- Advance m1 cleanly through Merge 0 -> 1 -> 2
+	for _ = 1, 2 do placeBuildingAnywhere(m1, "House") end
+	PlayerStateService.TryAdvanceAge(m1)
+	SkillService.TryUpgrade(m1, "Taxation")
+	placeCampInRegion(m1, "LumberCamp", "SharedForest")
+	CombatService.InitPlayer(m1, { campConquered = true, soldiers = {} })
+	local c0 = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId
+	MergeService.RequestMerge(m1, "M3_TR_0TO1", true, c0)
+
+	EconomyService.AddResources(m1, 10000, 10000, 10000, 2000)
+	SkillService.TryUpgrade(m1, "HouseCapacity")
+	for _ = 1, 4 do placeBuildingAnywhere(m1, "House") end
+	PlayerStateService.TryAdvanceAge(m1)
+	SkillService.TryUpgrade(m1, "Taxation")
+	SkillService.TryUpgrade(m1, "MiningSpeed")
+	SkillService.TryUpgrade(m1, "MiningSpeed")
+	placeBuildingAnywhere(m1, "Stable")
+	placeCampInRegion(m1, "LumberCamp", "SharedForest")
+	placeCampInRegion(m1, "MiningCamp", "SharedQuarry")
+	CombatService.InitPlayer(m1, { campConquered = true, soldiers = {} })
+	CombatService.TrainSoldier(m1, "Cavalry")
+	local c1 = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId
+	MergeService.RequestMerge(m1, "M3_TR_1TO2", true, c1)
+
+	-- At Merge 2: verify M3 locks & missing-req rejection
+	EconomyService.AddResources(m1, 15000, 15000, 15000, 3000)
+	local c2 = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId
+	local okM3Miss = MergeService.RequestMerge(m1, "M3_TR_MISS", true, c2)
+	local okAcadM2 = placeBuildingAnywhere(m1, "MageAcademy")
+	local okMageM2 = CombatService.TrainSoldier(m1, "Mage")
+	local okMageBanM2 = RNGService.RollTable(m1, "MageBanner", "M3_RB_M2", c2)
+	local okMTowBanM2 = RNGService.RollTable(m1, "MageTowerBanner", "M3_RTB_M2", c2)
+	local okMagicSkM2 = SkillService.TryUpgrade(m1, "MagicMastery")
+	local okArcSkM2 = SkillService.TryUpgrade(m1, "ArcaneEngineering")
+	local campF2 = placeCampInRegion(m1, "LumberCamp", "SharedForest")
+	local okMTowM2 = if campF2 then select(1, placeM3TowerNearCamp(m1, campF2, "MageTower")) else false
+	out.M3_01_merge2MissingReqsBlocked = (not okM3Miss and PlayerStateService.GetMergeCount(m1) == 2)
+	out.M3_07_mageAndTowerLockedBeforeMerge3 = (not okAcadM2 and not okMageM2 and not okMageBanM2 and not okMTowBanM2 and not okMagicSkM2 and not okArcSkM2 and not okMTowM2)
+
+	-- Satisfy all Merge 3 requirements using mixed House variants, WatchTower, StandardArcher + RoyalArcher!
+	SkillService.TryUpgrade(m1, "HouseCapacity")
+	SkillService.TryUpgrade(m1, "HouseCapacity") -- cap 8
+	for i = 1, 7 do
+		local hv = if i % 3 == 0 then "RoyalHouse" elseif i % 2 == 0 then "FamilyHouse" else nil
+		placeBuildingAnywhere(m1, "House", hv)
+	end
+	PlayerStateService.TryAdvanceAge(m1)
+	placeBuildingAnywhere(m1, "Stable")
+	placeBuildingAnywhere(m1, "ArcheryRange")
+	placeCampInRegion(m1, "MiningCamp", "SharedQuarry")
+	CombatService.InitPlayer(m1, { campConquered = true, soldiers = {} })
+	CombatService.TrainSoldier(m1, "Archer", "StandardArcher")
+	CombatService.TrainSoldier(m1, "Archer", "RoyalArcher")
+	SkillService.TryUpgrade(m1, "ArcheryDamage")
+	SkillService.TryUpgrade(m1, "ArcheryDamage")
+	SkillService.TryUpgrade(m1, "TowerEngineering")
+	SkillService.TryUpgrade(m1, "TowerEngineering")
+	local okWT, recWT = placeM3TowerNearCamp(m1, campF2, "ArcherTower", "WatchTower")
+
+	-- M3-02: PendingPlacement ArcherTower must NOT satisfy Merge 3 defense requirement!
+	if recWT then recWT.pendingPlacement = true end
+	local sumPendDef = MergeService.GetSummary(m1)
+	local okMergePendDef = MergeService.RequestMerge(m1, "M3_TR_PENDDEF", true, c2)
+	if recWT then recWT.pendingPlacement = nil end
+	out.M3_02_pendingDefenseNotCounted = (okWT and not sumPendDef.allMet and not okMergePendDef and BuildingService.GetPlacedDefenseCountByType(m1, "ArcherTower") == 1)
+
+	-- M3-03 & M3-04 & M3-05 & M3-06: Execute Merge 2 -> 3, verify unlocks, reject stale/dup IDs & Merge 4!
+	local sumReadyM3 = MergeService.GetSummary(m1)
+	local okReuseOldTr = MergeService.RequestMerge(m1, "M3_TR_0TO1", true, c2)
+	local okStaleCivC1 = MergeService.RequestMerge(m1, "M3_TR_STALEC1", true, c1)
+	local okM2To3 = MergeService.RequestMerge(m1, "M3_TR_2TO3", true, c2)
+	local c3 = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId
+	local profM3 = PlayerStateService.GetPersistentProfile(m1)
+	local sumAtM3 = MergeService.GetSummary(m1)
+	local okDupM3 = MergeService.RequestMerge(m1, "M3_TR_2TO3", true, c3)
+	local okMerge4 = MergeService.RequestMerge(m1, "M3_TR_3TO4", true, c3)
+
+	out.M3_03_merge3ReqsAccurateAndVariantsCount = (sumReadyM3.nextMerge == 3 and sumReadyM3.allMet == true and sumReadyM3.canMerge == true and #sumReadyM3.requirements >= 12)
+	out.M3_04_merge0To1To2To3Chain = (
+		okM2To3
+		and PlayerStateService.GetMergeCount(m1) == 3
+		and profM3.permanentUnlocks.Mage == true
+		and profM3.permanentUnlocks.MageAcademy == true
+		and profM3.permanentUnlocks.MageTower == true
+		and profM3.permanentUnlocks.MageBanner == true
+		and profM3.permanentUnlocks.MageTowerBanner == true
+		and profM3.permanentUnlocks.MagicMastery == true
+		and profM3.permanentUnlocks.ArcaneEngineering == true
+	)
+	out.M3_05_staleAndDupTransitionRejected = (not okReuseOldTr and not okStaleCivC1 and not okDupM3 and PlayerStateService.GetMergeCount(m1) == 3)
+	out.M3_06_merge4Blocked = (sumAtM3.maxTierReached == true and sumAtM3.nextMerge == nil and sumAtM3.canMerge == false and not okMerge4)
+
+	-- M3-08: MageAcademy required for Mage, costs 180W+120S+100G, +3 army cap, maxCount=1, StandardMage free without RNG
+	EconomyService.AddResources(m1, 20000, 20000, 20000, 5000)
+	placeBuildingAnywhere(m1, "Barracks")
+	local okMageNoAcad = CombatService.TrainSoldier(m1, "Mage")
+	local rPreAcad = EconomyService.GetResources(m1)
+	local capPreAcad = BuildingService.GetArmyCapacity(m1)
+	local okAcad1 = placeBuildingAnywhere(m1, "MageAcademy")
+	local rPostAcad = EconomyService.GetResources(m1)
+	local capPostAcad = BuildingService.GetArmyCapacity(m1)
+	local okAcad2 = placeBuildingAnywhere(m1, "MageAcademy")
+	local okStdMage = CombatService.TrainSoldier(m1, "Mage")
+	out.M3_08_mageAcademyRequiredAndCap = (
+		not okMageNoAcad
+		and okAcad1 and not okAcad2
+		and (rPreAcad.Wood - rPostAcad.Wood) == 180
+		and (rPreAcad.Stone - rPostAcad.Stone) == 120
+		and (rPreAcad.Gold - rPostAcad.Gold) == 100
+		and (capPostAcad - capPreAcad) == 3
+		and okStdMage
+		and ContentCatalog.GetDefaultSoldierVariant("Mage") == "StandardMage"
+		and ContentCatalog.GetDefaultBuildingVariant("MageTower") == "StandardMageTower"
+	)
+
+	-- M3-09: Banners cost & dup +10 Shard, zero free units/towers, unowned rejected, MageTower 2/2 cap independent from ArcherTower 2/2 cap!
+	local rPreMB = EconomyService.GetResources(m1)
+	local okRollMB, _, resMB = RNGService.RollTable(m1, "MageBanner", "M3_RMB_1", c3, function() return 0.01 end) -- StandardMage dup
+	local rPostMB = EconomyService.GetResources(m1)
+	local rPreMTB = EconomyService.GetResources(m1)
+	local okRollMTB, _, resMTB = RNGService.RollTable(m1, "MageTowerBanner", "M3_RMTB_1", c3, function() return 0.60 end) -- FireMageTower
+	local rPostMTB = EconomyService.GetResources(m1)
+	local okUnownedMage = CombatService.TrainSoldier(m1, "Mage", "RoyalMage")
+	local campF3 = placeCampInRegion(m1, "LumberCamp", "SharedForest")
+	local okUnownedMT = if campF3 then select(1, placeM3TowerNearCamp(m1, campF3, "MageTower", "RoyalMageTower")) else false
+	RNGService.AddShards(m1, 3000)
+	for _, vid in ipairs({ "FireMage", "FrostMage", "LightningMage", "RoyalMage", "FrostMageTower", "LightningMageTower", "RoyalMageTower" }) do
+		RNGService.UnlockWithShards(m1, vid, "M3_ULK_" .. vid, c3)
+	end
+	local okMT1, recMT1 = placeM3TowerNearCamp(m1, campF3, "MageTower", "FireMageTower")
+	local okMT2 = select(1, placeM3TowerNearCamp(m1, campF3, "MageTower", "RoyalMageTower"))
+	local okMT3 = select(1, placeM3TowerNearCamp(m1, campF3, "MageTower", "StandardMageTower")) -- exceeds 2/2!
+	local okAT1, recAT1 = placeM3TowerNearCamp(m1, campF3, "ArcherTower", "StandardArcherTower") -- independent cap!
+	out.M3_09_bannersAndVariantOwnershipAndSharedCap = (
+		okRollMB and resMB ~= nil and resMB.isDuplicate == true and resMB.shardsGained == 10
+		and (rPreMB.Wood - rPostMB.Wood) == 80 and (rPreMB.Stone - rPostMB.Stone) == 50 and (rPreMB.Gold - rPostMB.Gold) == 30
+		and okRollMTB and resMTB ~= nil and resMTB.contentId == "FireMageTower"
+		and (rPreMTB.Wood - rPostMTB.Wood) == 90 and (rPreMTB.Stone - rPostMTB.Stone) == 70 and (rPreMTB.Gold - rPostMTB.Gold) == 40
+		and not okUnownedMage and not okUnownedMT
+		and okMT1 and okMT2 and not okMT3 and okAT1
+		and BuildingService.GetBuildingCount(m1, "MageTower") == 2
+		and BuildingService.GetBuildingCount(m1, "ArcherTower") == 1
+	)
+
+	-- M3-10, M3-11, M3-12, M3-13: Shared AoE Splash Damage (primary/secondary, maxTargets=4, deterministic tie-break, invalid dmg, LoS wall, single kill rewards!)
+	local aoeBasePos = Vector3.new(0, 0.5, -26)
+	CombatService.SpawnTestMob("M3Aoe_P", "Slime", aoeBasePos, 100)
+	CombatService.SpawnTestMob("M3Aoe_B", "Slime", aoeBasePos + Vector3.new(4, 0, 0), 100) -- dist 4
+	CombatService.SpawnTestMob("M3Aoe_A", "Slime", aoeBasePos + Vector3.new(-4, 0, 0), 100) -- dist 4 (lexicographically before B!)
+	CombatService.SpawnTestMob("M3Aoe_C", "Slime", aoeBasePos + Vector3.new(0, 0, 5), 100) -- dist 5
+	CombatService.SpawnTestMob("M3Aoe_D", "Slime", aoeBasePos + Vector3.new(0, 0, -6), 100) -- dist 6 (5th mob -> excluded by maxTargets=4!)
+	CombatService.SpawnTestMob("M3Aoe_Far", "Slime", aoeBasePos + Vector3.new(12, 0, 0), 100) -- outside radius 7!
+	local okAoe, _, aoeInfo = CombatService.ApplyAreaDamage(m1, "M3Aoe_P", 1, 20, 7, 4, 0.60, { kind = "Tower" })
+	local hpP = CombatService.GetMobInfo("M3Aoe_P").hp -- 100 - 20 = 80
+	local hpA = CombatService.GetMobInfo("M3Aoe_A").hp -- 100 - 12 = 88
+	local hpB = CombatService.GetMobInfo("M3Aoe_B").hp -- 100 - 12 = 88
+	local hpC = CombatService.GetMobInfo("M3Aoe_C").hp -- 100 - 12 = 88
+	local hpD = CombatService.GetMobInfo("M3Aoe_D").hp -- untouched = 100 (cap 4!)
+	local hpFar = CombatService.GetMobInfo("M3Aoe_Far").hp -- untouched = 100
+	out.M3_10_aoeSingleAndMultiTargetAndMaxTargets = (
+		okAoe and aoeInfo ~= nil and aoeInfo.targetsHit == 4
+		and aoeInfo.hitIds[1] == "M3Aoe_P" and aoeInfo.hitIds[2] == "M3Aoe_A" and aoeInfo.hitIds[3] == "M3Aoe_B" and aoeInfo.hitIds[4] == "M3Aoe_C"
+		and hpP == 80 and hpA == 88 and hpB == 88 and hpC == 88 and hpD == 100 and hpFar == 100
+	)
+
+	-- M3-11: Invalid damage (NaN, Inf, -5, 0) & stale spawnGen rejected
+	local okNaN = CombatService.ApplyAreaDamage(m1, "M3Aoe_P", 1, 0/0, 7, 4, 0.60)
+	local okInf = CombatService.ApplyAreaDamage(m1, "M3Aoe_P", 1, math.huge, 7, 4, 0.60)
+	local okNeg = CombatService.ApplyAreaDamage(m1, "M3Aoe_P", 1, -10, 7, 4, 0.60)
+	local okBadGen = CombatService.ApplyAreaDamage(m1, "M3Aoe_P", 99, 20, 7, 4, 0.60)
+	out.M3_11_aoeInvalidDamageAndDeadAndStaleGenRejected = (not okNaN and not okInf and not okNeg and not okBadGen and CombatService.GetMobInfo("M3Aoe_P").hp == 80)
+
+	-- M3-12: Solid obstacle between primary and secondary excludes blocked secondary from splash!
+	local aoeWall = Instance.new("Part")
+	aoeWall.Name = "M3AoeLosWall"
+	aoeWall.Anchored = true; aoeWall.CanCollide = true
+	aoeWall.Size = Vector3.new(1, 8, 10)
+	aoeWall.Position = aoeBasePos + Vector3.new(2, 4, 0) -- between P (0) and B (+4)
+	aoeWall.Parent = workspace:FindFirstChild("World") or workspace
+	local hpBPreWall = CombatService.GetMobInfo("M3Aoe_B").hp
+	local okAoeWall = CombatService.ApplyAreaDamage(m1, "M3Aoe_P", 1, 10, 7, 4, 0.60)
+	local hpBPostWall = CombatService.GetMobInfo("M3Aoe_B").hp
+	aoeWall:Destroy()
+	out.M3_12_aoeLosOcclusionAndFriendlySafety = (okAoeWall and hpBPostWall == hpBPreWall)
+
+	for _, id in ipairs({ "M3Aoe_P", "M3Aoe_A", "M3Aoe_B", "M3Aoe_C", "M3Aoe_D", "M3Aoe_Far" }) do
+		CombatService.RemoveTestMob(id)
+	end
+
+	-- M3-13: Simultaneous AoE triple kill awards exact 3x reward (zero duplicate kill reward!)
+	CombatService.SpawnTestMob("M3K_1", "Slime", aoeBasePos, 10)
+	CombatService.SpawnTestMob("M3K_2", "Slime", aoeBasePos + Vector3.new(3, 0, 0), 10)
+	CombatService.SpawnTestMob("M3K_3", "Slime", aoeBasePos + Vector3.new(-3, 0, 0), 10)
+	local wPre3K = EconomyService.GetResources(m1).Wood
+	local shPre3K = RNGService.GetSummary(m1).shards
+	local ok3K, _, info3K = CombatService.ApplyAreaDamage(m1, "M3K_1", 1, 20, 7, 4, 0.60)
+	local ok3KAgain = CombatService.ApplyAreaDamage(m1, "M3K_1", 1, 20, 7, 4, 0.60)
+	local wPost3K = EconomyService.GetResources(m1).Wood
+	local shPost3K = RNGService.GetSummary(m1).shards
+	for _, id in ipairs({ "M3K_1", "M3K_2", "M3K_3" }) do CombatService.RemoveTestMob(id) end
+	out.M3_13_singleKillRewardPerMob = (
+		ok3K and not ok3KAgain
+		and info3K ~= nil and info3K.kills == 3
+		and (wPost3K - wPre3K) == Config.ENEMIES.Slime.reward.Wood * 3
+		and (shPost3K - shPre3K) == Config.ENEMIES.Slime.reward.Shards * 3
+	)
+
+	-- M3-14: Tower LoS excludes own tower model (parapet 7.2) + disconnected/invalid session tower blocked!
+	local towerSelfLosClear = if recAT1 then CombatService.HasRangedLineOfSight(recAT1.worldPos, recAT1.worldPos + Vector3.new(0, 0, 14), nil, recAT1.model, 7.2) else false
+	local fakeDisconnected: any = { UserId = 999999999 } -- Positive real UserId not in Players -> invalid session!
+	CombatService.SpawnTestMob("M3DiscMob", "Slime", aoeBasePos, 50)
+	local okDiscHit = CombatService.DamageMob(fakeDisconnected, "M3DiscMob", 20)
+	local discMobHp = CombatService.GetMobInfo("M3DiscMob").hp
+	CombatService.RemoveTestMob("M3DiscMob")
+	out.M3_14_m2RangedRetaliationAndTowerLoSAndSessionGuard = (towerSelfLosClear and not okDiscHit and discMobHp == 50)
+
+	-- M3-15: Military Skill Tree scoping (MagicMastery -> Mage only; ArcaneEngineering -> MageTower only; TowerEngineering -> both towers)
+	CombatService.TrainSoldier(m1, "Mage", "RoyalMage")
+	local arcPre = ModifierService.GetSoldierDamage(m1, "Archer", "StandardArcher")
+	local magePre = ModifierService.GetSoldierDamage(m1, "Mage", "RoyalMage") -- 16 * 1.2 = 19
+	local atPre = ModifierService.GetTowerDamage(m1, "ArcherTower", "StandardArcherTower") -- 12
+	local mtPre = ModifierService.GetTowerDamage(m1, "MageTower", "RoyalMageTower") -- 18 * 1.2 = 22
+	SkillService.TryUpgrade(m1, "MagicMastery") -- +10% Mage
+	SkillService.TryUpgrade(m1, "ArcaneEngineering") -- +10% MageTower
+	SkillService.TryUpgrade(m1, "TowerEngineering") -- +10% all towers
+	local arcPost = ModifierService.GetSoldierDamage(m1, "Archer", "StandardArcher") -- unchanged = 12
+	local magePost = ModifierService.GetSoldierDamage(m1, "Mage", "RoyalMage") -- 16 * 1.3 = 21
+	local atPost = ModifierService.GetTowerDamage(m1, "ArcherTower", "StandardArcherTower") -- 12 * 1.1 = 13
+	local mtPost = ModifierService.GetTowerDamage(m1, "MageTower", "RoyalMageTower") -- 18 * (1 + 0.1 + 0.1 + 0.2) = 25
+	RNGService.EquipKing(m1, "WarKing") -- +15% all soldiers
+	CombatService.RefreshSoldierStats(m1)
+	local mageWarKing = ModifierService.GetSoldierDamage(m1, "Mage", "RoyalMage") -- 16 * 1.45 = 23
+	RNGService.EquipKing(m1, "VillageKing")
+	CombatService.RefreshSoldierStats(m1)
+	local fireSplash = ModifierService.GetSoldierEffectiveStats(m1, "Mage", "FireMage").splashRadius -- 7 * 1.25 = 8.8
+	local lightInt = ModifierService.GetSoldierEffectiveStats(m1, "Mage", "LightningMage").attackInterval -- 2.0 / 1.25 = 1.6
+	out.M3_15_militarySkillsAndKingAndVariantStacking = (
+		arcPre == arcPost
+		and magePre == 19 and magePost == 21 and mageWarKing == 23
+		and atPre == 12 and atPost == 13
+		and mtPre == 22 and mtPost == 25
+		and math.abs(fireSplash - 8.8) < 0.05
+		and math.abs(lightInt - 1.6) < 0.005
+	)
+
+	-- M3-16: Save/Reload preserves Merge 3, MageAcademy, RoyalMage, FireMageTower; NewWorld resets physical & keeps collection!
+	local saveOk = PlayerStateService.SavePlayer(m1, true)
+	ctx.cleanupAllPlayerServices(m1)
+	task.wait(0.2)
+	local stRel, dRel = PlayerStateService.LoadPlayer(m1, 0)
+	local relCiv = dRel and dRel.activeCivilization or nil
+	local relProf = dRel and dRel.persistentProfile or nil
+	PlotService.AssignPlot(m1)
+	EconomyService.InitPlayer(m1, relCiv and relCiv.resources or nil)
+	SkillService.InitPlayer(m1, relCiv and relCiv.civilizationSkills or nil)
+	BuildingService.InitPlayer(m1, relCiv and relCiv.buildings or nil)
+	BuildingService.InitCamps(m1, relCiv and relCiv.camps or nil)
+	BuildingService.InitDefenses(m1, relCiv and relCiv.defenses or nil)
+	PassiveIncomeService.InitPlayer(m1, relCiv and relCiv.passiveIncome or nil)
+	UnitService.InitPlayer(m1, relCiv and relCiv.workers or nil)
+	CombatService.InitPlayer(m1, relCiv and relCiv.combat or nil)
+	RNGService.InitPlayer(m1, relProf and relProf.rng or nil)
+	KingService.InitPlayer(m1)
+	PlayerStateService.MarkInitialized(m1)
+	local hasRelRoyalMage, hasRelFireMT = false, false
+	for _, s in ipairs(CombatService.GetSummary(m1).soldiers) do
+		if s.unitType == "Mage" and s.soldierVariantId == "RoyalMage" then hasRelRoyalMage = true end
+	end
+	for _, d in ipairs(BuildingService.GetPlayerDefenses(m1)) do
+		if d.definitionId == "MageTower" and d.buildingVariantId == "FireMageTower" then hasRelFireMT = true end
+	end
+	local okNW = WorldSessionService.RequestNewWorld(m1, "M3_NW_RESET", true, "NewWorld")
+	local rngAfterNW = RNGService.GetSummary(m1)
+	out.M3_16_saveReloadAndMergeResetPersistence = (
+		saveOk and stRel == "Loaded"
+		and PlayerStateService.GetMergeCount(m1) == 3
+		and hasRelRoyalMage and hasRelFireMT
+		and okNW
+		and BuildingService.GetBuildingCount(m1, "MageAcademy") == 0
+		and #BuildingService.GetPlayerDefenses(m1) == 0
+		and CombatService.GetSummary(m1).soldierCount == 0
+		and SkillService.GetLevel(m1, "MagicMastery") == 0
+		and rngAfterNW.collection.RoyalMage == true
+		and rngAfterNW.collection.FireMageTower == true
+	)
+
+	PlayerStateService.ReleaseSessionLockOnly(m1)
+	ctx.cleanupAllPlayerServices(m1)
+	CombatService.SpawnTestMob("CampRaiderForest_1", "CampRaiderForest", Config.ENEMIES.CampRaiderForest.spawnPos)
+	CombatService.SpawnTestMob("ForestSlime_1", "ForestSlime", Config.ENEMIES.ForestSlime.spawnPos)
+	CombatService.SpawnTestMob("CampRaiderQuarry_1", "CampRaiderQuarry", Config.ENEMIES.CampRaiderQuarry.spawnPos)
+	CombatService.SpawnTestMob("QuarrySlime_1", "QuarrySlime", Config.ENEMIES.QuarrySlime.spawnPos)
+
+	local passed, total = 0, 0
+	for _, v in pairs(out) do
+		total += 1
+		if v == true then passed += 1 end
+	end
+	details.summary = string.format("%d/%d PASS", passed, total)
+	return { checks = out, passed = passed, total = total, details = details }
+end
+
+local function runM3RngDist()
+	local N = 10000
+	local function measureM3Table(tableId: string)
+		local tbl = ContentCatalog.TABLES[tableId]
+		local odds = ContentCatalog.ComputeTableOdds(tableId, { mergeCount = 3 })
+		local counts: { [string]: number } = {}
+		for _, o in ipairs(odds) do counts[o.contentId] = 0 end
+		for _ = 1, N do
+			local pick = ContentCatalog.PickWeightedEntry(tbl, nil, { mergeCount = 3 })
+			if pick then counts[pick] = (counts[pick] or 0) + 1 end
+		end
+		local rows = {}
+		local maxDevPct = 0
+		for _, o in ipairs(odds) do
+			local c = counts[o.contentId] or 0
+			local obsPct = math.round((c / N) * 10000) / 100
+			local dev = math.round(math.abs(obsPct - o.percent) * 100) / 100
+			if dev > maxDevPct then maxDevPct = dev end
+			rows[o.contentId] = { count = c, observedPct = obsPct, expectedPct = o.percent, devPct = dev }
+		end
+		return { samples = N, maxDevPct = maxDevPct, distribution = rows }
+	end
+	return {
+		MageBanner = measureM3Table("MageBanner"),
+		MageTowerBanner = measureM3Table("MageTowerBanner"),
+	}
+end
+
 function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boolean)
 	if not RunService:IsStudio() then
 		return nil, false
@@ -5375,6 +5782,10 @@ function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boo
 		return runM2BalanceCompare(args[1], ctx), true
 	elseif action == "RunM2Perf60s" then
 		return runM2Perf60s(args[1], ctx), true
+	elseif action == "RunM3VerifySuite" then
+		return runM3VerifySuite(args[1], ctx), true
+	elseif action == "RunM3RngDist" then
+		return runM3RngDist(), true
 	end
 	return nil, false
 end

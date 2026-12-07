@@ -488,7 +488,10 @@ local function canPreviewPlace(hit: any, def: any): (boolean, string?)
 			end
 		end
 	end
-	if currentResources.Wood < (def.cost.Wood or 0) or currentResources.Stone < (def.cost.Stone or 0) then
+	if (currentResources.Wood or 0) < (def.cost.Wood or 0)
+		or (currentResources.Stone or 0) < (def.cost.Stone or 0)
+		or (currentResources.Gold or 0) < (def.cost.Gold or 0)
+	then
 		return false, "Yetersiz kaynak"
 	end
 	return true, nil
@@ -547,7 +550,10 @@ local function updateGhostAt(screenPos: Vector2)
 		local costMult = (validVDef and validVDef.costMultiplier) or 1.0
 		local needWood = if (def.cost.Wood or 0) > 0 then math.max(1, math.round(def.cost.Wood * costMult)) else 0
 		local needStone = if (def.cost.Stone or 0) > 0 then math.max(1, math.round(def.cost.Stone * costMult)) else 0
-		local affordOk = (currentResources.Wood or 0) >= needWood and (currentResources.Stone or 0) >= needStone
+		local needGold = if (def.cost.Gold or 0) > 0 then math.max(1, math.round(def.cost.Gold * costMult)) else 0
+		local affordOk = (currentResources.Wood or 0) >= needWood
+			and (currentResources.Stone or 0) >= needStone
+			and (currentResources.Gold or 0) >= needGold
 		local previewOk = (inAllowedRegion ~= nil) and nearCampOk and affordOk
 		local col = if previewOk then Color3.fromRGB(76, 217, 100) else Color3.fromRGB(235, 76, 76)
 

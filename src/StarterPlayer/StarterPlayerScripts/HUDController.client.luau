@@ -567,10 +567,12 @@ local HOUSE_VARIANT_ORDER = { "StandardHouse", "FamilyHouse", "MerchantHouse", "
 local LUMBER_VARIANT_ORDER = { "StandardLumberCamp", "ExpandedLumberCamp", "MasterLumberCamp" }
 local MINING_VARIANT_ORDER = { "StandardMiningCamp", "ExpandedMiningCamp", "MasterMiningCamp" }
 local TOWER_VARIANT_ORDER = { "StandardArcherTower", "WatchTower", "RapidFireTower", "HeavyArcherTower", "RoyalArcherTower" }
+local MAGE_TOWER_VARIANT_ORDER = { "StandardMageTower", "FireMageTower", "FrostMageTower", "LightningMageTower", "RoyalMageTower" }
 local selectedHouseVariantId = "StandardHouse"
 local selectedLumberVariantId = "StandardLumberCamp"
 local selectedMiningVariantId = "StandardMiningCamp"
 local selectedTowerVariantId = "StandardArcherTower"
+local selectedMageTowerVariantId = "StandardMageTower"
 
 local houseVarBtn = Instance.new("TextButton")
 houseVarBtn.Name = "HouseVariantSelectButton"
@@ -630,8 +632,8 @@ end)
 local archeryDef = Config.BUILDINGS.ArcheryRange
 local archeryRangeBtn = Instance.new("TextButton")
 archeryRangeBtn.Name = "BuildArcheryRangeButton"
-archeryRangeBtn.Size = UDim2.new(1, -16, 0, 32)
-archeryRangeBtn.Position = UDim2.new(0, 8, 0, 148)
+archeryRangeBtn.Size = UDim2.new(1, -16, 0, 30)
+archeryRangeBtn.Position = UDim2.new(0, 8, 0, 146)
 archeryRangeBtn.BackgroundColor3 = Color3.fromRGB(54, 138, 82)
 archeryRangeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 archeryRangeBtn.Font = Enum.Font.GothamBold
@@ -644,10 +646,27 @@ archeryRangeBtn.Activated:Connect(function()
 	feedbackEvent:Fire({ ok = true, text = "Köyünde 2x2 boş alana tıkla (Okçu Eğitim Merkezi — Merge 2 gerekli)" })
 end)
 
+local mageAcadDef = Config.BUILDINGS.MageAcademy
+local mageAcademyBtn = Instance.new("TextButton")
+mageAcademyBtn.Name = "BuildMageAcademyButton"
+mageAcademyBtn.Size = UDim2.new(1, -16, 0, 30)
+mageAcademyBtn.Position = UDim2.new(0, 8, 0, 180)
+mageAcademyBtn.BackgroundColor3 = Color3.fromRGB(116, 62, 186)
+mageAcademyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+mageAcademyBtn.Font = Enum.Font.GothamBold
+mageAcademyBtn.TextSize = 11
+mageAcademyBtn.Text = string.format("Büyücü Akademisi 0/%d (%dO,%dT,%dA · M3)", mageAcadDef.maxCount, mageAcadDef.cost.Wood, mageAcadDef.cost.Stone, mageAcadDef.cost.Gold)
+mageAcademyBtn.Parent = buildPanel
+addCorner(mageAcademyBtn, 8)
+mageAcademyBtn.Activated:Connect(function()
+	buildModeEvent:Fire("MageAcademy")
+	feedbackEvent:Fire({ ok = true, text = "Köyünde 2x2 boş alana tıkla (Büyücü Akademisi — Merge 3 gerekli)" })
+end)
+
 local lumberVarBtn = Instance.new("TextButton")
 lumberVarBtn.Name = "LumberCampVariantSelectButton"
-lumberVarBtn.Size = UDim2.new(1, -16, 0, 22)
-lumberVarBtn.Position = UDim2.new(0, 8, 0, 184)
+lumberVarBtn.Size = UDim2.new(1, -16, 0, 20)
+lumberVarBtn.Position = UDim2.new(0, 8, 0, 214)
 lumberVarBtn.BackgroundColor3 = Color3.fromRGB(42, 74, 52)
 lumberVarBtn.TextColor3 = Color3.fromRGB(235, 250, 238)
 lumberVarBtn.Font = Enum.Font.GothamBold
@@ -659,8 +678,8 @@ addCorner(lumberVarBtn, 6)
 local lumberDef = Config.BUILDINGS.LumberCamp
 local lumberBtn = Instance.new("TextButton")
 lumberBtn.Name = "BuildLumberCampButton"
-lumberBtn.Size = UDim2.new(1, -16, 0, 32)
-lumberBtn.Position = UDim2.new(0, 8, 0, 209)
+lumberBtn.Size = UDim2.new(1, -16, 0, 30)
+lumberBtn.Position = UDim2.new(0, 8, 0, 237)
 lumberBtn.BackgroundColor3 = Color3.fromRGB(54, 128, 66)
 lumberBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 lumberBtn.Font = Enum.Font.GothamBold
@@ -675,8 +694,8 @@ end)
 
 local miningVarBtn = Instance.new("TextButton")
 miningVarBtn.Name = "MiningCampVariantSelectButton"
-miningVarBtn.Size = UDim2.new(1, -16, 0, 22)
-miningVarBtn.Position = UDim2.new(0, 8, 0, 245)
+miningVarBtn.Size = UDim2.new(1, -16, 0, 20)
+miningVarBtn.Position = UDim2.new(0, 8, 0, 271)
 miningVarBtn.BackgroundColor3 = Color3.fromRGB(48, 64, 92)
 miningVarBtn.TextColor3 = Color3.fromRGB(235, 242, 255)
 miningVarBtn.Font = Enum.Font.GothamBold
@@ -688,8 +707,8 @@ addCorner(miningVarBtn, 6)
 local miningDef = Config.BUILDINGS.MiningCamp
 local miningBtn = Instance.new("TextButton")
 miningBtn.Name = "BuildMiningCampButton"
-miningBtn.Size = UDim2.new(1, -16, 0, 32)
-miningBtn.Position = UDim2.new(0, 8, 0, 270)
+miningBtn.Size = UDim2.new(1, -16, 0, 30)
+miningBtn.Position = UDim2.new(0, 8, 0, 294)
 miningBtn.BackgroundColor3 = Color3.fromRGB(72, 100, 142)
 miningBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 miningBtn.Font = Enum.Font.GothamBold
@@ -704,21 +723,21 @@ end)
 
 local towerVarBtn = Instance.new("TextButton")
 towerVarBtn.Name = "ArcherTowerVariantSelectButton"
-towerVarBtn.Size = UDim2.new(1, -16, 0, 22)
-towerVarBtn.Position = UDim2.new(0, 8, 0, 306)
+towerVarBtn.Size = UDim2.new(1, -16, 0, 20)
+towerVarBtn.Position = UDim2.new(0, 8, 0, 328)
 towerVarBtn.BackgroundColor3 = Color3.fromRGB(64, 52, 88)
 towerVarBtn.TextColor3 = Color3.fromRGB(240, 236, 255)
 towerVarBtn.Font = Enum.Font.GothamBold
 towerVarBtn.TextSize = 10
-towerVarBtn.Text = "Kule: Standart Okçu Kulesi (1 Sahip)"
+towerVarBtn.Text = "Okçu Kulesi: Standart Okçu Kulesi"
 towerVarBtn.Parent = buildPanel
 addCorner(towerVarBtn, 6)
 
 local towerDef = Config.BUILDINGS.ArcherTower
 local towerBtn = Instance.new("TextButton")
 towerBtn.Name = "BuildArcherTowerButton"
-towerBtn.Size = UDim2.new(1, -16, 0, 32)
-towerBtn.Position = UDim2.new(0, 8, 0, 331)
+towerBtn.Size = UDim2.new(1, -16, 0, 30)
+towerBtn.Position = UDim2.new(0, 8, 0, 351)
 towerBtn.BackgroundColor3 = Color3.fromRGB(116, 86, 154)
 towerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 towerBtn.Font = Enum.Font.GothamBold
@@ -732,10 +751,40 @@ towerBtn.Activated:Connect(function()
 	feedbackEvent:Fire({ ok = true, text = string.format("Kampının yakınına %s yerleştirmek için tıkla (Merge 2 gerekli)", tDef.displayName or "Okçu Kulesi") })
 end)
 
+local mageTowerVarBtn = Instance.new("TextButton")
+mageTowerVarBtn.Name = "MageTowerVariantSelectButton"
+mageTowerVarBtn.Size = UDim2.new(1, -16, 0, 20)
+mageTowerVarBtn.Position = UDim2.new(0, 8, 0, 385)
+mageTowerVarBtn.BackgroundColor3 = Color3.fromRGB(78, 46, 114)
+mageTowerVarBtn.TextColor3 = Color3.fromRGB(244, 234, 255)
+mageTowerVarBtn.Font = Enum.Font.GothamBold
+mageTowerVarBtn.TextSize = 10
+mageTowerVarBtn.Text = "Büyü Kulesi: Standart Büyü Kulesi"
+mageTowerVarBtn.Parent = buildPanel
+addCorner(mageTowerVarBtn, 6)
+
+local mageTowerDef = Config.BUILDINGS.MageTower
+local mageTowerBtn = Instance.new("TextButton")
+mageTowerBtn.Name = "BuildMageTowerButton"
+mageTowerBtn.Size = UDim2.new(1, -16, 0, 30)
+mageTowerBtn.Position = UDim2.new(0, 8, 0, 408)
+mageTowerBtn.BackgroundColor3 = Color3.fromRGB(132, 68, 204)
+mageTowerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+mageTowerBtn.Font = Enum.Font.GothamBold
+mageTowerBtn.TextSize = 11
+mageTowerBtn.Text = string.format("Büyü Kulesi 0/%d (%dO,%dT,%dA · M3)", mageTowerDef.maxCount, mageTowerDef.cost.Wood, mageTowerDef.cost.Stone, mageTowerDef.cost.Gold)
+mageTowerBtn.Parent = buildPanel
+addCorner(mageTowerBtn, 8)
+mageTowerBtn.Activated:Connect(function()
+	local mtDef = ContentCatalog.BUILDING_VARIANTS[selectedMageTowerVariantId] or ContentCatalog.BUILDING_VARIANTS.StandardMageTower
+	buildModeEvent:Fire({ defId = "MageTower", variantId = selectedMageTowerVariantId })
+	feedbackEvent:Fire({ ok = true, text = string.format("Kampının yakınına %s yerleştirmek için tıkla (Merge 3 gerekli)", mtDef.displayName or "Büyü Kulesi") })
+end)
+
 local cancelBtn = Instance.new("TextButton")
 cancelBtn.Name = "CancelBuildButton"
-cancelBtn.Size = UDim2.new(1, -16, 0, 28)
-cancelBtn.Position = UDim2.new(0, 8, 0, 367)
+cancelBtn.Size = UDim2.new(1, -16, 0, 26)
+cancelBtn.Position = UDim2.new(0, 8, 0, 442)
 cancelBtn.BackgroundColor3 = Color3.fromRGB(92, 98, 112)
 cancelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 cancelBtn.Font = Enum.Font.GothamSemibold
@@ -743,8 +792,8 @@ cancelBtn.TextSize = 12
 cancelBtn.Text = "İptal (ESC)"
 cancelBtn.Parent = buildPanel
 addCorner(cancelBtn, 8)
-buildPanel.Size = UDim2.new(0, 310, 0, 403)
-buildPanel.Position = UDim2.new(1, -322, 1, -469)
+buildPanel.Size = UDim2.new(0, 316, 0, 474)
+buildPanel.Position = UDim2.new(1, -328, 1, -540)
 
 -- W3/W4 Camp Management & Defense Panel (opened by clicking an owned camp)
 local selectedCampId: string? = nil
@@ -965,9 +1014,12 @@ local function refreshTowerPanel()
 	campPanel.Visible = false
 	towerPanel.Visible = true
 	towerTitleLabel.Text = string.format("%s · Lv.%d", found.name, found.level)
+	local splashTag = if (found.splashRadius or 0) > 0
+		then string.format(" · Alan: %.1f (Maks %d)", found.splashRadius, found.maxTargets or 4)
+		else ""
 	towerStatsLabel.Text = string.format(
-		"Hasar: %d | Menzil: %.1f stud\nSaldırı Aralığı: %.2f sn | Bölge: %s",
-		found.damage or 12, found.range or 24, found.attackInterval or 1.5, tostring(found.regionId)
+		"Hasar: %d | Menzil: %.1f stud%s\nSaldırı Aralığı: %.2f sn | Bölge: %s",
+		found.damage or 12, found.range or 24, splashTag, found.attackInterval or 1.5, tostring(found.regionId)
 	)
 end
 
@@ -1217,9 +1269,11 @@ armyStatusLabel.Parent = armyPanel
 local INFANTRY_VARIANT_ORDER = { "StandardInfantry", "ShieldGuard", "Berserker", "EliteInfantry", "RoyalKnight" }
 local CAVALRY_VARIANT_ORDER = { "StandardCavalry", "ScoutCavalry", "HeavyCavalry", "AssaultCavalry", "RoyalCavalry" }
 local ARCHER_VARIANT_ORDER = { "StandardArcher", "SwiftArcher", "LongbowArcher", "Sharpshooter", "RoyalArcher" }
+local MAGE_VARIANT_ORDER = { "StandardMage", "FireMage", "FrostMage", "LightningMage", "RoyalMage" }
 local selectedInfantryVariantId = "StandardInfantry"
 local selectedCavalryVariantId = "StandardCavalry"
 local selectedArcherVariantId = "StandardArcher"
+local selectedMageVariantId = "StandardMage"
 
 local infVarBtn = Instance.new("TextButton")
 infVarBtn.Name = "InfantryVariantSelectButton"
@@ -1289,7 +1343,7 @@ addCorner(archerVarBtn, 6)
 
 local trainArcherBtn = Instance.new("TextButton")
 trainArcherBtn.Name = "TrainArcherButton"
-trainArcherBtn.Size = UDim2.new(1, -16, 0, 34)
+trainArcherBtn.Size = UDim2.new(1, -16, 0, 32)
 trainArcherBtn.Position = UDim2.new(0, 8, 0, 220)
 trainArcherBtn.BackgroundColor3 = Color3.fromRGB(54, 148, 86)
 trainArcherBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -1299,10 +1353,34 @@ trainArcherBtn.Text = "+ Okçu Eğit (20 Odun, 20 Gıda · Merge 2)"
 trainArcherBtn.Parent = armyPanel
 addCorner(trainArcherBtn, 8)
 
+local mageVarBtn = Instance.new("TextButton")
+mageVarBtn.Name = "MageVariantSelectButton"
+mageVarBtn.Size = UDim2.new(1, -16, 0, 24)
+mageVarBtn.Position = UDim2.new(0, 8, 0, 256)
+mageVarBtn.BackgroundColor3 = Color3.fromRGB(64, 42, 92)
+mageVarBtn.TextColor3 = Color3.fromRGB(242, 232, 255)
+mageVarBtn.Font = Enum.Font.GothamBold
+mageVarBtn.TextSize = 11
+mageVarBtn.Text = "Büyücü: Standart Büyücü (Değiştir)"
+mageVarBtn.Parent = armyPanel
+addCorner(mageVarBtn, 6)
+
+local trainMageBtn = Instance.new("TextButton")
+trainMageBtn.Name = "TrainMageButton"
+trainMageBtn.Size = UDim2.new(1, -16, 0, 32)
+trainMageBtn.Position = UDim2.new(0, 8, 0, 284)
+trainMageBtn.BackgroundColor3 = Color3.fromRGB(132, 68, 204)
+trainMageBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+trainMageBtn.Font = Enum.Font.GothamBold
+trainMageBtn.TextSize = 11
+trainMageBtn.Text = "+ Büyücü Eğit (40O, 40G, 30A · Merge 3)"
+trainMageBtn.Parent = armyPanel
+addCorner(trainMageBtn, 8)
+
 local attackBtn = Instance.new("TextButton")
 attackBtn.Name = "AttackCampButton"
-attackBtn.Size = UDim2.new(1, -16, 0, 38)
-attackBtn.Position = UDim2.new(0, 8, 0, 260)
+attackBtn.Size = UDim2.new(1, -16, 0, 36)
+attackBtn.Position = UDim2.new(0, 8, 0, 320)
 attackBtn.BackgroundColor3 = Color3.fromRGB(214, 104, 38)
 attackBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 attackBtn.Font = Enum.Font.GothamBold
@@ -1310,8 +1388,8 @@ attackBtn.TextSize = 13
 attackBtn.Text = "Haydut Kampına Saldır"
 attackBtn.Parent = armyPanel
 addCorner(attackBtn, 8)
-armyPanel.Size = UDim2.new(0, 304, 0, 306)
-armyPanel.Position = UDim2.new(1, -316, 1, -372)
+armyPanel.Size = UDim2.new(0, 312, 0, 364)
+armyPanel.Position = UDim2.new(1, -324, 1, -430)
 
 local ageBtn = Instance.new("TextButton")
 ageBtn.Name = "AdvanceAgeButton"
@@ -1819,6 +1897,9 @@ local function refreshTopBar()
 		local archTag = if curMergeLvl >= 2 then string.format("%d/%d", bc.ArcheryRange or 0, bc.ArcheryRangeCap or 1) else "Kilitli: Merge 2"
 		archeryRangeBtn.BackgroundColor3 = if curMergeLvl >= 2 then Color3.fromRGB(54, 138, 82) else Color3.fromRGB(64, 68, 78)
 		archeryRangeBtn.Text = string.format("Okçu Eğitim [%s] (%dO, %dT · +4 Ordu)", archTag, archeryDef.cost.Wood, archeryDef.cost.Stone)
+		local mageAcadTag = if curMergeLvl >= 3 then string.format("%d/%d", bc.MageAcademy or 0, bc.MageAcademyCap or 1) else "Kilitli: Merge 3"
+		mageAcademyBtn.BackgroundColor3 = if curMergeLvl >= 3 then Color3.fromRGB(116, 62, 186) else Color3.fromRGB(64, 68, 78)
+		mageAcademyBtn.Text = string.format("Büyücü Akad. [%s] (%dO,%dT,%dA · +3 Ordu)", mageAcadTag, mageAcadDef.cost.Wood, mageAcadDef.cost.Stone, mageAcadDef.cost.Gold)
 		local towerTag = if curMergeLvl >= 2 then string.format("%d/%d", bc.ArcherTower or 0, bc.ArcherTowerCap or 2) else "Kilitli: Merge 2"
 		towerBtn.BackgroundColor3 = if curMergeLvl >= 2 then Color3.fromRGB(116, 86, 154) else Color3.fromRGB(64, 68, 78)
 		towerBtn.Text = string.format("Okçu Kulesi [%s] (%dO, %dT)", towerTag, towerDef.cost.Wood, towerDef.cost.Stone)
@@ -1924,6 +2005,13 @@ local function refreshSoldierVariantUI()
 	if not arcValid then selectedArcherVariantId = "StandardArcher" end
 	local arcDef = ContentCatalog.SOLDIER_VARIANTS[selectedArcherVariantId] or ContentCatalog.SOLDIER_VARIANTS.StandardArcher
 	archerVarBtn.Text = string.format("Okçu: %s (%d Sahip · Değiştir)", arcDef.displayName or arcDef.name, #ownedArc)
+
+	local ownedMage = getOwnedSoldierVariants(MAGE_VARIANT_ORDER, "StandardMage")
+	local mageValid = false
+	for _, vid in ipairs(ownedMage) do if vid == selectedMageVariantId then mageValid = true; break end end
+	if not mageValid then selectedMageVariantId = "StandardMage" end
+	local mageDef = ContentCatalog.SOLDIER_VARIANTS[selectedMageVariantId] or ContentCatalog.SOLDIER_VARIANTS.StandardMage
+	mageVarBtn.Text = string.format("Büyücü: %s (%d Sahip · Değiştir)", mageDef.displayName or mageDef.name, #ownedMage)
 end
 
 infVarBtn.Activated:Connect(function()
@@ -1968,6 +2056,20 @@ archerVarBtn.Activated:Connect(function()
 	refreshSoldierVariantUI()
 end)
 
+mageVarBtn.Activated:Connect(function()
+	local owned = getOwnedSoldierVariants(MAGE_VARIANT_ORDER, "StandardMage")
+	if #owned <= 1 then
+		feedbackEvent:Fire({ ok = true, text = "Koleksiyon > Askerler > Büyücü sekmesinden (Merge 3) yeni varyant açabilirsin" })
+		return
+	end
+	local nextIdx = 1
+	for i, vid in ipairs(owned) do
+		if vid == selectedMageVariantId then nextIdx = (i % #owned) + 1; break end
+	end
+	selectedMageVariantId = owned[nextIdx]
+	refreshSoldierVariantUI()
+end)
+
 trainBtn.Activated:Connect(function()
 	local vid = selectedInfantryVariantId
 	local vDef = ContentCatalog.SOLDIER_VARIANTS[vid]
@@ -1991,6 +2093,19 @@ trainArcherBtn.Activated:Connect(function()
 		feedbackEvent:Fire({ ok = true, text = (vDef and vDef.displayName or "Okçu") .. " eğitildi!" })
 	else
 		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Okçu eğitilemedi" })
+	end
+end)
+
+trainMageBtn.Activated:Connect(function()
+	local vid = selectedMageVariantId
+	local vDef = ContentCatalog.SOLDIER_VARIANTS[vid]
+	local ok, res = pcall(function()
+		return trainSoldierFunc:InvokeServer("Mage", vid)
+	end)
+	if ok and res and res.ok then
+		feedbackEvent:Fire({ ok = true, text = (vDef and vDef.displayName or "Büyücü") .. " eğitildi!" })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Büyücü eğitilemedi" })
 	end
 end)
 
@@ -2149,10 +2264,22 @@ local function refreshBuildingVariantUI()
 	if not tOk then selectedTowerVariantId = "StandardArcherTower" end
 	local tDef = ContentCatalog.BUILDING_VARIANTS[selectedTowerVariantId] or ContentCatalog.BUILDING_VARIANTS.StandardArcherTower
 	local tRange = math.round((towerDef.towerRange or 24) * (1 + ((tDef.modifiers and tDef.modifiers.rangeBonus) or 0)) * 10) / 10
-	towerVarBtn.Text = string.format("Kule: %s (%d Sahip · %.1f Menzil)", tDef.displayName or tDef.name, #ownedT, tRange)
+	towerVarBtn.Text = string.format("Okçu Kulesi: %s (%d · %.1fM)", tDef.displayName or tDef.name, #ownedT, tRange)
 	local towerTag = if curMergeLvl >= 2 then string.format("%d/%d", bc.ArcherTower or 0, bc.ArcherTowerCap or 2) else "Kilitli: Merge 2"
 	towerBtn.BackgroundColor3 = if curMergeLvl >= 2 then Color3.fromRGB(116, 86, 154) else Color3.fromRGB(64, 68, 78)
 	towerBtn.Text = string.format("%s [%s] (%s · %s)", tDef.shortName or "Kule", towerTag, computeScaledBuildingCostStr("ArcherTower", selectedTowerVariantId), tDef.bonusText or "")
+
+	-- MageTower (M3.2)
+	local ownedMT = getOwnedBuildingVariants(MAGE_TOWER_VARIANT_ORDER, "StandardMageTower")
+	local mtOk = false
+	for _, vid in ipairs(ownedMT) do if vid == selectedMageTowerVariantId then mtOk = true; break end end
+	if not mtOk then selectedMageTowerVariantId = "StandardMageTower" end
+	local mtDef = ContentCatalog.BUILDING_VARIANTS[selectedMageTowerVariantId] or ContentCatalog.BUILDING_VARIANTS.StandardMageTower
+	local mtRange = math.round((mageTowerDef.towerRange or 22) * (1 + ((mtDef.modifiers and mtDef.modifiers.rangeBonus) or 0)) * 10) / 10
+	mageTowerVarBtn.Text = string.format("Büyü Kulesi: %s (%d · %.1fM)", mtDef.displayName or mtDef.name, #ownedMT, mtRange)
+	local mtTag = if curMergeLvl >= 3 then string.format("%d/%d", bc.MageTower or 0, bc.MageTowerCap or 2) else "Kilitli: Merge 3"
+	mageTowerBtn.BackgroundColor3 = if curMergeLvl >= 3 then Color3.fromRGB(132, 68, 204) else Color3.fromRGB(64, 68, 78)
+	mageTowerBtn.Text = string.format("%s [%s] (%s · %s)", mtDef.shortName or "Büyü K.", mtTag, computeScaledBuildingCostStr("MageTower", selectedMageTowerVariantId), mtDef.bonusText or "")
 end
 
 houseVarBtn.Activated:Connect(function()
@@ -2199,6 +2326,18 @@ towerVarBtn.Activated:Connect(function()
 	end
 	for i, vid in ipairs(owned) do
 		if vid == selectedTowerVariantId then selectedTowerVariantId = owned[(i % #owned) + 1]; break end
+	end
+	refreshBuildingVariantUI()
+end)
+
+mageTowerVarBtn.Activated:Connect(function()
+	local owned = getOwnedBuildingVariants(MAGE_TOWER_VARIANT_ORDER, "StandardMageTower")
+	if #owned <= 1 then
+		feedbackEvent:Fire({ ok = true, text = "Koleksiyon > Binalar > Büyü Kulesi (M3) sekmesinden varyant açabilirsin" })
+		return
+	end
+	for i, vid in ipairs(owned) do
+		if vid == selectedMageTowerVariantId then selectedMageTowerVariantId = owned[(i % #owned) + 1]; break end
 	end
 	refreshBuildingVariantUI()
 end)
@@ -2508,9 +2647,10 @@ local function applyState(st: any)
 			local infC = cbt.Infantry or st.combat.infantryCount or 0
 			local cavC = cbt.Cavalry or st.combat.cavalryCount or 0
 			local arcC = cbt.Archer or st.combat.archerCount or 0
+			local mageC = cbt.Mage or st.combat.mageCount or 0
 			armyStatusLabel.Text = string.format(
-				"Piyade:%d · Süvari:%d · Okçu:%d (%d/%d) | Kamp: %s",
-				infC, cavC, arcC,
+				"Piy:%d · Süv:%d · Okç:%d · Büy:%d (%d/%d) | %s",
+				infC, cavC, arcC, mageC,
 				st.combat.soldierCount or 0,
 				st.combat.armyCap or 0,
 				campStr
@@ -2540,6 +2680,18 @@ local function applyState(st: any)
 				local arcDef = ContentCatalog.SOLDIER_VARIANTS[selectedArcherVariantId] or ContentCatalog.SOLDIER_VARIANTS.StandardArcher
 				trainArcherBtn.BackgroundColor3 = Color3.fromRGB(54, 148, 86)
 				trainArcherBtn.Text = string.format("+ %s Eğit (%s)", arcDef.shortName or "Okçu", computeScaledSoldierCostText("Archer", selectedArcherVariantId))
+			end
+			local hasMageAcademy = (st.buildingCounts and (st.buildingCounts.MageAcademy or 0) > 0) or false
+			if curM < 3 then
+				trainMageBtn.BackgroundColor3 = Color3.fromRGB(64, 68, 78)
+				trainMageBtn.Text = "Büyücü · Kilitli (Merge 3 Gerekli)"
+			elseif not hasMageAcademy then
+				trainMageBtn.BackgroundColor3 = Color3.fromRGB(82, 54, 118)
+				trainMageBtn.Text = "Büyücü · Büyücü Akademisi Gerekli"
+			else
+				local mageDef = ContentCatalog.SOLDIER_VARIANTS[selectedMageVariantId] or ContentCatalog.SOLDIER_VARIANTS.StandardMage
+				trainMageBtn.BackgroundColor3 = Color3.fromRGB(132, 68, 204)
+				trainMageBtn.Text = string.format("+ %s Eğit (%s)", mageDef.shortName or "Büyücü", computeScaledSoldierCostText("Mage", selectedMageVariantId))
 			end
 		end
 		if st.merge then

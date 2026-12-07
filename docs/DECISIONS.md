@@ -261,3 +261,24 @@
   3. **Kule İzolasyonu & Dinamik Menzil Önizlemesi:** `DefenseRecord.buildingVariantId` `TryPlaceDefenseStructure`, `SerializeDefenses`, `InitDefenses`, `pendingPlacement` ve `CombatService` kule döngüsüne eklendi; her kule yalnızca kendi varyant istatistiğini kullanır ve ortak `ArcherTower` sınırını (`2/2`) paylaşır. `InputController` `rangePreviewPart` çapını seçili kule varyantının gerçek menziline (`WatchTower: 28.8` stud) göre ölçekler.
   4. **Military Skill Tree & Canlı Yenileme:** `ArcheryDamage` (yalnızca Okçu) ve `TowerEngineering` (yalnızca savunma kulesi) `MinMerge = 2` ile eklendi. `SkillService.SetOnSkillUpgraded` üzerinden `CombatService.RefreshSoldierStats` çağrılarak yaşayan okçular iyileştirme veya istifleme olmadan güncellenir.
   5. **Test Uyarlama Kaydı (Bölüm 21):** `M1-T08` canlı M2 yapılandırmasında eksik Merge 2 gereksinimi reddini (`nextMerge == 2, allMet == false`) VE izole M1-only fixture'da `maxTierReached == true` davranışını birlikte doğrulayacak şekilde uyarlandı; `RunW4VerifySuite` & `RunW4Perf60s` mock kurulumlarına M2.1 kuralı gereği `ArcheryRange` eklendi.
+
+## DEC-037: M3.0 Merge 3 İlerlemesi & Fiziksel Savunma Yapısı Gereksinimi
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. `Config.MERGE_TIERS[3]` veri odaklı tanımlandı (`Merge 2 → 3`, `Merge 4` kapalı); `BuildingService.GetPlacedDefenseCountByType` yalnızca fiziksel (`pendingPlacement` olmayan) savunma kulelerini temel tür üzerinden sayar, böylece tüm `ArcherTower` varyantları sayılırken bekleyen kuleler gereksinimi karşılamaz.
+  2. `M2_12_merge3Blocked` canlı M3 yapılandırmasında eksik Merge 3 gereksinimi reddini (`nextMerge == 3, allMet == false`) VE izole M2-only fixture'da `maxTierReached == true` davranışını birlikte doğrulayacak şekilde uyarlandı (`M3_06_merge4Blocked` yeni üst sınırı doğrular).
+
+## DEC-038: M3.1 Ortak Sunucu Alan Hasarı, M2 Menzilli Düzeltmeleri & Kule Oturum Koruması
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **Paylaşılan `ApplyAreaDamage`:** Hem `Mage` hem `MageTower` tek sunucu otoriteli `CombatService.ApplyAreaDamage` üzerinden çalışır (yeni Heartbeat/task yok). Hedef seçimi HP değişmeden önce yapılır, eşit mesafede `id` sırasıyla deterministiktir, `NaN`/`Inf`/negatif hasarlar reddedilir, katı engellerle ayrılmış ikincil hedefler LoS raycast ile dışlanır.
+  2. **Menzil-Dışı Mob Tepkisi (`provokedChase`):** Hareketli saldırgan (`Soldier`/`King`) tarafından hasar alan mob güvenli köy dışında ve `leashRange` içindeyse saldırgana karşılık verir; sabit kuleler (`kind = "Tower"`) ayrı tutularak W5 kamp/kule yıkımı kapsam dışı bırakılır.
+  3. **Kule LoS & Oturum Doğrulaması:** Kule LoS raycast'i kendi modelini dışlar (`sourceModel = tower.model`) ve `7.2` stud parapet yüksekliğinden başlar. `CombatService.SetSessionValidator` + `EconomyService.HasWallet` ile ayrılmış veya oturumu geçersiz oyuncuların kuleleri hasar ve ödül üretemez.
+
+## DEC-039: M3.2 Büyücü/Büyü Kulesi Koleksiyonları, Military Skill Tree & Savunma Yoğunluğu Notu
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **Durum Efekti Olmadan Varyantlar:** `MageBanner` & `MageTowerBanner` yalnızca mevcut toplamsal/sınırlı modifier'ları (`splashRadiusBonus`, `rangeBonus`, `attackSpeedBonus`, `damageBonus`) kullanır; yakma/dondurma/zincirleme efekt motoru eklenmedi.
+  2. **Skill Kapsam Ayrımı:** `TowerEngineering` tüm savunma kulelerine (`ArcherTower` + `MageTower`), `ArcaneEngineering` yalnızca `MageTower`'a, `MagicMastery` yalnızca `Mage`'e, `ArcheryDamage` yalnızca `Archer`'a toplamsal olarak uygulanır.
+  3. **Kapasite & Yoğunluk Notu:** `MageTower` (`maks 2`) ile `ArcherTower` (`maks 2`) ayrı temel kapasiteler kullanır (aynı türün varyantları kendi kapasitesini paylaşır); ileride küresel savunma kulesi limiti ihtiyacı `TEST_BACKLOG.md`'ye kaydedildi.
+  4. **Offline Doğrulama Politikası:** M3'te Studio Play başlatılmadı; `rojo build`, statik taramalar ve Python offline 10k RNG/AoE/DPS analizleri çalıştırılıp tüm Studio Play testleri `docs/TEST_BACKLOG.md`'ye kaydedildi.

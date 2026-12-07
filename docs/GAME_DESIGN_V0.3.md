@@ -157,7 +157,18 @@
     - `TowerEngineering` (`Kule Mühendisliği`): `+%10 Kule Hasarı / seviye`, taban maliyet `50 Odun + 50 Taş + 75 Altın` (yalnızca savunma kuleleri).
     - Yetenek alımında yaşayan okçular `CombatService.RefreshSoldierStats` ile iyileştirme/istifleme olmadan anında güncellenir.
 
-## 17. Onaylanan Geliştirme Sıralaması (M2 Sonrası)
-1. ~~**P1.1..P2.1, W4..W6.3, M1, G5 (G5.0–G5.4) & M2 (M2.0–M2.2):**~~ Tamamlandı ve Studio'da doğrulandı.
-2. **Denge Revizyonu (Shard arbitrajı, Merge erişim süresi, savunmasız kamp kesintisi, RNG maliyet/fayda) & Gerçek 2 İstemcili/Mobil QA** *(kullanıcı onayıyla başlatılacak)*.
-3. **Yayımlanmış Çok Sunuculu Teleport Doğrulaması / M3 veya G6** *(kullanıcı onayıyla başlatılacak)*.
+## 17. M3 — Magic Warfare & Merge 3 (M3.0, M3.1, M3.2 — Uygulandı, Studio Play Doğrulaması Backlog'da)
+- **Merge 3 İlerlemesi (M3.0 — `Config.MERGE_TIERS[3]`, *geçici gereksinimler*):** `MergeCount = 2`, Çağ `>= 2`, `8` fiziksel Ev, `1` fiziksel `LumberCamp` + `1` `MiningCamp`, `1` `Stable`, `1` `ArcheryRange`, `1` fiziksel `ArcherTower` (`pendingPlacement` hariç; tüm varyantlar sayılır), `2` yaşayan `Archer`, `ArcheryDamage Lv >= 2`, `TowerEngineering Lv >= 2`, `EnemyCamp` fethi, `Gold >= 500` (yeterlilik koşulu). Kalıcı açılımlar: `Mage`, `MageAcademy`, `MageTower`, `MageBanner`, `MageTowerBanner`, `MagicMastery`, `ArcaneEngineering`. `Merge 4` kapalıdır.
+- **`MageAcademy` & `Mage` (M3.1, *geçici*):** `MageAcademy` (`2×2`, `180W+120S+100G`, `maxCount=1`, `+3` ordu, `MinMerge=3`). `Mage`: `55 HP`, `16` hasar, `20 stud` menzil, `8` hız, `2.0 sn` aralık (`8.0` tek hedef DPS), `7 stud` alan yarıçapı, `maxTargets = 4`, `0.60x` ikincil hasar (`23.0` 4-hedef DPS), maliyet `40W+40F+30G`, `MageAcademy` zorunlu.
+- **Ortak Alan Hasarı (`CombatService.ApplyAreaDamage`) & M2 Savaş Düzeltmeleri (M3.1):**
+  - Hem `Mage` hem `MageTower` tarafından paylaşılan sunucu otoriteli AoE: ana hedef tam hasar, yarıçap içi engelsiz PvE moblar `0.60x` hasar (ana hedef dahil `<= maxTargets`, eşit mesafede deterministik `id` sırası, aynı hedefe çift hasar yok, `NaN`/`Inf`/negatif reddi, katı engel arkasındaki hedefler dışlanır, tekil ölüm ödülü).
+  - **M2 Düzeltmeleri:** Menzil dışından hasar alan mob hareketli saldırgana (`Soldier`/`King`) `leashRange` ve güvenli köy sınırları içinde karşılık verir (`provokedChase`); sabit kuleler ayrı tutulur (kamp/kule yıkımı yok). Kule LoS'u kendi modelini dışlayarak parapet yüksekliğinden (`7.2`) raycast yapar. Geçersiz/ayrılmış oyuncu oturumlarının kuleleri hasar/ödül üretmez (`CombatService.SetSessionValidator`).
+- **`MageTower` & M3.2 RNG / Military Skill Tree (*geçici*):**
+  - `MageTower`: `1×1`, `150W+120S+80G`, `18` hasar, `22` menzil, `2.5 sn` (`7.2` tek hedef / `20.4` 4-hedef DPS), `6` alan yarıçapı, `maxTargets = 4`, `0.60x`, `maxCount = 2` (`ArcherTower`'dan ayrı kapasite; toplam savunma yoğunluğu ileride küresel sınır için not edildi), `SharedForest`/`SharedQuarry`.
+  - **`MageBanner` (`80W+50S+30G`, `+10` Shard) & `MageTowerBanner` (`90W+70S+40G`, `+10` Shard, `MinMerge = 3`):** `Standard*` (`%50`, `1.00x`, RNG'siz), `Fire*` (`%28`, `+%25` alan, `1.15x`), `Frost*` (`%15`, `+%20` menzil, `1.25x`), `Lightning*` (`%6`, `+%25` saldırı hızı, `1.50x`), `Royal*` (`%1`, `+%20` hasar + `+%25` alan, `1.75x`). Yeni yakma/dondurma/zincirleme efekt motoru yoktur.
+  - **Military Skill Tree (`MinMerge = 3`, `maxLevel = 5`):** `MagicMastery` (`+%10 MageDamage/lv`, `60W+60F+100G`, yalnızca Büyücü) ve `ArcaneEngineering` (`+%10 MageTowerDamage/lv`, `60W+80S+100G`, yalnızca `MageTower`; genel `TowerEngineering` ile toplamsal).
+
+## 18. Onaylanan Geliştirme Sıralaması (M3 Sonrası)
+1. ~~**P1.1..M2 & M3 (M3.0–M3.2 kod + offline kontroller):**~~ Tamamlandı.
+2. **Kapsamlı Canlı Studio Play Doğrulama Oturumu (`docs/TEST_BACKLOG.md` — M3 kabul + tüm regresyon + 60 sn performans) & Denge Revizyonu** *(kullanıcı onayıyla başlatılacak)*.
+3. **G6 / Çok Oyunculu & Mobil QA / Yayımlanmış Cross-Server Teleport** *(kendiliğinden başlatılmayacak)*.

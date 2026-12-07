@@ -600,3 +600,26 @@
   4. RNG uzmanlıklarının maliyet/fayda oranı (özellikle `LongbowArcher`/`RoyalArcher` aggro-dışı 0 hasar avantajı).
   5. Piyade, Süvari ve Okçu arasındaki görev dağılımı (tek başına `StandardArcher`'ın `140 HP` Slime karşısında ölerek Piyade/Süvari ön hattına ihtiyaç duyması).
 - **Yapılmayan Testler:** Fare tıklamasıyla manuel UI QA, gerçek 2 istemcili Test Server, Studio Device Emulator mobil görsel doğrulama ve yayımlanmış çok sunuculu Teleport doğrulaması yapılmadı. Üretim güvenlik bayrakları kapalıdır.
+
+---
+
+## 29. M3 Magic Warfare & Merge 3 Geliştirme & Offline Doğrulama Sonuçları (2026-12-07)
+
+### A. Commit Yapısı, Rojo Derleme & Statik Kontroller
+- **M3.0 (`9cbe106`):** `Config.MERGE_TIERS[3]` (provisional), `BuildingService.GetPlacedDefenseCountByType`, `MergeService` fiziksel savunma gereksinimi, `Merge 4` kapalı (`rojo build` OK, `DUP_COUNT=0`).
+- **M3.1 (`c3f3fdb`):** `MageAcademy` (`2×2`, `180W+120S+100G`, `+3` ordu), `Mage` (`55 HP, 16 Hasar, 20 Menzil, 8 Hız, 2.0 sn, 7 Alan, 4 Hedef, 0.60x`), `CombatService.ApplyAreaDamage` (paylaşılan AoE), M2 ranged `provokedChase` mob tepkisi, kule parapet (`7.2`) öz-model hariç LoS, AoE katı-engel LoS dışlaması, `CombatService.SetSessionValidator` (ayrılmış/geçersiz oturum kule koruması), `MageTower` (`1×1`, `150W+120S+80G`, `18 Hasar, 22 Menzil, 2.5 sn, 6 Alan, 4 Hedef, 0.60x`, `maxCount=2`) (`rojo build` OK, `DUP_COUNT=0`).
+- **M3.2 (Commit #3):** `MageBanner` (`80W+50S+30G`) & `MageTowerBanner` (`90W+70S+40G`) + 10 yeni varyant, `MagicMastery` (`60W+60F+100G`) & `ArcaneEngineering` (`60W+80S+100G`), minimum işlevsel UI (`CollectionUI`, `HUDController`, `InputController` Gold önizleme), `StudioTestSuite` (`RunM3VerifySuite` `M3_00..M3_16`, `RunM3RngDist`, `M2_12` uyarlaması) ve dokümanlar.
+- **Derleme & Statik Sonuç:** `rojo build default.project.json -o KingdomIdle.rbxlx` → OK · `26` Luau scriptinde `DUP_COUNT=0` · 4 üretim güvenlik bayrağı kapalı (`ALLOW_NEW_WORLD_IN_PROD`, `ALLOW_MERGE_IN_PROD`, `ALLOW_ARCHER_TOWER`, `STUDIO_TEST_UNLOCK_BYPASS = false`).
+
+### B. Offline Teknik Kontroller *(Studio Play çalıştırılmadı — simülasyon/analitik çıktılar canlı sunucu performansı değildir)*
+- **Offline Python Monte Carlo (gerçek `ContentCatalog.luau` ağırlıkları, `10.000` örnek / banner):**
+  - `MageBanner` (maks sapma `1.02` pp): `StandardMage %51.02`, `FireMage %27.96`, `FrostMage %14.40`, `LightningMage %5.52`, `RoyalMage %1.10`.
+  - `MageTowerBanner` (maks sapma `0.49` pp): `StandardMageTower %50.00`, `FireMageTower %27.51`, `FrostMageTower %15.20`, `LightningMageTower %6.22`, `RoyalMageTower %1.07`.
+- **Offline AoE Hedef Seçim Benchmark'ı (`ApplyAreaDamage` birebir algoritması):** Eşit mesafe deterministik `id` bağ-bozma (`['P','M_A','M_B','M_C']`), `maxTargets=4`, ölü/plot-içi/duvar-arkası dışlama ve `NaN`/`Inf`/negatif reddi doğrulandı; `30` mob üzerinde `10.000` seçim `68.43 ms` (`0.0068 ms/çağrı`, offline Python).
+- **Analitik Tek Hedef vs 4-Hedef DPS & Maliyet Karşılaştırması (`0` yetenek, `VillageKing`):**
+  - Askerler: `Infantry 14.00/14.00`, `Cavalry 13.33/13.33`, `Archer 14.12/14.12` vs `StandardMage 8.00 / 23.00` (`40W+40F+30G`), `LightningMage 10.00 / 28.75` (`1.60 sn`), `RoyalMage 9.50 / 26.00` (`19` hasar, `8.8` alan). Büyücü tek hedefte hiçbir temel sınıftan üstün değildir.
+  - Kuleler: `StandardArcherTower 8.00/8.00` (`80W+60S`) vs `StandardMageTower 7.20 / 20.40` (`150W+120S+80G`), `LightningMageTower 9.00 / 25.50` (`2.00 sn`), `RoyalMageTower 8.80 / 24.40` (`22` hasar, `7.5` alan).
+
+### C. Ertelenen Testler & Açık Riskler
+- Çalışma politikası (Bölüm 1) gereği canlı Roblox Studio Play başlatılmadı. `RunM3VerifySuite`, `RunM3RngDist`, uyarlanmış `RunM2VerifySuite`, tüm önceki regresyonlar (`P2..G5.4`), 60 sn canlı NPC performansı ve gerçek DataStore giriş-çıkışı [TEST_BACKLOG.md](TEST_BACKLOG.md) dosyasına kaydedildi.
+- **Açık Riskler:** Luau çalışma zamanı sözdizimi/tip veya Roblox `workspace:Raycast` kenar durumları canlı Studio Play çalıştırılana kadar tam doğrulanmamış kabul edilir; `ArcherTower` (`2`) + `MageTower` (`2`) toplam `4` kule yoğunluğu ileride küresel savunma sınırı gerektirebilir. Tüm M3 değerleri `provisional = true` olarak işaretlenmiştir.

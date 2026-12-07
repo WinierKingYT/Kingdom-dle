@@ -785,6 +785,37 @@ Config.SKILLS = {
 		modifiers = { { scope = "DefenseStructure", stat = "TowerDamage", op = "Add", valuePerLevel = 0.10 } },
 		provisional = true,
 	},
+	-- M3.2 Military Skill Tree (MinMerge = 3, provisional balance values)
+	MagicMastery = {
+		id = "MagicMastery",
+		category = "Military",
+		order = 3,
+		displayName = "Büyü Ustalığı",
+		description = "Tüm büyücü birimlerinin saldırı hasarını her seviyede +%10 artırır.",
+		maxLevel = 5,
+		prerequisites = {},
+		unlockRequirements = { minMerge = 3, minAge = nil, requiredBuilding = nil },
+		costPerLevel = { Wood = 60, Stone = 0, Food = 60, Gold = 100 }, -- Lv.N = base * N
+		bonusPerLevel = 0.10, -- +10% Mage damage per level, max +50%
+		bonusDisplay = { kind = "percent", label = "Büyücü Hasarı" },
+		modifiers = { { scope = "Soldier", unitType = "Mage", stat = "MageDamage", op = "Add", valuePerLevel = 0.10 } },
+		provisional = true,
+	},
+	ArcaneEngineering = {
+		id = "ArcaneEngineering",
+		category = "Military",
+		order = 4,
+		displayName = "Büyü Mühendisliği",
+		description = "Yalnızca Büyü Kulelerinin saldırı hasarını her seviyede +%10 artırır.",
+		maxLevel = 5,
+		prerequisites = {},
+		unlockRequirements = { minMerge = 3, minAge = nil, requiredBuilding = nil },
+		costPerLevel = { Wood = 60, Stone = 80, Food = 0, Gold = 100 }, -- Lv.N = base * N
+		bonusPerLevel = 0.10, -- +10% MageTower damage per level, max +50%
+		bonusDisplay = { kind = "percent", label = "Büyü Kulesi Hasarı" },
+		modifiers = { { scope = "DefenseStructure", definitionId = "MageTower", stat = "MageTowerDamage", op = "Add", valuePerLevel = 0.10 } },
+		provisional = true,
+	},
 }
 
 return Config

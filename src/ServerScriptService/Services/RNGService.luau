@@ -204,10 +204,12 @@ function RNGService.InitPlayer(player: Player, savedRNG: any?)
 		StandardInfantry = true,
 		StandardCavalry = true,
 		StandardArcher = true,
+		StandardMage = true,
 		StandardHouse = true,
 		StandardLumberCamp = true,
 		StandardMiningCamp = true,
 		StandardArcherTower = true,
+		StandardMageTower = true,
 	}
 	local active = "Standard"
 	local activeKing = "VillageKing"

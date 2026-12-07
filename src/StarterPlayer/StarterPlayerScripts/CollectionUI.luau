@@ -52,6 +52,12 @@ local TABS = {
 				tableId = "ArcherBanner",
 				itemIds = { "StandardArcher", "SwiftArcher", "LongbowArcher", "Sharpshooter", "RoyalArcher" },
 			},
+			{
+				id = "Mage",
+				label = "Büyücü (M3)",
+				tableId = "MageBanner",
+				itemIds = { "StandardMage", "FireMage", "FrostMage", "LightningMage", "RoyalMage" },
+			},
 		},
 	},
 	{
@@ -81,6 +87,12 @@ local TABS = {
 				label = "Okçu Kulesi (M2)",
 				tableId = "ArcherTowerBanner",
 				itemIds = { "StandardArcherTower", "WatchTower", "RapidFireTower", "HeavyArcherTower", "RoyalArcherTower" },
+			},
+			{
+				id = "MageTower",
+				label = "Büyü Kulesi (M3)",
+				tableId = "MageTowerBanner",
+				itemIds = { "StandardMageTower", "FireMageTower", "FrostMageTower", "LightningMageTower", "RoyalMageTower" },
 			},
 		},
 	},

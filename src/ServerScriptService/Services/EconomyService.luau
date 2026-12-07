@@ -88,6 +88,10 @@ function EconomyService.IsLocked(player: Player): boolean
 	return lockedUsers[player.UserId] == true
 end
 
+function EconomyService.HasWallet(userId: number): boolean
+	return wallets[userId] ~= nil
+end
+
 function EconomyService.GetResources(player: Player): ResourceWallet
 	local w = wallets[player.UserId]
 	if not w then

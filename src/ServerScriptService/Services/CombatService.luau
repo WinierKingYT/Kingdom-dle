@@ -22,9 +22,9 @@ local CombatService = {}
 type SoldierRecord = {
 	id: string,
 	persistentId: string,
-	unitType: string, -- "Infantry" | "Cavalry" | "Archer"
-	soldierVariantId: string?, -- G5.3 RNG collection variant for baseType
-	effectiveStats: { maxHp: number, damage: number, moveSpeed: number, range: number, attackInterval: number },
+	unitType: string, -- "Infantry" | "Cavalry" | "Archer" | "Mage"
+	soldierVariantId: string?, -- G5.3 / M2.2 / M3.2 RNG collection variant for baseType
+	effectiveStats: { maxHp: number, damage: number, moveSpeed: number, range: number, attackInterval: number, splashRadius: number, maxTargets: number, secondaryDamageMultiplier: number },
 	squadId: number,
 	ownerUserId: number,
 	hp: number,
@@ -33,6 +33,9 @@ type SoldierRecord = {
 	range: number,
 	moveSpeed: number,
 	attackInterval: number,
+	splashRadius: number,
+	maxTargets: number,
+	secondaryDamageMultiplier: number,
 	state: string, -- "Idle" | "Marching" | "Fighting" | "MovingToPoint" | "ReturningHome" | "Holding" | "MovingToGuard" | "Guarding" | "GuardChasing" | "GuardReturning"
 	targetId: string?, -- "EnemyCamp" or mob id e.g. "Slime_1"
 	targetGen: number?,
@@ -84,6 +87,7 @@ type MobRecord = {
 	currentTargetUserId: number?,
 	currentTargetUnitId: string?,
 	currentTargetCampId: string?,
+	provokedChase: boolean?, -- M3.1 Section 7: Allows mob to retaliate up to leashRange when struck from beyond aggroRange
 	canThreatenCamps: boolean,
 	regionId: string?,
 	campThreatRange: number,
@@ -110,7 +114,30 @@ local onStateChangedCallback: ((Player) -> ())? = nil
 local damageKingCallback: ((number, number) -> ())? = nil
 local getKingPosCallback: ((number) -> Vector3?)? = nil
 local onTowerShotCallback: ((Vector3, Vector3) -> ())? = nil
+local sessionValidator: ((number) -> boolean)? = nil
 local loopStarted = false
+
+function CombatService.SetSessionValidator(fn: ((number) -> boolean)?)
+	sessionValidator = fn
+end
+
+local function isValidPositiveNumber(n: any): boolean
+	return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge and n > 0
+end
+
+local function isOwnerSessionValid(owner: any): boolean
+	local uid = if type(owner) == "table" or typeof(owner) == "Instance" then owner.UserId else nil
+	if type(uid) ~= "number" then
+		return false
+	end
+	if frozenUsers[uid] then
+		return false
+	end
+	if sessionValidator then
+		return sessionValidator(uid)
+	end
+	return true
+end
 
 local perfStepTotalSec = 0
 local perfStepCount = 0
@@ -384,7 +411,7 @@ function CombatService.SetPlayerFrozen(player: Player, frozen: boolean)
 	frozenUsers[player.UserId] = if frozen then true else nil
 end
 
--- G5.1 / G5.3 / M2.2: Recompute living soldiers' effective stats preserving each soldier's variant bonus (never heals, never double-stacks)
+-- G5.1 / G5.3 / M2.2 / M3.1: Recompute living soldiers' effective stats preserving each soldier's variant bonus (never heals, never double-stacks)
 function CombatService.RefreshSoldierStats(player: Player)
 	for _, s in ipairs(playerSoldiers[player.UserId] or {}) do
 		local stats = ModifierService.GetSoldierEffectiveStats(player, s.unitType, s.soldierVariantId)
@@ -393,31 +420,52 @@ function CombatService.RefreshSoldierStats(player: Player)
 		s.moveSpeed = stats.moveSpeed
 		s.range = stats.range
 		s.attackInterval = stats.attackInterval
+		s.splashRadius = stats.splashRadius or 0
+		s.maxTargets = stats.maxTargets or 1
+		s.secondaryDamageMultiplier = stats.secondaryDamageMultiplier or 0
 		s.effectiveStats = stats
-		-- Never heal on stat refresh / King swap / Skill upgrade (G5.3 Section 9 / M2.2 Section 16)
+		-- Never heal on stat refresh / King swap / Skill upgrade (G5.3 Section 9 / M2.2 / M3.2)
 		s.hp = math.min(s.hp, s.maxHp)
 	end
 end
 
-function CombatService.DamageMob(attackerPlayer: Player, mobId: string, amount: number): (boolean, string?, boolean)
-	if attackerPlayer and frozenUsers[attackerPlayer.UserId] then
-		return false, "Dünya geçişi sırasında savaş kilitli", false
+export type AttackerContext = {
+	kind: string, -- "Soldier" | "King" | "Tower"
+	userId: number?,
+	unitId: string?,
+	pos: Vector3?,
+}
+
+function CombatService.DamageMob(attackerPlayer: Player, mobId: string, amount: number, attackerCtx: AttackerContext?): (boolean, string?, boolean)
+	if not isOwnerSessionValid(attackerPlayer) then
+		return false, "Geçersiz veya kilitli oyuncu oturumu", false
+	end
+	if type(mobId) ~= "string" then
+		return false, "Geçersiz hedef kimliği", false
 	end
 	local mob = mobs[mobId]
 	if not mob or not mob.alive then
 		return false, "Hedef ölü veya geçersiz", false
 	end
-	if type(amount) ~= "number" or amount <= 0 then
+	if ResourceService.IsInsideAnyPlot(mob.pos) then
+		return false, "Güvenli köy sınırındaki hedefe hasar verilemez", false
+	end
+	if not isValidPositiveNumber(amount) then
 		return false, "Geçersiz hasar", false
 	end
 
 	mob.hp = math.max(0, mob.hp - amount)
 	local killed = false
 	if mob.hp <= 0 then
-		-- Atomic single death reward transition (G2-T08 / W4-T09)
+		-- Atomic single death reward transition (G2-T08 / W4-T09 / M3.1 Section 6)
 		mob.alive = false
 		mob.path = nil
 		mob.returningHome = false
+		mob.provokedChase = false
+		mob.currentTargetKind = nil
+		mob.currentTargetUserId = nil
+		mob.currentTargetUnitId = nil
+		mob.currentTargetCampId = nil
 		mob.respawnTimer = mob.respawnTime
 		mob.hpLabel.Text = mob.name .. " (Yeniden doğuyor...)"
 		mob.model:PivotTo(CFrame.new(mob.spawnPos + Vector3.new(0, -30, 0)))
@@ -435,6 +483,22 @@ function CombatService.DamageMob(attackerPlayer: Player, mobId: string, amount: 
 		end
 	else
 		mob.hpLabel.Text = string.format("%s · %d/%d", mob.name, mob.hp, mob.maxHp)
+		-- M3.1 Section 7: Controlled retaliation against out-of-aggro-range mobile attackers (fixed towers kept separate; safe-plot & leash strictly respected)
+		if attackerCtx and (attackerCtx.kind == "Soldier" or attackerCtx.kind == "King")
+			and type(attackerCtx.userId) == "number"
+			and typeof(attackerCtx.pos) == "Vector3"
+			and (mob.currentTargetKind == nil or mob.currentTargetKind == "Camp")
+			and not ResourceService.IsInsideAnyPlot(attackerCtx.pos)
+			and (attackerCtx.pos - mob.spawnPos).Magnitude <= mob.leashRange
+		then
+			mob.currentTargetKind = attackerCtx.kind
+			mob.currentTargetUserId = attackerCtx.userId
+			mob.currentTargetUnitId = attackerCtx.unitId
+			mob.currentTargetCampId = nil
+			mob.provokedChase = true
+			mob.returningHome = false
+			mob.unreachableRetryTimer = 0
+		end
 	end
 	return true, nil, killed
 end
@@ -489,9 +553,10 @@ local function spawnSoldierModel(ownerUserId: number, soldierId: string, pos: Ve
 
 	local isCavalry = (unitType == "Cavalry")
 	local isArcher = (unitType == "Archer")
+	local isMage = (unitType == "Mage")
 	local body = makePart({
 		Name = "Armor",
-		Size = if isCavalry then Vector3.new(2.4, 2.2, 4.2) elseif isArcher then Vector3.new(1.7, 2.5, 1.3) else Vector3.new(2.0, 2.6, 1.5),
+		Size = if isCavalry then Vector3.new(2.4, 2.2, 4.2) elseif (isArcher or isMage) then Vector3.new(1.7, 2.5, 1.3) else Vector3.new(2.0, 2.6, 1.5),
 		Position = pos + Vector3.new(0, if isCavalry then 1.4 else 1.3, 0),
 		Color = if isCavalry then Color3.fromRGB(122, 82, 48) else armorColor,
 		Material = Enum.Material.SmoothPlastic,
@@ -514,6 +579,23 @@ local function spawnSoldierModel(ownerUserId: number, soldierId: string, pos: Ve
 			Position = body.Position + Vector3.new(1.0, 0.2, -0.35),
 			Color = Color3.fromRGB(154, 102, 52),
 			Material = Enum.Material.Wood,
+			Parent = model,
+		})
+	elseif isMage then
+		makePart({
+			Name = "Staff",
+			Size = Vector3.new(0.3, 3.0, 0.3),
+			Position = body.Position + Vector3.new(1.0, 0.4, -0.3),
+			Color = Color3.fromRGB(98, 66, 134),
+			Material = Enum.Material.SmoothPlastic,
+			Parent = model,
+		})
+		makePart({
+			Name = "StaffOrb",
+			Size = Vector3.new(0.65, 0.65, 0.65),
+			Position = body.Position + Vector3.new(1.0, 2.0, -0.3),
+			Color = Color3.fromRGB(182, 126, 255),
+			Material = Enum.Material.Neon,
 			Parent = model,
 		})
 	end
@@ -631,12 +713,13 @@ local function stepMobMove(mob: MobRecord, goalPos: Vector3, dt: number): (boole
 	return arrived, false
 end
 
--- M2.1 Explicit Ranged Line-of-Sight rule (bounded Roblox Raycast, zero projectile physics):
--- BLOCKS LoS: solid village buildings (Keep, House, Barracks, Stable, ArcheryRange), solid world Camps & Defenses,
+-- M2.1 / M3.1 Explicit Ranged & AoE Line-of-Sight rule (bounded Roblox Raycast, zero projectile physics):
+-- BLOCKS LoS: solid village buildings (Keep, House, Barracks, Stable, ArcheryRange, MageAcademy), solid world Camps & Defenses,
 -- and any solid physical wall/obstacle (CanCollide == true, Transparency < 0.85, top Y > 1.0).
 -- IGNORES: friendly/hostile NPCs (World.Soldiers, World.Workers, World.Kings, World.Mobs), Player characters,
--- the target model itself, ground/floors, and natural resource scatter (SharedResources, Plots/*/Resources).
-local function buildRangedLosExcludeList(targetModel: Model?): { Instance }
+-- the target model, the optional sourceModel (so a tower NEVER blocks its own shots — M3.1 Section 7),
+-- ground/floors, and natural resource scatter (SharedResources, Plots/*/Resources).
+local function buildRangedLosExcludeList(targetModel: Model?, sourceModel: Model?): { Instance }
 	local exclude: { Instance } = {}
 	local worldFolder = workspace:FindFirstChild("World")
 	if worldFolder then
@@ -672,11 +755,21 @@ local function buildRangedLosExcludeList(targetModel: Model?): { Instance }
 	if targetModel then
 		table.insert(exclude, targetModel)
 	end
+	if sourceModel then
+		table.insert(exclude, sourceModel)
+	end
 	return exclude
 end
 
-function CombatService.HasRangedLineOfSight(fromPos: Vector3, toPos: Vector3, targetModel: Model?): boolean
-	local origin = Vector3.new(fromPos.X, math.max(fromPos.Y, 0.5) + 2.2, fromPos.Z)
+function CombatService.HasRangedLineOfSight(
+	fromPos: Vector3,
+	toPos: Vector3,
+	targetModel: Model?,
+	sourceModel: Model?,
+	fromHeightOffset: number?
+): boolean
+	local hOff = if type(fromHeightOffset) == "number" then fromHeightOffset else 2.2
+	local origin = Vector3.new(fromPos.X, math.max(fromPos.Y, 0.5) + hOff, fromPos.Z)
 	local dest = Vector3.new(toPos.X, math.max(toPos.Y, 0.5) + 1.8, toPos.Z)
 	local dir = dest - origin
 	if dir.Magnitude < 0.5 then
@@ -684,7 +777,7 @@ function CombatService.HasRangedLineOfSight(fromPos: Vector3, toPos: Vector3, ta
 	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = buildRangedLosExcludeList(targetModel)
+	params.FilterDescendantsInstances = buildRangedLosExcludeList(targetModel, sourceModel)
 	params.RespectCanCollide = true
 	params.IgnoreWater = true
 	local hit = workspace:Raycast(origin, dir, params)
@@ -697,6 +790,110 @@ function CombatService.HasRangedLineOfSight(fromPos: Vector3, toPos: Vector3, ta
 		end
 	end
 	return false
+end
+
+-- M3.1 Shared Server-Authoritative AoE Splash Damage (reused by Mage & MageTower — zero per-attack Heartbeats/tasks)
+-- Policy: Primary takes full primaryDamage; eligible PvE mobs within splashRadius with clear LoS from impact point take
+-- round(primaryDamage * secondaryMult) up to maxTargets total (primary included). Deterministic tie-break: distance asc, id asc.
+-- Targets behind solid obstacles, inside safe plots, dead, mismatched spawnGen, friendly units, players & structures are excluded.
+function CombatService.ApplyAreaDamage(
+	attackerPlayer: Player,
+	primaryMobId: string,
+	expectedPrimaryGen: number?,
+	primaryDamage: number,
+	splashRadius: number,
+	maxTargets: number,
+	secondaryMult: number,
+	attackerCtx: AttackerContext?
+): (boolean, string?, { targetsHit: number, kills: number, totalDamage: number, hitIds: { string }, primaryKilled: boolean }?)
+	if not isOwnerSessionValid(attackerPlayer) then
+		return false, "Geçersiz veya kilitli oyuncu oturumu", nil
+	end
+	if type(primaryMobId) ~= "string" then
+		return false, "Geçersiz ana hedef", nil
+	end
+	if not isValidPositiveNumber(primaryDamage) then
+		return false, "Geçersiz hasar değeri", nil
+	end
+	local primaryMob = mobs[primaryMobId]
+	if not primaryMob or not primaryMob.alive then
+		return false, "Ana hedef ölü veya geçersiz", nil
+	end
+	if expectedPrimaryGen ~= nil and primaryMob.spawnGen ~= expectedPrimaryGen then
+		return false, "Eski spawnGeneration hedefi reddedildi", nil
+	end
+	if ResourceService.IsInsideAnyPlot(primaryMob.pos) then
+		return false, "Güvenli köy sınırındaki hedefe alan hasarı verilemez", nil
+	end
+
+	local centerPos = primaryMob.pos
+	local primaryModel = primaryMob.model
+	local targetCap = math.max(1, math.floor(tonumber(maxTargets) or 1))
+	local validSplash = isValidPositiveNumber(splashRadius) and isValidPositiveNumber(secondaryMult)
+	local secDmg = if validSplash then math.max(1, math.round(primaryDamage * secondaryMult)) else 0
+	local priDmg = math.max(1, math.round(primaryDamage))
+
+	-- Collect & deterministically sort eligible secondary PvE mobs BEFORE applying damage (prevents double-hit & dead-pos drift)
+	local selectedSecondary: { { mob: MobRecord, spawnGen: number, dist: number, id: string } } = {}
+	if validSplash and targetCap > 1 then
+		local seen: { [string]: boolean } = { [primaryMob.id] = true }
+		for id, m in pairs(mobs) do
+			if not seen[id] and m.alive and not ResourceService.IsInsideAnyPlot(m.pos) then
+				local dist = (m.pos - centerPos).Magnitude
+				if dist <= splashRadius and CombatService.HasRangedLineOfSight(centerPos, m.pos, m.model, primaryModel, 1.8) then
+					seen[id] = true
+					table.insert(selectedSecondary, { mob = m, spawnGen = m.spawnGen, dist = dist, id = id })
+				end
+			end
+		end
+		table.sort(selectedSecondary, function(a, b)
+			if math.abs(a.dist - b.dist) > 1e-4 then
+				return a.dist < b.dist
+			end
+			return a.id < b.id
+		end)
+	end
+
+	local hitIds: { string } = {}
+	local kills = 0
+	local totalDamage = 0
+	local primaryKilled = false
+
+	-- 1. Primary target (full damage)
+	local okPri, priErr, kPri = CombatService.DamageMob(attackerPlayer, primaryMob.id, priDmg, attackerCtx)
+	if not okPri then
+		return false, priErr, nil
+	end
+	table.insert(hitIds, primaryMob.id)
+	totalDamage += priDmg
+	if kPri then
+		kills += 1
+		primaryKilled = true
+	end
+
+	-- 2. Up to (maxTargets - 1) secondary targets (reduced splash damage, verified alive + spawnGen)
+	local maxSecondary = math.min(#selectedSecondary, targetCap - 1)
+	for i = 1, maxSecondary do
+		local entry = selectedSecondary[i]
+		if entry.mob.alive and entry.mob.spawnGen == entry.spawnGen and not ResourceService.IsInsideAnyPlot(entry.mob.pos) then
+			local okSec, _, kSec = CombatService.DamageMob(attackerPlayer, entry.id, secDmg, attackerCtx)
+			if okSec then
+				table.insert(hitIds, entry.id)
+				totalDamage += secDmg
+				if kSec then
+					kills += 1
+				end
+			end
+		end
+	end
+
+	return true, nil, {
+		targetsHit = #hitIds,
+		kills = kills,
+		totalDamage = totalDamage,
+		hitIds = hitIds,
+		primaryKilled = primaryKilled,
+	}
 end
 
 local function isRangedSoldier(s: SoldierRecord): boolean
@@ -1010,7 +1207,27 @@ local function stepCombat(dt: number)
 						end
 						s.attackTimer = s.attackInterval
 						faceSoldierToward(s, mobTarget.pos)
-						local okHit = CombatService.DamageMob(ownerRef, mobTarget.id, s.damage)
+						local atkCtx: AttackerContext = {
+							kind = "Soldier",
+							userId = userId,
+							unitId = s.id,
+							pos = s.pos,
+						}
+						local okHit: boolean
+						if s.splashRadius > 0 and s.maxTargets > 1 and s.secondaryDamageMultiplier > 0 then
+							okHit = CombatService.ApplyAreaDamage(
+								ownerRef,
+								mobTarget.id,
+								s.targetGen,
+								s.damage,
+								s.splashRadius,
+								s.maxTargets,
+								s.secondaryDamageMultiplier,
+								atkCtx
+							)
+						else
+							okHit = CombatService.DamageMob(ownerRef, mobTarget.id, s.damage, atkCtx)
+						end
 						if okHit and isRangedSoldier(s) and onTowerShotCallback then
 							onTowerShotCallback(s.pos + Vector3.new(0, 2.2, 0), mobTarget.pos + Vector3.new(0, 1.5, 0))
 						end
@@ -1113,6 +1330,7 @@ local function stepCombat(dt: number)
 				mob.pos = mob.spawnPos
 				mob.path = nil
 				mob.returningHome = false
+				mob.provokedChase = false
 				mob.unreachableRetryTimer = 0
 				mob.scanTimer = 0
 				mob.currentTargetKind = nil
@@ -1139,11 +1357,12 @@ local function stepCombat(dt: number)
 		local bestSoldierIdx: number? = nil
 		local bestPos: Vector3? = nil
 
+		local retainDist = if mob.provokedChase then mob.leashRange else (mob.aggroRange + 6)
 		if mob.currentTargetKind == "King" and mob.currentTargetUserId and getKingPosCallback then
 			local kPos = getKingPosCallback(mob.currentTargetUserId)
 			if kPos and not ResourceService.IsInsideAnyPlot(kPos)
 				and (kPos - mob.spawnPos).Magnitude <= mob.leashRange
-				and (kPos - mob.pos).Magnitude <= mob.aggroRange + 6
+				and (kPos - mob.pos).Magnitude <= retainDist
 			then
 				bestKind = "King"
 				bestUserId = mob.currentTargetUserId
@@ -1151,6 +1370,7 @@ local function stepCombat(dt: number)
 			else
 				mob.currentTargetKind = nil
 				mob.currentTargetUserId = nil
+				mob.provokedChase = false
 				mob.path = nil
 			end
 		elseif mob.currentTargetKind == "Soldier" and mob.currentTargetUserId and mob.currentTargetUnitId then
@@ -1160,7 +1380,7 @@ local function stepCombat(dt: number)
 					if s.id == mob.currentTargetUnitId and s.hp > 0 then
 						if not ResourceService.IsInsideAnyPlot(s.pos)
 							and (s.pos - mob.spawnPos).Magnitude <= mob.leashRange
-							and (s.pos - mob.pos).Magnitude <= mob.aggroRange + 6
+							and (s.pos - mob.pos).Magnitude <= retainDist
 						then
 							bestKind = "Soldier"
 							bestUserId = mob.currentTargetUserId
@@ -1177,6 +1397,7 @@ local function stepCombat(dt: number)
 				mob.currentTargetKind = nil
 				mob.currentTargetUserId = nil
 				mob.currentTargetUnitId = nil
+				mob.provokedChase = false
 				mob.path = nil
 			end
 		elseif mob.currentTargetKind == "Camp" and mob.currentTargetCampId then
@@ -1412,9 +1633,13 @@ local function stepCombat(dt: number)
 		end
 	end
 
-	-- Centralized Defense Structures (ArcherTower) combat loop (W5 Section 12 & 16: zero per-tower Heartbeats)
+	-- Centralized Defense Structures (ArcherTower & MageTower) combat loop (W5 / M3.1: zero per-tower Heartbeats, session & LoS enforced)
 	for _, tower in ipairs(BuildingService.GetAllActiveDefenses()) do
-		if frozenUsers[tower.ownerUserId] then
+		local ownerPlayer = Players:GetPlayerByUserId(tower.ownerUserId)
+		local ownerRef: any = ownerPlayer or { UserId = tower.ownerUserId }
+		-- M3.1 Section 7: Disconnected or invalid-session players' towers MUST NOT deal damage or generate rewards
+		if not isOwnerSessionValid(ownerRef) then
+			towerTargets[tower.id] = nil
 			continue
 		end
 		local cd = (towerCooldowns[tower.id] or 0) - dt
@@ -1423,8 +1648,6 @@ local function stepCombat(dt: number)
 			continue
 		end
 
-		local ownerPlayer = Players:GetPlayerByUserId(tower.ownerUserId)
-		local ownerRef: any = ownerPlayer or { UserId = tower.ownerUserId }
 		local tStats = ModifierService.GetTowerEffectiveStats(ownerRef, tower.definitionId, tower.buildingVariantId)
 		local range = tStats.range
 		local dmg = tStats.damage
@@ -1433,12 +1656,16 @@ local function stepCombat(dt: number)
 			continue
 		end
 
-		-- Validate sticky PvE mob target first (NEVER targets players, Kings, workers, or soldiers — W5-T09)
+		-- Validate sticky PvE mob target first (NEVER targets players, Kings, workers, or soldiers — W5-T09; elevated parapet LoS excluding own tower — M3.1 Section 7)
 		local chosenMob: MobRecord? = nil
 		local cached = towerTargets[tower.id]
 		if cached then
 			local m = mobs[cached.mobId]
-			if m and m.alive and m.spawnGen == cached.spawnGen and not ResourceService.IsInsideAnyPlot(m.pos) and (m.pos - tower.worldPos).Magnitude <= range then
+			if m and m.alive and m.spawnGen == cached.spawnGen
+				and not ResourceService.IsInsideAnyPlot(m.pos)
+				and (m.pos - tower.worldPos).Magnitude <= range
+				and CombatService.HasRangedLineOfSight(tower.worldPos, m.pos, m.model, tower.model, 7.2)
+			then
 				chosenMob = m
 			else
 				towerTargets[tower.id] = nil
@@ -1451,7 +1678,7 @@ local function stepCombat(dt: number)
 			for _, m in pairs(mobs) do
 				if m.alive and not ResourceService.IsInsideAnyPlot(m.pos) then
 					local d = (m.pos - tower.worldPos).Magnitude
-					if d <= bestDist then
+					if d <= bestDist and CombatService.HasRangedLineOfSight(tower.worldPos, m.pos, m.model, tower.model, 7.2) then
 						bestDist = d
 						chosenMob = m
 					end
@@ -1463,10 +1690,32 @@ local function stepCombat(dt: number)
 		end
 
 		if chosenMob then
-			-- Re-verify range & liveness right before server-authoritative shot
-			if chosenMob.alive and (chosenMob.pos - tower.worldPos).Magnitude <= range then
+			-- Re-verify range, liveness & LoS right before server-authoritative shot
+			if chosenMob.alive
+				and (chosenMob.pos - tower.worldPos).Magnitude <= range
+				and CombatService.HasRangedLineOfSight(tower.worldPos, chosenMob.pos, chosenMob.model, tower.model, 7.2)
+			then
 				towerCooldowns[tower.id] = interval
-				local okHit, _, killed = CombatService.DamageMob(ownerRef, chosenMob.id, dmg)
+				local towerCtx: AttackerContext = { kind = "Tower", userId = tower.ownerUserId, pos = tower.worldPos }
+				local okHit, killed = false, false
+				if (tStats.splashRadius or 0) > 0 and (tStats.maxTargets or 1) > 1 and (tStats.secondaryDamageMultiplier or 0) > 0 then
+					local okAoe, _, aoeInfo = CombatService.ApplyAreaDamage(
+						ownerRef,
+						chosenMob.id,
+						chosenMob.spawnGen,
+						dmg,
+						tStats.splashRadius,
+						tStats.maxTargets,
+						tStats.secondaryDamageMultiplier,
+						towerCtx
+					)
+					okHit = okAoe
+					killed = aoeInfo ~= nil and aoeInfo.primaryKilled == true
+				else
+					local okSingle, _, kSingle = CombatService.DamageMob(ownerRef, chosenMob.id, dmg, towerCtx)
+					okHit = okSingle
+					killed = kSingle
+				end
 				if okHit and onTowerShotCallback then
 					onTowerShotCallback(tower.worldPos + Vector3.new(0, 7.5, 0), chosenMob.pos + Vector3.new(0, 1.5, 0))
 				end
@@ -1551,6 +1800,9 @@ local function createSoldierRecord(
 		range = stats.range,
 		moveSpeed = stats.moveSpeed,
 		attackInterval = stats.attackInterval,
+		splashRadius = stats.splashRadius or 0,
+		maxTargets = stats.maxTargets or 1,
+		secondaryDamageMultiplier = stats.secondaryDamageMultiplier or 0,
 		state = "Idle",
 		targetId = nil,
 		targetGen = nil,
@@ -1931,6 +2183,8 @@ function CombatService.GetSummary(player: Player)
 			damage = s.damage,
 			range = s.range,
 			attackInterval = s.attackInterval,
+			splashRadius = s.splashRadius,
+			maxTargets = s.maxTargets,
 			moveSpeed = s.moveSpeed,
 			effectiveStats = s.effectiveStats,
 			pos = s.pos,
@@ -1950,6 +2204,7 @@ function CombatService.GetSummary(player: Player)
 		infantryCount = countsByType.Infantry or 0,
 		cavalryCount = countsByType.Cavalry or 0,
 		archerCount = countsByType.Archer or 0,
+		mageCount = countsByType.Mage or 0,
 		soldiers = soldiers,
 		campHp = campHpByUser[player.UserId] or Config.ENEMY_CAMP.MAX_HP,
 		campMaxHp = Config.ENEMY_CAMP.MAX_HP,

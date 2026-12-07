@@ -283,7 +283,11 @@ function KingService.TryAttackNearest(player: Player): (boolean, string?, { mobI
 		return false, "Menzilde düşman yok (Slime'a yaklaş)", nil
 	end
 	k.lastAttackAt = now
-	local ok, reason, killed = CombatService.DamageMob(player, mobId, mods.kingDamage)
+	local ok, reason, killed = CombatService.DamageMob(player, mobId, mods.kingDamage, {
+		kind = "King",
+		userId = player.UserId,
+		pos = k.pos,
+	})
 	if not ok then
 		return false, reason, nil
 	end

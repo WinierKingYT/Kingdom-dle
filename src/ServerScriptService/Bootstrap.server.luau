@@ -104,6 +104,33 @@ RNGService.SetCivRunIdProvider(function(p: Player): string?
 end)
 PlayerStateService.SetServerWorldRunId(WorldSessionService.GetServerWorldRunId())
 UnitService.SetCivGenProvider(PlayerStateService.GetCivGeneration)
+CombatService.SetSessionValidator(function(userId: number): boolean
+	if userId > 0 then
+		local p = Players:GetPlayerByUserId(userId)
+		if not p then
+			return false
+		end
+		return PlayerStateService.IsSessionActive(p)
+			and PlayerStateService.IsInitialized(p)
+			and not PlayerStateService.IsTransitionUnknown(p)
+			and not EconomyService.IsLocked(p)
+	end
+	if not RunService:IsStudio() then
+		return false
+	end
+	local mockRef: any = { UserId = userId }
+	if PlayerStateService.IsTransitionUnknown(mockRef) or EconomyService.IsLocked(mockRef) then
+		return false
+	end
+	local st = PlayerStateService.GetLoadStatus(mockRef)
+	if st == "SessionLost" or st == "LockConflict" or st == "LoadFailed" or st == "NoFreePlot" or st == "InitFailed" then
+		return false
+	end
+	if st ~= "Unloaded" then
+		return PlayerStateService.IsSessionActive(mockRef) and PlayerStateService.IsInitialized(mockRef)
+	end
+	return EconomyService.HasWallet(userId)
+end)
 
 local function requireSession(player: Player): (boolean, string?)
 	if not PlayerStateService.IsSessionActive(player) or not PlayerStateService.IsInitialized(player) then
@@ -200,7 +227,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 			definitionId = d.definitionId,
 			buildingVariantId = d.buildingVariantId,
 			variantName = if tvDef then (tvDef.displayName or tvDef.name) else nil,
-			name = if tvDef and d.buildingVariantId ~= "StandardArcherTower"
+			name = if tvDef and d.buildingVariantId ~= "StandardArcherTower" and d.buildingVariantId ~= "StandardMageTower"
 				then (tvDef.displayName or (def and def.name) or d.definitionId)
 				else (def and def.name or d.definitionId),
 			level = d.level,
@@ -210,6 +237,8 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 			damage = tStats.damage,
 			range = tStats.range,
 			attackInterval = tStats.attackInterval,
+			splashRadius = tStats.splashRadius,
+			maxTargets = tStats.maxTargets,
 		})
 	end
 	return {
@@ -236,8 +265,12 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 			StableCap = BuildingService.GetBuildingLimit(player, "Stable") or 1,
 			ArcheryRange = BuildingService.GetBuildingCount(player, "ArcheryRange"),
 			ArcheryRangeCap = BuildingService.GetBuildingLimit(player, "ArcheryRange") or 1,
+			MageAcademy = BuildingService.GetBuildingCount(player, "MageAcademy"),
+			MageAcademyCap = BuildingService.GetBuildingLimit(player, "MageAcademy") or 1,
 			ArcherTower = BuildingService.GetBuildingCount(player, "ArcherTower"),
 			ArcherTowerCap = ModifierService.GetTowerCapacity(player, "ArcherTower"),
+			MageTower = BuildingService.GetBuildingCount(player, "MageTower"),
+			MageTowerCap = ModifierService.GetTowerCapacity(player, "MageTower"),
 		},
 		pendingRecruits = pending,
 		hasBarracks = BuildingService.HasBuilding(player, "Barracks"),

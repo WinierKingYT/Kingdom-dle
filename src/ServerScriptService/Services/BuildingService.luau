@@ -298,6 +298,40 @@ local function spawnArcheryRangeModel(parentFolder: Instance, worldPos: Vector3,
 	return model
 end
 
+local function spawnMageAcademyModel(parentFolder: Instance, worldPos: Vector3, buildingId: string): Model
+	local model = Instance.new("Model")
+	model.Name = buildingId
+
+	local base = makePart({
+		Name = "Base",
+		Size = Vector3.new(10.2, 4.4, 10.2),
+		Position = worldPos + Vector3.new(0, 2.2, 0),
+		Color = Color3.fromRGB(92, 84, 118),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+	makePart({
+		Name = "Roof",
+		Size = Vector3.new(10.8, 2.2, 10.8),
+		Position = base.Position + Vector3.new(0, 3.3, 0),
+		Color = Color3.fromRGB(116, 62, 186),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+	makePart({
+		Name = "ArcaneOrb",
+		Size = Vector3.new(2.2, 2.2, 2.2),
+		Position = base.Position + Vector3.new(0, 5.4, 0),
+		Color = Color3.fromRGB(162, 114, 255),
+		Material = Enum.Material.Neon,
+		Parent = model,
+	})
+
+	model.PrimaryPart = base
+	model.Parent = parentFolder
+	return model
+end
+
 local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3, def: any, gx: number, gz: number, level: number?, buildingVariantId: string?): boolean
 	nextBuildingSeq += 1
 	local buildingId = def.id .. "_" .. tostring(nextBuildingSeq)
@@ -325,6 +359,8 @@ local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3
 			spawnedModel = spawnStableModel(buildingsFolder, worldPos, buildingId)
 		elseif def.id == "ArcheryRange" then
 			spawnedModel = spawnArcheryRangeModel(buildingsFolder, worldPos, buildingId)
+		elseif def.id == "MageAcademy" then
+			spawnedModel = spawnMageAcademyModel(buildingsFolder, worldPos, buildingId)
 		else
 			spawnedModel = spawnHouseModel(buildingsFolder, worldPos, buildingId)
 			applyHouseLevelVisual(spawnedModel, lv)
@@ -891,15 +927,18 @@ local function spawnDefenseModel(rec: DefenseRecord, def: any): Model
 	model:SetAttribute("DefId", rec.definitionId)
 	model:SetAttribute("BuildingVariantId", rec.buildingVariantId or "")
 
+	local isMageTower = (rec.definitionId == "MageTower")
 	local vDef = rec.buildingVariantId and Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[rec.buildingVariantId]
-	local roofColor = (vDef and vDef.visualRef and vDef.visualRef.roofTint) or Color3.fromRGB(64, 138, 92)
-	local towerLabelName = if vDef and rec.buildingVariantId ~= "StandardArcherTower" then (vDef.displayName or def.name) else def.name
+	local defaultRoof = if isMageTower then Color3.fromRGB(124, 68, 204) else Color3.fromRGB(64, 138, 92)
+	local roofColor = (vDef and vDef.visualRef and vDef.visualRef.roofTint) or defaultRoof
+	local isStandardTower = (rec.buildingVariantId == "StandardArcherTower" or rec.buildingVariantId == "StandardMageTower")
+	local towerLabelName = if vDef and not isStandardTower then (vDef.displayName or def.name) else def.name
 
 	local base = makePart({
 		Name = "TowerBase",
 		Size = Vector3.new(4.4, 7.5, 4.4),
 		Position = rec.worldPos + Vector3.new(0, 3.75, 0),
-		Color = Color3.fromRGB(132, 138, 148),
+		Color = if isMageTower then Color3.fromRGB(98, 92, 126) else Color3.fromRGB(132, 138, 148),
 		Material = Enum.Material.SmoothPlastic,
 		Parent = model,
 	})
@@ -907,7 +946,7 @@ local function spawnDefenseModel(rec: DefenseRecord, def: any): Model
 		Name = "TowerTop",
 		Size = Vector3.new(5.4, 1.4, 5.4),
 		Position = base.Position + Vector3.new(0, 4.45, 0),
-		Color = Color3.fromRGB(154, 102, 58),
+		Color = if isMageTower then Color3.fromRGB(78, 58, 124) else Color3.fromRGB(154, 102, 58),
 		Material = Enum.Material.SmoothPlastic,
 		Parent = model,
 	})
@@ -916,7 +955,7 @@ local function spawnDefenseModel(rec: DefenseRecord, def: any): Model
 		Size = Vector3.new(4.6, 1.6, 4.6),
 		Position = base.Position + Vector3.new(0, 5.95, 0),
 		Color = roofColor,
-		Material = Enum.Material.SmoothPlastic,
+		Material = if isMageTower then Enum.Material.Neon else Enum.Material.SmoothPlastic,
 		Parent = model,
 	})
 

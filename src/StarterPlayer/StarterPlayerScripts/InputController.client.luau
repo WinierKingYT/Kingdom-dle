@@ -542,7 +542,12 @@ local function updateGhostAt(screenPos: Vector2)
 				end
 			end
 		end
-		local affordOk = (currentResources.Wood or 0) >= (def.cost.Wood or 0) and (currentResources.Stone or 0) >= (def.cost.Stone or 0)
+		local vDef = activeBuildVariantId and Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[activeBuildVariantId]
+		local validVDef = if vDef and vDef.baseType == def.id then vDef else nil
+		local costMult = (validVDef and validVDef.costMultiplier) or 1.0
+		local needWood = if (def.cost.Wood or 0) > 0 then math.max(1, math.round(def.cost.Wood * costMult)) else 0
+		local needStone = if (def.cost.Stone or 0) > 0 then math.max(1, math.round(def.cost.Stone * costMult)) else 0
+		local affordOk = (currentResources.Wood or 0) >= needWood and (currentResources.Stone or 0) >= needStone
 		local previewOk = (inAllowedRegion ~= nil) and nearCampOk and affordOk
 		local col = if previewOk then Color3.fromRGB(76, 217, 100) else Color3.fromRGB(235, 76, 76)
 
@@ -552,7 +557,10 @@ local function updateGhostAt(screenPos: Vector2)
 		ghostPart.Parent = workspace
 
 		if def.towerRange and def.towerRange > 0 then
-			local diam = def.towerRange * 2
+			-- M2.2 Section 17: Show the selected tower variant's real effective attack range
+			local rangeBonus = (validVDef and validVDef.modifiers and validVDef.modifiers.rangeBonus) or 0
+			local effectiveRange = math.max(4, math.round(def.towerRange * math.clamp(1 + rangeBonus, 0.5, 2.5) * 10) / 10)
+			local diam = effectiveRange * 2
 			rangePreviewPart.Size = Vector3.new(0.2, diam, diam)
 			rangePreviewPart.Color = col
 			rangePreviewPart.CFrame = CFrame.new(pos.X, 0.25, pos.Z) * CFrame.Angles(0, 0, math.rad(90))
@@ -782,7 +790,7 @@ local function trySelectAtScreenPos(screenPos: Vector2)
 				local def = Config.BUILDINGS[defId]
 				local ok, res
 				if def.structureCategory == "DefenseStructure" then
-					ok, res = pcall(function() return placeDefenseFunc:InvokeServer(defId, r.Position) end)
+					ok, res = pcall(function() return placeDefenseFunc:InvokeServer(defId, r.Position, activeBuildVariantId) end)
 				else
 					ok, res = pcall(function() return placeWorldCampFunc:InvokeServer(defId, r.Position, activeBuildVariantId) end)
 				end

@@ -42,6 +42,7 @@ export type CampRecord = {
 export type DefenseRecord = {
 	id: string,
 	definitionId: string,
+	buildingVariantId: string?,
 	structureCategory: string,
 	level: number,
 	ownerUserId: number,
@@ -888,6 +889,11 @@ local function spawnDefenseModel(rec: DefenseRecord, def: any): Model
 	model:SetAttribute("OwnerUserId", rec.ownerUserId)
 	model:SetAttribute("RegionId", rec.regionId)
 	model:SetAttribute("DefId", rec.definitionId)
+	model:SetAttribute("BuildingVariantId", rec.buildingVariantId or "")
+
+	local vDef = rec.buildingVariantId and Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[rec.buildingVariantId]
+	local roofColor = (vDef and vDef.visualRef and vDef.visualRef.roofTint) or Color3.fromRGB(64, 138, 92)
+	local towerLabelName = if vDef and rec.buildingVariantId ~= "StandardArcherTower" then (vDef.displayName or def.name) else def.name
 
 	local base = makePart({
 		Name = "TowerBase",
@@ -909,13 +915,13 @@ local function spawnDefenseModel(rec: DefenseRecord, def: any): Model
 		Name = "TowerRoof",
 		Size = Vector3.new(4.6, 1.6, 4.6),
 		Position = base.Position + Vector3.new(0, 5.95, 0),
-		Color = Color3.fromRGB(64, 138, 92),
+		Color = roofColor,
 		Material = Enum.Material.SmoothPlastic,
 		Parent = model,
 	})
 
 	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset(135, 24)
+	bb.Size = UDim2.fromOffset(155, 24)
 	bb.StudsOffset = Vector3.new(0, 6.8, 0)
 	bb.AlwaysOnTop = true
 	bb.MaxDistance = 260
@@ -927,7 +933,7 @@ local function spawnDefenseModel(rec: DefenseRecord, def: any): Model
 	lbl.TextColor3 = Color3.fromRGB(235, 248, 235)
 	lbl.Font = Enum.Font.GothamBold
 	lbl.TextSize = 11
-	lbl.Text = def.name .. " Lv." .. tostring(rec.level)
+	lbl.Text = towerLabelName .. " Lv." .. tostring(rec.level)
 	lbl.Parent = bb
 	local c = Instance.new("UICorner")
 	c.CornerRadius = UDim.new(0, 6)
@@ -946,7 +952,8 @@ local function createDefenseInternal(
 	forcedId: string?,
 	level: number?,
 	anchorNx: number?,
-	anchorNz: number?
+	anchorNz: number?,
+	buildingVariantId: string?
 ): DefenseRecord
 	local sumX, sumZ = 0, 0
 	for _, c in ipairs(cells) do
@@ -963,9 +970,11 @@ local function createDefenseInternal(
 		NavigationService.SetWorldObstacle(c, defId)
 	end
 
+	local resolvedVarId = resolveSavedBuildingVariant(def.id, buildingVariantId)
 	local rec: DefenseRecord = {
 		id = defId,
 		definitionId = def.id,
+		buildingVariantId = resolvedVarId,
 		structureCategory = def.structureCategory or "DefenseStructure",
 		level = level or 1,
 		ownerUserId = player.UserId,
@@ -997,7 +1006,7 @@ local function hasNearbyOwnCamp(player: Player, regionId: string, worldPos: Vect
 	return false
 end
 
-function BuildingService.TryPlaceDefenseStructure(player: Player, definitionId: any, worldPos: any): (boolean, string?, DefenseRecord?)
+function BuildingService.TryPlaceDefenseStructure(player: Player, definitionId: any, worldPos: any, variantId: any?): (boolean, string?, DefenseRecord?)
 	if type(definitionId) ~= "string" or not UnitCommands.isValidWorldPos(worldPos) then
 		return false, "Geçersiz savunma yapısı parametresi", nil
 	end
@@ -1009,6 +1018,11 @@ function BuildingService.TryPlaceDefenseStructure(player: Player, definitionId: 
 	local accessOk, accessErr = BuildingService.CheckUnlockAccess(player, def)
 	if not accessOk then
 		return false, accessErr, nil
+	end
+
+	local varOk, varErr, chosenVarId = validateBuildingVariantForPlace(player, definitionId, variantId)
+	if not varOk then
+		return false, varErr, nil
 	end
 
 	local regionId = findRegionForPos(worldPos)
@@ -1023,6 +1037,7 @@ function BuildingService.TryPlaceDefenseStructure(player: Player, definitionId: 
 		end
 	end
 
+	-- Shared ArcherTower building capacity across all variants (M2.2 Section 14)
 	local limit = ModifierService.GetTowerCapacity(player, definitionId)
 	local curCount = BuildingService.GetBuildingCount(player, definitionId)
 	if limit and curCount >= limit then
@@ -1034,11 +1049,12 @@ function BuildingService.TryPlaceDefenseStructure(player: Player, definitionId: 
 		return false, reason or "Konum uygun değil", nil
 	end
 
-	if not EconomyService.TrySpend(player, def.cost) then
+	local scaledCost = ModifierService.GetBuildingBuildCost(definitionId, chosenVarId)
+	if not EconomyService.TrySpend(player, scaledCost) then
 		return false, "Yetersiz kaynak", nil
 	end
 
-	local rec = createDefenseInternal(player, def, regionId, cells, nil, 1, anchorNx, anchorNz)
+	local rec = createDefenseInternal(player, def, regionId, cells, nil, 1, anchorNx, anchorNz, chosenVarId)
 	return true, nil, rec
 end
 
@@ -1124,6 +1140,7 @@ function BuildingService.SerializeDefenses(player: Player)
 		table.insert(out, {
 			id = d.id,
 			definitionId = d.definitionId,
+			buildingVariantId = d.buildingVariantId,
 			level = d.level,
 			regionId = d.regionId,
 			x = d.worldPos.X,
@@ -1167,15 +1184,17 @@ function BuildingService.InitDefenses(player: Player, savedDefenses: { any }?)
 					end
 				end
 			end
+			local savedVarId = resolveSavedBuildingVariant(def.id, sd.buildingVariantId)
 			if okFoot and cells then
-				createDefenseInternal(player, def, regId, cells, sd.id, tonumber(sd.level) or 1, anchorNx, anchorNz)
+				createDefenseInternal(player, def, regId, cells, sd.id, tonumber(sd.level) or 1, anchorNx, anchorNz, savedVarId)
 			else
-				-- Preserve saved tower safely as pendingPlacement (never delete or duplicate — W5-T19)
+				-- Preserve saved tower & its buildingVariantId safely as pendingPlacement (never delete or duplicate — W5-T19 / M2.2)
 				nextDefenseSeq += 1
 				local defId = if type(sd.id) == "string" then sd.id else (def.id .. "_" .. tostring(player.UserId) .. "_" .. tostring(nextDefenseSeq))
 				local pendingDef: DefenseRecord = {
 					id = defId,
 					definitionId = def.id,
+					buildingVariantId = savedVarId,
 					structureCategory = def.structureCategory,
 					level = tonumber(sd.level) or 1,
 					ownerUserId = player.UserId,

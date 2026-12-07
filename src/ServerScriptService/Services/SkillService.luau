@@ -9,9 +9,14 @@ local SkillService = {}
 
 local playerSkills: { [number]: { [string]: number } } = {}
 local mergeCountProvider: ((Player) -> number)? = nil
+local onSkillUpgradedCallback: ((Player, string, number) -> ())? = nil
 
 function SkillService.SetMergeCountProvider(fn: ((Player) -> number)?)
 	mergeCountProvider = fn
+end
+
+function SkillService.SetOnSkillUpgraded(fn: ((Player, string, number) -> ())?)
+	onSkillUpgradedCallback = fn
 end
 
 local function checkUnlockRequirements(player: Player, def: any): (boolean, string?)
@@ -181,6 +186,9 @@ function SkillService.TryUpgrade(player: Player, skillId: any): (boolean, string
 	end
 
 	levels[skillId] = nextLevel
+	if onSkillUpgradedCallback then
+		onSkillUpgradedCallback(player, skillId, nextLevel)
+	end
 	return true, nil, nextLevel
 end
 

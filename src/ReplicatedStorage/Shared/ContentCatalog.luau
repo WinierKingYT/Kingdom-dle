@@ -380,6 +380,7 @@ ContentCatalog.SOLDIER_VARIANTS = {
 		id = "StandardInfantry",
 		category = "SoldierVariant",
 		baseType = "Infantry",
+		isDefault = true,
 		order = 1,
 		name = "Standart Piyade",
 		displayName = "Standart Piyade",
@@ -477,6 +478,7 @@ ContentCatalog.SOLDIER_VARIANTS = {
 		id = "StandardCavalry",
 		category = "SoldierVariant",
 		baseType = "Cavalry",
+		isDefault = true,
 		order = 6,
 		name = "Standart Süvari",
 		displayName = "Standart Süvari",
@@ -568,6 +570,104 @@ ContentCatalog.SOLDIER_VARIANTS = {
 		enabled = true,
 		provisional = true,
 	},
+
+	-- M2.2 Archer Variants (BaseType = Archer, MinMerge = 2)
+	StandardArcher = {
+		id = "StandardArcher",
+		category = "SoldierVariant",
+		baseType = "Archer",
+		isDefault = true,
+		order = 11,
+		name = "Standart Okçu",
+		displayName = "Standart Okçu",
+		shortName = "Standart",
+		description = "Ücretsiz temel okçu (Merge 2 ve Okçu Eğitim Merkezi gerektirir).",
+		rarity = "Common",
+		bonusText = "Temel Okçu",
+		modifiers = {},
+		trainingCostMultiplier = 1.00,
+		unlockRequirements = { minMerge = 2 },
+		shardUnlockCost = 0,
+		visualRef = { armorColor = Color3.fromRGB(54, 148, 86) },
+		enabled = true,
+		provisional = true,
+	},
+	SwiftArcher = {
+		id = "SwiftArcher",
+		category = "SoldierVariant",
+		baseType = "Archer",
+		order = 12,
+		name = "Çevik Okçu",
+		displayName = "Çevik Okçu",
+		shortName = "Çevik+",
+		description = "Hızlı atış yapan menzilli okçu (+%20 Saldırı Hızı).",
+		rarity = "Uncommon",
+		bonusText = "+%20 Saldırı Hızı",
+		modifiers = { attackSpeedBonus = 0.20 },
+		trainingCostMultiplier = 1.15,
+		unlockRequirements = { minMerge = 2 },
+		shardUnlockCost = 45,
+		visualRef = { armorColor = Color3.fromRGB(76, 198, 124) },
+		enabled = true,
+		provisional = true,
+	},
+	LongbowArcher = {
+		id = "LongbowArcher",
+		category = "SoldierVariant",
+		baseType = "Archer",
+		order = 13,
+		name = "Uzun Yaylı Okçu",
+		displayName = "Uzun Yaylı Okçu",
+		shortName = "Uzun Yay",
+		description = "Uzak mesafeden destek sağlayan okçu (+%25 Menzil).",
+		rarity = "Rare",
+		bonusText = "+%25 Menzil",
+		modifiers = { rangeBonus = 0.25 },
+		trainingCostMultiplier = 1.25,
+		unlockRequirements = { minMerge = 2 },
+		shardUnlockCost = 90,
+		visualRef = { armorColor = Color3.fromRGB(68, 142, 224) },
+		enabled = true,
+		provisional = true,
+	},
+	Sharpshooter = {
+		id = "Sharpshooter",
+		category = "SoldierVariant",
+		baseType = "Archer",
+		order = 14,
+		name = "Keskin Nişancı",
+		displayName = "Keskin Nişancı",
+		shortName = "Nişancı",
+		description = "Ağır vuruşlu nişancı (+%30 Hasar, -%10 Saldırı Hızı).",
+		rarity = "Epic",
+		bonusText = "+%30 Hasar · -%10 Saldırı Hızı",
+		modifiers = { damageBonus = 0.30, attackSpeedBonus = -0.10 },
+		trainingCostMultiplier = 1.50,
+		unlockRequirements = { minMerge = 2 },
+		shardUnlockCost = 150,
+		visualRef = { armorColor = Color3.fromRGB(168, 76, 224) },
+		enabled = true,
+		provisional = true,
+	},
+	RoyalArcher = {
+		id = "RoyalArcher",
+		category = "SoldierVariant",
+		baseType = "Archer",
+		order = 15,
+		name = "Kraliyet Okçusu",
+		displayName = "Kraliyet Okçusu",
+		shortName = "Kraliyet",
+		description = "Efsanevi kraliyet okçusu (+%20 Hasar, +%20 Menzil).",
+		rarity = "Legendary",
+		bonusText = "+%20 Hasar · +%20 Menzil",
+		modifiers = { damageBonus = 0.20, rangeBonus = 0.20 },
+		trainingCostMultiplier = 1.75,
+		unlockRequirements = { minMerge = 2 },
+		shardUnlockCost = 260,
+		visualRef = { armorColor = Color3.fromRGB(248, 198, 56) },
+		enabled = true,
+		provisional = true,
+	},
 }
 
 -- G5.4 Building Variant Collection (House, LumberCamp, MiningCamp provisional values; weights kept strictly separate in TABLES)
@@ -577,6 +677,7 @@ ContentCatalog.BUILDING_VARIANTS = {
 		id = "StandardHouse",
 		category = "BuildingVariant",
 		baseType = "House",
+		isDefault = true,
 		order = 1,
 		name = "Standart Ev",
 		displayName = "Standart Ev",
@@ -674,6 +775,7 @@ ContentCatalog.BUILDING_VARIANTS = {
 		id = "StandardLumberCamp",
 		category = "BuildingVariant",
 		baseType = "LumberCamp",
+		isDefault = true,
 		order = 6,
 		name = "Standart Oduncu Kampı",
 		displayName = "Standart Oduncu Kampı",
@@ -733,6 +835,7 @@ ContentCatalog.BUILDING_VARIANTS = {
 		id = "StandardMiningCamp",
 		category = "BuildingVariant",
 		baseType = "MiningCamp",
+		isDefault = true,
 		order = 9,
 		name = "Standart Madenci Kampı",
 		displayName = "Standart Madenci Kampı",
@@ -783,6 +886,104 @@ ContentCatalog.BUILDING_VARIANTS = {
 		unlockRequirements = {},
 		shardUnlockCost = 140,
 		visualRef = { roofTint = Color3.fromRGB(174, 86, 228) },
+		enabled = true,
+		provisional = true,
+	},
+
+	-- M2.2 ArcherTower Variants (BaseType = ArcherTower, MinMerge = 2; all share ArcherTower capacity)
+	StandardArcherTower = {
+		id = "StandardArcherTower",
+		category = "BuildingVariant",
+		baseType = "ArcherTower",
+		isDefault = true,
+		order = 12,
+		name = "Standart Okçu Kulesi",
+		displayName = "Standart Okçu Kulesi",
+		shortName = "Standart",
+		description = "Ücretsiz temel savunma kulesi (Merge 2 gerektirir).",
+		rarity = "Common",
+		bonusText = "Temel Kule",
+		modifiers = {},
+		costMultiplier = 1.00,
+		unlockRequirements = { minMerge = 2 },
+		shardUnlockCost = 0,
+		visualRef = { roofTint = Color3.fromRGB(64, 138, 92) },
+		enabled = true,
+		provisional = true,
+	},
+	WatchTower = {
+		id = "WatchTower",
+		category = "BuildingVariant",
+		baseType = "ArcherTower",
+		order = 13,
+		name = "Gözetleme Kulesi",
+		displayName = "Gözetleme Kulesi",
+		shortName = "Gözetleme",
+		description = "Geniş görüş ve menzil (+%20 Menzil, yalnızca bu kule).",
+		rarity = "Uncommon",
+		bonusText = "+%20 Menzil",
+		modifiers = { rangeBonus = 0.20 },
+		costMultiplier = 1.15,
+		unlockRequirements = { minMerge = 2 },
+		shardUnlockCost = 45,
+		visualRef = { roofTint = Color3.fromRGB(78, 194, 132) },
+		enabled = true,
+		provisional = true,
+	},
+	RapidFireTower = {
+		id = "RapidFireTower",
+		category = "BuildingVariant",
+		baseType = "ArcherTower",
+		order = 14,
+		name = "Seri Atış Kulesi",
+		displayName = "Seri Atış Kulesi",
+		shortName = "Seri Atış",
+		description = "Daha hızlı ok atışı (+%20 Saldırı Hızı, yalnızca bu kule).",
+		rarity = "Rare",
+		bonusText = "+%20 Saldırı Hızı",
+		modifiers = { attackSpeedBonus = 0.20 },
+		costMultiplier = 1.25,
+		unlockRequirements = { minMerge = 2 },
+		shardUnlockCost = 90,
+		visualRef = { roofTint = Color3.fromRGB(72, 146, 228) },
+		enabled = true,
+		provisional = true,
+	},
+	HeavyArcherTower = {
+		id = "HeavyArcherTower",
+		category = "BuildingVariant",
+		baseType = "ArcherTower",
+		order = 15,
+		name = "Ağır Okçu Kulesi",
+		displayName = "Ağır Okçu Kulesi",
+		shortName = "Ağır Kule",
+		description = "Yüksek darbeli savunma kulesi (+%30 Hasar, yalnızca bu kule).",
+		rarity = "Epic",
+		bonusText = "+%30 Hasar",
+		modifiers = { damageBonus = 0.30 },
+		costMultiplier = 1.50,
+		unlockRequirements = { minMerge = 2 },
+		shardUnlockCost = 150,
+		visualRef = { roofTint = Color3.fromRGB(168, 78, 224) },
+		enabled = true,
+		provisional = true,
+	},
+	RoyalArcherTower = {
+		id = "RoyalArcherTower",
+		category = "BuildingVariant",
+		baseType = "ArcherTower",
+		order = 16,
+		name = "Kraliyet Okçu Kulesi",
+		displayName = "Kraliyet Okçu Kulesi",
+		shortName = "Kraliyet",
+		description = "Efsanevi savunma kulesi (+%20 Hasar, +%20 Menzil, yalnızca bu kule).",
+		rarity = "Legendary",
+		bonusText = "+%20 Hasar · +%20 Menzil",
+		modifiers = { damageBonus = 0.20, rangeBonus = 0.20 },
+		costMultiplier = 1.75,
+		unlockRequirements = { minMerge = 2 },
+		shardUnlockCost = 260,
+		visualRef = { roofTint = Color3.fromRGB(246, 192, 54) },
 		enabled = true,
 		provisional = true,
 	},
@@ -955,6 +1156,44 @@ ContentCatalog.TABLES = {
 			{ contentId = "MasterMiningCamp", weight = 10 },
 		},
 	},
+	ArcherBanner = {
+		id = "ArcherBanner",
+		displayName = "Okçu Çekilişi",
+		category = "SoldierVariant",
+		allowedCategories = { SoldierVariant = true },
+		source = "Roll",
+		enabled = true,
+		provisional = true,
+		unlockRequirements = { minMerge = 2 },
+		cost = { Wood = 60, Stone = 40, Food = 0 },
+		duplicateShards = 10,
+		entries = {
+			{ contentId = "StandardArcher", weight = 50 },
+			{ contentId = "SwiftArcher", weight = 28 },
+			{ contentId = "LongbowArcher", weight = 15 },
+			{ contentId = "Sharpshooter", weight = 6 },
+			{ contentId = "RoyalArcher", weight = 1 },
+		},
+	},
+	ArcherTowerBanner = {
+		id = "ArcherTowerBanner",
+		displayName = "Okçu Kulesi Çekilişi",
+		category = "BuildingVariant",
+		allowedCategories = { BuildingVariant = true },
+		source = "Roll",
+		enabled = true,
+		provisional = true,
+		unlockRequirements = { minMerge = 2 },
+		cost = { Wood = 70, Stone = 50, Food = 0 },
+		duplicateShards = 10,
+		entries = {
+			{ contentId = "StandardArcherTower", weight = 50 },
+			{ contentId = "WatchTower", weight = 28 },
+			{ contentId = "RapidFireTower", weight = 15 },
+			{ contentId = "HeavyArcherTower", weight = 6 },
+			{ contentId = "RoyalArcherTower", weight = 1 },
+		},
+	},
 }
 
 function ContentCatalog.GetContentDef(contentId: string): any?
@@ -969,24 +1208,27 @@ function ContentCatalog.GetContentDef(contentId: string): any?
 		or ContentCatalog.BUILDING_VARIANTS[contentId]
 end
 
-function ContentCatalog.GetDefaultSoldierVariant(unitType: string): string?
-	if unitType == "Infantry" then
-		return "StandardInfantry"
-	elseif unitType == "Cavalry" then
-		return "StandardCavalry"
+-- Data-driven default variant lookup built from catalog isDefault entries (M2.2 Section 12)
+local DEFAULT_SOLDIER_VARIANTS: { [string]: string } = {}
+for id, vDef in pairs(ContentCatalog.SOLDIER_VARIANTS) do
+	if vDef.isDefault == true and type(vDef.baseType) == "string" then
+		DEFAULT_SOLDIER_VARIANTS[vDef.baseType] = id
 	end
-	return nil
+end
+
+local DEFAULT_BUILDING_VARIANTS: { [string]: string } = {}
+for id, vDef in pairs(ContentCatalog.BUILDING_VARIANTS) do
+	if vDef.isDefault == true and type(vDef.baseType) == "string" then
+		DEFAULT_BUILDING_VARIANTS[vDef.baseType] = id
+	end
+end
+
+function ContentCatalog.GetDefaultSoldierVariant(unitType: string): string?
+	return DEFAULT_SOLDIER_VARIANTS[unitType]
 end
 
 function ContentCatalog.GetDefaultBuildingVariant(definitionId: string): string?
-	if definitionId == "House" then
-		return "StandardHouse"
-	elseif definitionId == "LumberCamp" then
-		return "StandardLumberCamp"
-	elseif definitionId == "MiningCamp" then
-		return "StandardMiningCamp"
-	end
-	return nil
+	return DEFAULT_BUILDING_VARIANTS[definitionId]
 end
 
 function ContentCatalog.GetRarityDef(rarityId: string): any

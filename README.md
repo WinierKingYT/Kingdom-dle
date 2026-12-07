@@ -2,21 +2,21 @@
 
 RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2.5D çok oyunculu köy kurma, açık dünya kaynak/kamp yönetimi, askeri otomasyon ve medeniyet geliştirme oyunu prototipi.
 
-- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-033`)
-- **Güncel Aşama:** **G5 Tamamlandı (`G5.0`–`G5.4`: Birleşik `ContentCatalog`, Transactional RNG Güvenliği, Kral, İşçi, Asker [Piyade/Süvari] ve Bina [Ev/Kamp] Varyant Koleksiyonları, 6 sekmeli `CollectionUI` & Responsive `TopActionBar`)** — canlı Studio Play'de doğrulandı (`205/205` kabul/regresyon PASS).
-- **Sıradaki Aşama:** **Ekonomi/Denge Geçişi / Merge 2 / Canlı 2 İstemci & Mobil QA** *(kullanıcı onayıyla başlatılacak)*.
+- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-036`)
+- **Güncel Aşama:** **M2 Tamamlandı (`M2.0`–`M2.2`: Çok Seviyeli `Merge 0 → 1 → 2`, `ArcheryRange`, Menzilli Okçu Savaşı & Sınırlı Raycast Görüş Hattı, Doğal Merge 2 `ArcherTower`, `ArcherBanner` & `ArcherTowerBanner` Varyant Koleksiyonları, Military Skill Tree `ArcheryDamage`/`TowerEngineering`)** — canlı Studio Play'de doğrulandı (`236/236` kabul/regresyon PASS).
+- **Sıradaki Aşama:** **Denge Revizyonu (Shard arbitrajı, Merge hızı, kamp kesintisi) / Canlı 2 İstemci & Mobil QA / M3 veya G6** *(kullanıcı onayıyla başlatılacak)*.
 
 ## Temel Sistemler
 
 - **Dünya, Plot & Kamera:** 4 plot, 12×12 yerel grid, dar FOV izometrik `Scriptable` kamera, `CharacterAutoLoads = false`, dünya-geneli 8 yönlü A\* (`NavigationService`, `[-180, +180]`), korunan ana yollar.
 - **Tükenebilir Kaynaklar & Açık Dünya Bölgeleri:** Tükenebilir Ağaç (`50` Odun) ve Kaya (`60` Taş), tükenmez Tarla (`Farm`), `SharedForest` & `SharedQuarry` ortak bölgeleri ve izinli dış dünya üretim kampları (`LumberCamp`, `MiningCamp`, `CampPanel`, `pendingPlacement` güvenli yeniden yerleşim).
 - **Ekonomi & Pasif Altın (P2):** Sunucu otoriteli atomik `Wood`, `Stone`, `Food`, `Gold` cüzdanı (`EconomyService`), ana köydeki Evlerden (`Lv.1/2/3`: `5/10/15 Gold/dk`) tek merkezi sunucu döngüsüyle kesirli pasif altın üretimi (`PassiveIncomeService`).
-- **Civilization Skill Tree & Ortak Modifier (P1–P2):** Veri odaklı `SkillService` + `ModifierService` + `SkillTreeUI` (`WoodGatherSpeed`, `WorkerCarryCapacity`, `HouseCapacity`, `Taxation`, `TaxEfficiency`) ve veri odaklı bina sınırları.
-- **Askeri Otomasyon & Kamp Muhafızları (W4 / W4.1):** Üretim kamplarına muhafız atama (`maks 5/kamp`, `24 stud` savunma yarıçapı, `36 stud` takip sınırı), kontrollü rota geri çekilmesi & sticky hedef taraması, güvenli köy plot kaçınmalı A\* ve RTS sağ tık kamp muhafızlığı.
-- **Dünya Tehditleri & Savunma Yapıları (W5):** Bölge yağmacıları (`CampRaiderForest`, `CampRaiderQuarry`), kamp tehdit durum makinesi (`Safe/Threatened/UnderAttack/Recovering`, işçi yükü korunarak üretim kesintisi & otomatik toparlanma), ilk savunma kulesi `ArcherTower` (`1×1`, `80W+60S`, `12` hasar, `1.5 sn`, `24 stud` menzil, maks `2`, merkezi PvE-only kule döngüsü), `24 stud` menzil önizlemesi ve `TowerPanel`.
-- **RNG & Koleksiyon (G5.0–G5.4):** Birleşik veri odaklı `ContentCatalog` (7 nadirlik kademesi), 9 RNG banner'ı (`KeepVariantBanner`, `EquipmentBanner`, `KingBanner`, `WorkerBanner`, `InfantryBanner`, `CavalryBanner`, `HouseBanner`, `LumberCampBanner`, `MiningCampBanner`), transactional rollback + `CivilizationRunId` koruması, evrensel Shard açma, bağımsız 6 sekmeli `CollectionUI` ve İşçi/Ordu/İnşa panellerinde varyant seçicileri.
-- **Çift Kontrol & Playable King:** Basit + RTS kutu seçimi/sağ tık emir hattı (`UnitCommands`), 2.5D Playable King (`WASD`, `E`, `F`, `K`), Piyade & Okçu, Haydut Kampı PvE.
-- **Kalıcı Profil, Geçiş Güvenliği & İlk Merge (W6 / W6.3 / M1):** Schema v7 DataStore (`persistentProfile` vs `activeCivilization`), `Committed | DefinitiveFailure | Unknown` atomik geçiş & önbelleksiz `UpdateAsync` doğrulama, oyuncu bazlı döngü dondurma, atomik offline Food damgası, `Merge 0 → 1` (`MergeService`, `MergePanel`), Merge 1 açılımları (`Stable` 2×2, `Cavalry`, `MiningSpeed`) ve birleşik sunucu erişim kontrolleri (üretim sıfırlama/bypass bayrakları kapalı).
+- **Civilization Skill Tree & Ortak Modifier (P1–M2):** Veri odaklı `SkillService` + `ModifierService` + `SkillTreeUI` (`WoodGatherSpeed`, `MiningSpeed`, `WorkerCarryCapacity`, `HouseCapacity`, `Taxation`, `TaxEfficiency`, Military: `ArcheryDamage`, `TowerEngineering`) ve veri odaklı bina sınırları.
+- **Askeri Otomasyon, Menzilli Savaş & Kamp Muhafızları (W4 / M2):** Üretim kamplarına muhafız atama (`maks 5/kamp`, `24 stud` savunma yarıçapı, `36 stud` takip sınırı), `ArcheryRange` (`2×2`, `+4` ordu, `MinMerge=2`), menzilli Okçu savaşı & sınırlı Raycast görüş hattı (`HasRangedLineOfSight`), güvenli köy plot kaçınmalı A\* ve RTS sağ tık kamp muhafızlığı.
+- **Dünya Tehditleri & Savunma Yapıları (W5 / M2):** Bölge yağmacıları (`CampRaiderForest`, `CampRaiderQuarry`), kamp tehdit durum makinesi (`Safe/Threatened/UnderAttack/Recovering`), `ArcherTower` (`1×1`, `80W+60S`, doğal `MinMerge=2` erişimi, 5 kule varyantı, ortak `2/2` sınır, merkezi PvE-only kule döngüsü), seçili varyanta göre dinamik menzil önizlemesi ve `TowerPanel`.
+- **RNG & Koleksiyon (G5.0–M2.2):** Birleşik veri odaklı `ContentCatalog` (7 nadirlik kademesi), 11 RNG banner'ı (`KeepVariantBanner`, `EquipmentBanner`, `KingBanner`, `WorkerBanner`, `InfantryBanner`, `CavalryBanner`, `ArcherBanner`, `HouseBanner`, `LumberCampBanner`, `MiningCampBanner`, `ArcherTowerBanner`), transactional rollback + `CivilizationRunId` koruması, evrensel Shard açma, bağımsız 6 sekmeli `CollectionUI` (`Okçu (M2)` & `Okçu Kulesi (M2)` alt sekmeleri dahil) ve İşçi/Ordu/İnşa panellerinde varyant seçicileri.
+- **Çift Kontrol & Playable King:** Basit + RTS kutu seçimi/sağ tık emir hattı (`UnitCommands`), 2.5D Playable King (`WASD`, `E`, `F`, `K`), Piyade, Süvari & Okçu, Haydut Kampı PvE.
+- **Kalıcı Profil, Geçiş Güvenliği & Çok Seviyeli Merge (W6 / M1 / M2):** Schema v7 DataStore (`persistentProfile` vs `activeCivilization`, `recentTransitionIds`), `Committed | DefinitiveFailure | Unknown` atomik geçiş & önbelleksiz `UpdateAsync` doğrulama, oyuncu bazlı döngü dondurma, atomik offline Food damgası, veri odaklı `Merge 0 → 1 → 2` (`MergeService`, `MergePanel`, `Merge 3` kapalı), Merge 1 (`Stable`, `Cavalry`, `MiningSpeed`) ve Merge 2 (`ArcheryRange`, `Archer`, `ArcherTower`, `ArcherBanner`, `ArcherTowerBanner`, `ArcheryDamage`, `TowerEngineering`) açılımları (üretim sıfırlama/bypass bayrakları kapalı).
 
 ## Geliştirme Ortamı ve Çalıştırma
 
@@ -72,6 +72,6 @@ src/
 
 - [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) — V0.3 Dünya, Kaynak, Skill Tree, Pasif Altın, W4, W5, W6, M1 & G5 tasarımı
 - [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) — W6.0/W6.3 mimari analiz, dünya oturumu politikası & Roblox API araştırması
-- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-033`)
+- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-036`)
 - [PROJECT_STATUS.md](docs/PROJECT_STATUS.md) — Aşama durumu ve doğrulama kanıtları
 - [next.md](next.md) — Güncel dosya envanteri ve sıradaki aşamalar

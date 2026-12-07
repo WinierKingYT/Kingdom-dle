@@ -262,7 +262,20 @@ function ModifierService.GetEffectiveGoldPerMinute(player: Player, baseGoldPerMi
 	return baseGoldPerMinute * ModifierService.GetGoldIncomeMultiplier(player)
 end
 
--- W4 / G5.1 / G5.3 Military & SoldierVariant modifier hooks (bounded additive King + Variant; no double-stacking)
+-- W4 / G5.1 / G5.3 / M2.2 Military, SoldierVariant & Defense Tower modifier hooks
+-- Single source of truth (bounded additive King + Skill + Variant; zero double-stacking)
+function ModifierService.GetArcheryDamageSkillBonus(player: Player): number
+	local def = Config.SKILLS.ArcheryDamage
+	local lv = SkillService.GetLevel(player, "ArcheryDamage")
+	return math.clamp(lv * (def and def.bonusPerLevel or 0.10), 0, 1.0)
+end
+
+function ModifierService.GetTowerEngineeringSkillBonus(player: Player): number
+	local def = Config.SKILLS.TowerEngineering
+	local lv = SkillService.GetLevel(player, "TowerEngineering")
+	return math.clamp(lv * (def and def.bonusPerLevel or 0.10), 0, 1.0)
+end
+
 local function getSoldierVariantModifiers(unitType: string, soldierVariantId: string?): { [string]: number }
 	if type(soldierVariantId) ~= "string" then
 		return {}
@@ -274,19 +287,28 @@ local function getSoldierVariantModifiers(unitType: string, soldierVariantId: st
 	return def.modifiers or {}
 end
 
+-- Soldier stat composition (M2.2 Section 13 & 16):
+-- Damage = round(BaseDamage * clamp(1 + KingSoldierDamageBonus + (Archer ? ArcheryDamageSkill : 0) + VariantDamageBonus, 0.5, 4.0))
+-- MaxHp = round(BaseMaxHp * clamp(1 + VariantHealthBonus, 0.5, 3.0))
+-- MoveSpeed = round1(BaseMoveSpeed * clamp(1 + VariantMoveSpeedBonus, 0.5, 2.5))
+-- Range = round1(BaseRange * clamp(1 + VariantRangeBonus, 0.5, 2.5))
+-- AttackInterval = round3(BaseAttackInterval / clamp(1 + VariantAttackSpeedBonus, 0.5, 3.0))
 function ModifierService.GetSoldierEffectiveStats(player: Player, unitType: string, soldierVariantId: string?)
 	local base = Config.SOLDIER_TYPES[unitType] or Config.SOLDIER_TYPES.Infantry
 	local m = getSoldierVariantModifiers(base.id, soldierVariantId)
 	local kingDmgBonus = ModifierService.GetKingSoldierDamageBonus(player)
-	local dmgMult = math.clamp(1 + kingDmgBonus + (m.damageBonus or 0), 0.5, 3.0)
+	local skillDmgBonus = if base.id == "Archer" then ModifierService.GetArcheryDamageSkillBonus(player) else 0
+	local dmgMult = math.clamp(1 + kingDmgBonus + skillDmgBonus + (m.damageBonus or 0), 0.5, 4.0)
 	local hpMult = math.clamp(1 + (m.healthBonus or 0), 0.5, 3.0)
 	local spdMult = math.clamp(1 + (m.moveSpeedBonus or 0), 0.5, 2.5)
+	local rangeMult = math.clamp(1 + (m.rangeBonus or 0), 0.5, 2.5)
+	local atkSpdMult = math.clamp(1 + (m.attackSpeedBonus or 0), 0.5, 3.0)
 	return {
 		damage = math.max(1, math.round(base.damage * dmgMult)),
 		maxHp = math.max(10, math.round(base.maxHp * hpMult)),
 		moveSpeed = math.max(6, math.round(base.moveSpeed * spdMult * 10) / 10),
-		range = base.range,
-		attackInterval = base.attackInterval,
+		range = math.max(4, math.round(base.range * rangeMult * 10) / 10),
+		attackInterval = math.max(0.25, math.round((base.attackInterval / atkSpdMult) * 1000) / 1000),
 	}
 end
 
@@ -338,19 +360,40 @@ function ModifierService.GetCampGuardRadius(_player: Player, _definitionId: stri
 	return (Config.CAMP_GUARD and Config.CAMP_GUARD.GUARD_RADIUS) or 24
 end
 
-function ModifierService.GetTowerDamage(_player: Player, definitionId: string): number
+-- M2.2 Defense Tower stat composition (isolated per tower BuildingVariantId + TowerEngineering skill):
+-- Damage = round(BaseTowerDamage * clamp(1 + TowerEngineeringSkill + VariantDamageBonus, 0.5, 4.0))
+-- Range = round1(BaseTowerRange * clamp(1 + VariantRangeBonus, 0.5, 2.5))
+-- AttackInterval = round3(BaseTowerAttackInterval / clamp(1 + VariantAttackSpeedBonus, 0.5, 3.0))
+function ModifierService.GetTowerEffectiveStats(player: Player, definitionId: string, buildingVariantId: string?)
 	local def = Config.BUILDINGS[definitionId]
-	return if def and type(def.towerDamage) == "number" then def.towerDamage else 0
+	if not def or def.structureCategory ~= "DefenseStructure" then
+		return { damage = 0, range = 0, attackInterval = 1.5 }
+	end
+	local m = ModifierService.GetBuildingVariantModifiers(definitionId, buildingVariantId)
+	local skillDmgBonus = ModifierService.GetTowerEngineeringSkillBonus(player)
+	local dmgMult = math.clamp(1 + skillDmgBonus + (m.damageBonus or 0), 0.5, 4.0)
+	local rangeMult = math.clamp(1 + (m.rangeBonus or 0), 0.5, 2.5)
+	local atkSpdMult = math.clamp(1 + (m.attackSpeedBonus or 0), 0.5, 3.0)
+	local baseDmg = if type(def.towerDamage) == "number" then def.towerDamage else 0
+	local baseRange = if type(def.towerRange) == "number" then def.towerRange else 0
+	local baseInt = if type(def.towerAttackInterval) == "number" and def.towerAttackInterval > 0 then def.towerAttackInterval else 1.5
+	return {
+		damage = if baseDmg > 0 then math.max(1, math.round(baseDmg * dmgMult)) else 0,
+		range = if baseRange > 0 then math.max(4, math.round(baseRange * rangeMult * 10) / 10) else 0,
+		attackInterval = math.max(0.25, math.round((baseInt / atkSpdMult) * 1000) / 1000),
+	}
 end
 
-function ModifierService.GetTowerRange(_player: Player, definitionId: string): number
-	local def = Config.BUILDINGS[definitionId]
-	return if def and type(def.towerRange) == "number" then def.towerRange else 0
+function ModifierService.GetTowerDamage(player: Player, definitionId: string, buildingVariantId: string?): number
+	return ModifierService.GetTowerEffectiveStats(player, definitionId, buildingVariantId).damage
 end
 
-function ModifierService.GetTowerAttackInterval(_player: Player, definitionId: string): number
-	local def = Config.BUILDINGS[definitionId]
-	return if def and type(def.towerAttackInterval) == "number" and def.towerAttackInterval > 0 then def.towerAttackInterval else 1.5
+function ModifierService.GetTowerRange(player: Player, definitionId: string, buildingVariantId: string?): number
+	return ModifierService.GetTowerEffectiveStats(player, definitionId, buildingVariantId).range
+end
+
+function ModifierService.GetTowerAttackInterval(player: Player, definitionId: string, buildingVariantId: string?): number
+	return ModifierService.GetTowerEffectiveStats(player, definitionId, buildingVariantId).attackInterval
 end
 
 function ModifierService.GetTowerCapacity(_player: Player, definitionId: string): number

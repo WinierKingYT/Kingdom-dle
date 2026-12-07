@@ -93,6 +93,9 @@ CombatService.Init()
 BuildingService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
 BuildingService.SetHasContentProvider(RNGService.HasContent)
 SkillService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
+SkillService.SetOnSkillUpgraded(function(p: Player)
+	CombatService.RefreshSoldierStats(p)
+end)
 RNGService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
 RNGService.SetCivGenProvider(PlayerStateService.GetCivGeneration)
 RNGService.SetCivRunIdProvider(function(p: Player): string?
@@ -190,17 +193,23 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 	local defenseList = {}
 	for _, d in ipairs(BuildingService.GetPlayerDefenses(player)) do
 		local def = Config.BUILDINGS[d.definitionId]
+		local tvDef = d.buildingVariantId and Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[d.buildingVariantId]
+		local tStats = ModifierService.GetTowerEffectiveStats(player, d.definitionId, d.buildingVariantId)
 		table.insert(defenseList, {
 			id = d.id,
 			definitionId = d.definitionId,
-			name = def and def.name or d.definitionId,
+			buildingVariantId = d.buildingVariantId,
+			variantName = if tvDef then (tvDef.displayName or tvDef.name) else nil,
+			name = if tvDef and d.buildingVariantId ~= "StandardArcherTower"
+				then (tvDef.displayName or (def and def.name) or d.definitionId)
+				else (def and def.name or d.definitionId),
 			level = d.level,
 			regionId = d.regionId,
 			worldPos = d.worldPos,
 			pendingPlacement = d.pendingPlacement == true,
-			damage = ModifierService.GetTowerDamage(player, d.definitionId),
-			range = ModifierService.GetTowerRange(player, d.definitionId),
-			attackInterval = ModifierService.GetTowerAttackInterval(player, d.definitionId),
+			damage = tStats.damage,
+			range = tStats.range,
+			attackInterval = tStats.attackInterval,
 		})
 	end
 	return {
@@ -833,10 +842,10 @@ relocatePendingCampFunc.OnServerInvoke = function(player: Player, campId: any, w
 	return { ok = ok, reason = reason, campId = camp and camp.id or nil, state = st }
 end
 
-placeDefenseFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any)
+placeDefenseFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any, variantId: any?)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
-	local ok, reason, rec = BuildingService.TryPlaceDefenseStructure(player, definitionId, worldPos)
+	local ok, reason, rec = BuildingService.TryPlaceDefenseStructure(player, definitionId, worldPos, variantId)
 	local st = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, st)
@@ -904,6 +913,10 @@ upgradeSkillFunc.OnServerInvoke = function(player: Player, skillId: any)
 	if not sOk then return { ok = false, reason = sErr } end
 	PassiveIncomeService.FlushNow(player)
 	local ok, reason, newLevel = SkillService.TryUpgrade(player, skillId)
+	if ok then
+		-- M2.2 Section 16: Refresh living soldiers safely when Military skills (e.g. ArcheryDamage) upgrade — never heals or stacks!
+		CombatService.RefreshSoldierStats(player)
+	end
 	local st = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, st)

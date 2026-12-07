@@ -566,9 +566,11 @@ addCorner(buildPanel, 10)
 local HOUSE_VARIANT_ORDER = { "StandardHouse", "FamilyHouse", "MerchantHouse", "NobleHouse", "RoyalHouse" }
 local LUMBER_VARIANT_ORDER = { "StandardLumberCamp", "ExpandedLumberCamp", "MasterLumberCamp" }
 local MINING_VARIANT_ORDER = { "StandardMiningCamp", "ExpandedMiningCamp", "MasterMiningCamp" }
+local TOWER_VARIANT_ORDER = { "StandardArcherTower", "WatchTower", "RapidFireTower", "HeavyArcherTower", "RoyalArcherTower" }
 local selectedHouseVariantId = "StandardHouse"
 local selectedLumberVariantId = "StandardLumberCamp"
 local selectedMiningVariantId = "StandardMiningCamp"
+local selectedTowerVariantId = "StandardArcherTower"
 
 local houseVarBtn = Instance.new("TextButton")
 houseVarBtn.Name = "HouseVariantSelectButton"
@@ -700,11 +702,23 @@ miningBtn.Activated:Connect(function()
 	feedbackEvent:Fire({ ok = true, text = "Ortak Maden'de boş bir noktaya tıkla (Madenci Kampı)" })
 end)
 
+local towerVarBtn = Instance.new("TextButton")
+towerVarBtn.Name = "ArcherTowerVariantSelectButton"
+towerVarBtn.Size = UDim2.new(1, -16, 0, 22)
+towerVarBtn.Position = UDim2.new(0, 8, 0, 306)
+towerVarBtn.BackgroundColor3 = Color3.fromRGB(64, 52, 88)
+towerVarBtn.TextColor3 = Color3.fromRGB(240, 236, 255)
+towerVarBtn.Font = Enum.Font.GothamBold
+towerVarBtn.TextSize = 10
+towerVarBtn.Text = "Kule: Standart Okçu Kulesi (1 Sahip)"
+towerVarBtn.Parent = buildPanel
+addCorner(towerVarBtn, 6)
+
 local towerDef = Config.BUILDINGS.ArcherTower
 local towerBtn = Instance.new("TextButton")
 towerBtn.Name = "BuildArcherTowerButton"
 towerBtn.Size = UDim2.new(1, -16, 0, 32)
-towerBtn.Position = UDim2.new(0, 8, 0, 306)
+towerBtn.Position = UDim2.new(0, 8, 0, 331)
 towerBtn.BackgroundColor3 = Color3.fromRGB(116, 86, 154)
 towerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 towerBtn.Font = Enum.Font.GothamBold
@@ -713,14 +727,15 @@ towerBtn.Text = string.format("Okçu Kulesi 0/%d (%dO, %dT · Merge 2)", towerDe
 towerBtn.Parent = buildPanel
 addCorner(towerBtn, 8)
 towerBtn.Activated:Connect(function()
-	buildModeEvent:Fire("ArcherTower")
-	feedbackEvent:Fire({ ok = true, text = "Kampının yakınına Okçu Kulesi yerleştirmek için tıkla (Merge 2 gerekli)" })
+	local tDef = ContentCatalog.BUILDING_VARIANTS[selectedTowerVariantId] or ContentCatalog.BUILDING_VARIANTS.StandardArcherTower
+	buildModeEvent:Fire({ defId = "ArcherTower", variantId = selectedTowerVariantId })
+	feedbackEvent:Fire({ ok = true, text = string.format("Kampının yakınına %s yerleştirmek için tıkla (Merge 2 gerekli)", tDef.displayName or "Okçu Kulesi") })
 end)
 
 local cancelBtn = Instance.new("TextButton")
 cancelBtn.Name = "CancelBuildButton"
 cancelBtn.Size = UDim2.new(1, -16, 0, 28)
-cancelBtn.Position = UDim2.new(0, 8, 0, 342)
+cancelBtn.Position = UDim2.new(0, 8, 0, 367)
 cancelBtn.BackgroundColor3 = Color3.fromRGB(92, 98, 112)
 cancelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 cancelBtn.Font = Enum.Font.GothamSemibold
@@ -728,8 +743,8 @@ cancelBtn.TextSize = 12
 cancelBtn.Text = "İptal (ESC)"
 cancelBtn.Parent = buildPanel
 addCorner(cancelBtn, 8)
-buildPanel.Size = UDim2.new(0, 310, 0, 378)
-buildPanel.Position = UDim2.new(1, -322, 1, -444)
+buildPanel.Size = UDim2.new(0, 310, 0, 403)
+buildPanel.Position = UDim2.new(1, -322, 1, -469)
 
 -- W3/W4 Camp Management & Defense Panel (opened by clicking an owned camp)
 local selectedCampId: string? = nil
@@ -951,7 +966,7 @@ local function refreshTowerPanel()
 	towerPanel.Visible = true
 	towerTitleLabel.Text = string.format("%s · Lv.%d", found.name, found.level)
 	towerStatsLabel.Text = string.format(
-		"Hasar: %d | Menzil: %d stud\nSaldırı Hızı: %.1f sn | Bölge: %s",
+		"Hasar: %d | Menzil: %.1f stud\nSaldırı Aralığı: %.2f sn | Bölge: %s",
 		found.damage or 12, found.range or 24, found.attackInterval or 1.5, tostring(found.regionId)
 	)
 end
@@ -1201,8 +1216,10 @@ armyStatusLabel.Parent = armyPanel
 
 local INFANTRY_VARIANT_ORDER = { "StandardInfantry", "ShieldGuard", "Berserker", "EliteInfantry", "RoyalKnight" }
 local CAVALRY_VARIANT_ORDER = { "StandardCavalry", "ScoutCavalry", "HeavyCavalry", "AssaultCavalry", "RoyalCavalry" }
+local ARCHER_VARIANT_ORDER = { "StandardArcher", "SwiftArcher", "LongbowArcher", "Sharpshooter", "RoyalArcher" }
 local selectedInfantryVariantId = "StandardInfantry"
 local selectedCavalryVariantId = "StandardCavalry"
+local selectedArcherVariantId = "StandardArcher"
 
 local infVarBtn = Instance.new("TextButton")
 infVarBtn.Name = "InfantryVariantSelectButton"
@@ -1258,10 +1275,22 @@ trainCavalryBtn.Activated:Connect(function()
 	feedbackEvent:Fire({ ok = ok and res and res.ok, text = if ok and res and res.ok then ((vDef and vDef.displayName or "Süvari") .. " eğitildi!") else ((res and res.reason) or "Süvari eğitilemedi") })
 end)
 
+local archerVarBtn = Instance.new("TextButton")
+archerVarBtn.Name = "ArcherVariantSelectButton"
+archerVarBtn.Size = UDim2.new(1, -16, 0, 26)
+archerVarBtn.Position = UDim2.new(0, 8, 0, 190)
+archerVarBtn.BackgroundColor3 = Color3.fromRGB(44, 72, 54)
+archerVarBtn.TextColor3 = Color3.fromRGB(234, 248, 238)
+archerVarBtn.Font = Enum.Font.GothamBold
+archerVarBtn.TextSize = 11
+archerVarBtn.Text = "Okçu: Standart Okçu (Değiştir)"
+archerVarBtn.Parent = armyPanel
+addCorner(archerVarBtn, 6)
+
 local trainArcherBtn = Instance.new("TextButton")
 trainArcherBtn.Name = "TrainArcherButton"
 trainArcherBtn.Size = UDim2.new(1, -16, 0, 34)
-trainArcherBtn.Position = UDim2.new(0, 8, 0, 192)
+trainArcherBtn.Position = UDim2.new(0, 8, 0, 220)
 trainArcherBtn.BackgroundColor3 = Color3.fromRGB(54, 148, 86)
 trainArcherBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 trainArcherBtn.Font = Enum.Font.GothamBold
@@ -1273,7 +1302,7 @@ addCorner(trainArcherBtn, 8)
 local attackBtn = Instance.new("TextButton")
 attackBtn.Name = "AttackCampButton"
 attackBtn.Size = UDim2.new(1, -16, 0, 38)
-attackBtn.Position = UDim2.new(0, 8, 0, 232)
+attackBtn.Position = UDim2.new(0, 8, 0, 260)
 attackBtn.BackgroundColor3 = Color3.fromRGB(214, 104, 38)
 attackBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 attackBtn.Font = Enum.Font.GothamBold
@@ -1281,8 +1310,8 @@ attackBtn.TextSize = 13
 attackBtn.Text = "Haydut Kampına Saldır"
 attackBtn.Parent = armyPanel
 addCorner(attackBtn, 8)
-armyPanel.Size = UDim2.new(0, 304, 0, 278)
-armyPanel.Position = UDim2.new(1, -316, 1, -344)
+armyPanel.Size = UDim2.new(0, 304, 0, 306)
+armyPanel.Position = UDim2.new(1, -316, 1, -372)
 
 local ageBtn = Instance.new("TextButton")
 ageBtn.Name = "AdvanceAgeButton"
@@ -1888,6 +1917,13 @@ local function refreshSoldierVariantUI()
 	if not cavValid then selectedCavalryVariantId = "StandardCavalry" end
 	local cavDef = ContentCatalog.SOLDIER_VARIANTS[selectedCavalryVariantId] or ContentCatalog.SOLDIER_VARIANTS.StandardCavalry
 	cavVarBtn.Text = string.format("Süvari: %s (%d Sahip · Değiştir)", cavDef.displayName or cavDef.name, #ownedCav)
+
+	local ownedArc = getOwnedSoldierVariants(ARCHER_VARIANT_ORDER, "StandardArcher")
+	local arcValid = false
+	for _, vid in ipairs(ownedArc) do if vid == selectedArcherVariantId then arcValid = true; break end end
+	if not arcValid then selectedArcherVariantId = "StandardArcher" end
+	local arcDef = ContentCatalog.SOLDIER_VARIANTS[selectedArcherVariantId] or ContentCatalog.SOLDIER_VARIANTS.StandardArcher
+	archerVarBtn.Text = string.format("Okçu: %s (%d Sahip · Değiştir)", arcDef.displayName or arcDef.name, #ownedArc)
 end
 
 infVarBtn.Activated:Connect(function()
@@ -1918,6 +1954,20 @@ cavVarBtn.Activated:Connect(function()
 	refreshSoldierVariantUI()
 end)
 
+archerVarBtn.Activated:Connect(function()
+	local owned = getOwnedSoldierVariants(ARCHER_VARIANT_ORDER, "StandardArcher")
+	if #owned <= 1 then
+		feedbackEvent:Fire({ ok = true, text = "Koleksiyon > Askerler > Okçu sekmesinden (Merge 2) yeni varyant açabilirsin" })
+		return
+	end
+	local nextIdx = 1
+	for i, vid in ipairs(owned) do
+		if vid == selectedArcherVariantId then nextIdx = (i % #owned) + 1; break end
+	end
+	selectedArcherVariantId = owned[nextIdx]
+	refreshSoldierVariantUI()
+end)
+
 trainBtn.Activated:Connect(function()
 	local vid = selectedInfantryVariantId
 	local vDef = ContentCatalog.SOLDIER_VARIANTS[vid]
@@ -1932,11 +1982,13 @@ trainBtn.Activated:Connect(function()
 end)
 
 trainArcherBtn.Activated:Connect(function()
+	local vid = selectedArcherVariantId
+	local vDef = ContentCatalog.SOLDIER_VARIANTS[vid]
 	local ok, res = pcall(function()
-		return trainSoldierFunc:InvokeServer("Archer")
+		return trainSoldierFunc:InvokeServer("Archer", vid)
 	end)
 	if ok and res and res.ok then
-		feedbackEvent:Fire({ ok = true, text = "Yeni Okçu eğitildi!" })
+		feedbackEvent:Fire({ ok = true, text = (vDef and vDef.displayName or "Okçu") .. " eğitildi!" })
 	else
 		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Okçu eğitilemedi" })
 	end
@@ -2088,6 +2140,19 @@ local function refreshBuildingVariantUI()
 	local mCap = (miningDef.workerCapacity or 3) + ((mDef.modifiers and mDef.modifiers.workerCapacityBonus) or 0)
 	miningVarBtn.Text = string.format("Madenci: %s (%d Sahip)", mDef.displayName or mDef.name, #ownedM)
 	miningBtn.Text = string.format("%s (%s · %d İşçi · %s)", mDef.shortName or "Madenci", computeScaledBuildingCostStr("MiningCamp", selectedMiningVariantId), mCap, mDef.bonusText or "")
+
+	-- ArcherTower (M2.2)
+	local curMergeLvl = (currentState.persistentProfile and currentState.persistentProfile.mergeCount) or 0
+	local ownedT = getOwnedBuildingVariants(TOWER_VARIANT_ORDER, "StandardArcherTower")
+	local tOk = false
+	for _, vid in ipairs(ownedT) do if vid == selectedTowerVariantId then tOk = true; break end end
+	if not tOk then selectedTowerVariantId = "StandardArcherTower" end
+	local tDef = ContentCatalog.BUILDING_VARIANTS[selectedTowerVariantId] or ContentCatalog.BUILDING_VARIANTS.StandardArcherTower
+	local tRange = math.round((towerDef.towerRange or 24) * (1 + ((tDef.modifiers and tDef.modifiers.rangeBonus) or 0)) * 10) / 10
+	towerVarBtn.Text = string.format("Kule: %s (%d Sahip · %.1f Menzil)", tDef.displayName or tDef.name, #ownedT, tRange)
+	local towerTag = if curMergeLvl >= 2 then string.format("%d/%d", bc.ArcherTower or 0, bc.ArcherTowerCap or 2) else "Kilitli: Merge 2"
+	towerBtn.BackgroundColor3 = if curMergeLvl >= 2 then Color3.fromRGB(116, 86, 154) else Color3.fromRGB(64, 68, 78)
+	towerBtn.Text = string.format("%s [%s] (%s · %s)", tDef.shortName or "Kule", towerTag, computeScaledBuildingCostStr("ArcherTower", selectedTowerVariantId), tDef.bonusText or "")
 end
 
 houseVarBtn.Activated:Connect(function()
@@ -2122,6 +2187,18 @@ miningVarBtn.Activated:Connect(function()
 	end
 	for i, vid in ipairs(owned) do
 		if vid == selectedMiningVariantId then selectedMiningVariantId = owned[(i % #owned) + 1]; break end
+	end
+	refreshBuildingVariantUI()
+end)
+
+towerVarBtn.Activated:Connect(function()
+	local owned = getOwnedBuildingVariants(TOWER_VARIANT_ORDER, "StandardArcherTower")
+	if #owned <= 1 then
+		feedbackEvent:Fire({ ok = true, text = "Koleksiyon > Binalar > Okçu Kulesi (M2) sekmesinden varyant açabilirsin" })
+		return
+	end
+	for i, vid in ipairs(owned) do
+		if vid == selectedTowerVariantId then selectedTowerVariantId = owned[(i % #owned) + 1]; break end
 	end
 	refreshBuildingVariantUI()
 end)
@@ -2460,8 +2537,9 @@ local function applyState(st: any)
 				trainArcherBtn.BackgroundColor3 = Color3.fromRGB(54, 96, 68)
 				trainArcherBtn.Text = "Okçu · Okçu Eğitim Merkezi Gerekli"
 			else
+				local arcDef = ContentCatalog.SOLDIER_VARIANTS[selectedArcherVariantId] or ContentCatalog.SOLDIER_VARIANTS.StandardArcher
 				trainArcherBtn.BackgroundColor3 = Color3.fromRGB(54, 148, 86)
-				trainArcherBtn.Text = "+ Okçu Eğit (20 Odun, 20 Gıda)"
+				trainArcherBtn.Text = string.format("+ %s Eğit (%s)", arcDef.shortName or "Okçu", computeScaledSoldierCostText("Archer", selectedArcherVariantId))
 			end
 		end
 		if st.merge then

@@ -134,7 +134,30 @@
   - **Yükseltme & Kalıcılık:** `TryUpgradeBuilding` varyantı, bina kimliğini ve sayısını korur; `pendingPlacement` kamplar `buildingVariantId` kaybetmez; Merge sonrası koleksiyon korunur, fiziksel yapılar tek `StandardHouse` olarak sıfırlanır.
 - **Shard Ekonomisi Denge Notu (Bölüm 22):** En ucuz banner (`KeepVariantBanner`: `30W + 15S` veya `EquipmentBanner`: `25W + 20S` → tekrar `+10 Shard`) ile `RoyalCavalry` (`260 Shard`) açmak `26` tekrarlı roll (`~650–780W + 390–520S`) gerektirir; mevcut prototipte `Cavalry` zaten `Merge 1` kilidi altındadır ancak erken oyunda ucuz banner'dan Shard biriktirip yüksek maliyetli `RoyalKing`/`RoyalHouse` (`240 Shard`) açma hızı sonraki denge geçişinde tekrar değerlendirilecektir.
 
-## 16. Onaylanan Geliştirme Sıralaması (G5.4 Sonrası)
-1. ~~**P1.1..P2.1, W4..W6.3, M1 & G5 (G5.0, G5.1, G5.2, G5.2.1, G5.3, G5.4):**~~ Tamamlandı ve Studio'da doğrulandı.
-2. **Ekonomi & Shard Arbitraj Denge Geçişi / Merge 2 (`ArcheryRange`, `Archer`, `ArcherTower` tam akışı)** *(kullanıcı onayıyla başlatılacak)*.
-3. **Yayımlanmış Çok Sunuculu Teleport Doğrulaması & Canlı 2+ İstemcili/Mobil QA.**
+## 16. M2 — Ranged Warfare & Merge Progression (M2.0, M2.1, M2.2 — Uygulandı)
+- **Çok Seviyeli Merge İlerlemesi (M2.0 — `Config.MERGE_TIERS[2]`, *geçici gereksinimler*):**
+  - **Gereksinimler (`Merge 1 → 2`):** Mevcut `MergeCount = 1`, `Çağ >= 2`, en az `5` fiziksel Ev (tüm Ev varyantları sayılır), en az `1` fiziksel `LumberCamp` ve `1` fiziksel `MiningCamp` (`pendingPlacement` hariç), en az `1` `Stable`, en az `1` yaşayan `Cavalry` (tüm Süvari varyantları sayılır), `MiningSpeed Lv >= 2`, `Taxation Lv >= 1`, `EnemyCamp` fethedilmiş, `Gold >= 250` (yeterlilik koşulu, ayrıca harcanmaz). Hiçbir gereksinim nadir RNG içeriği zorunlu kılmaz.
+  - **Kalıcı Açılımlar:** `Archer`, `ArcheryRange`, `ArcherTower`, `ArcherBanner`, `ArcherTowerBanner`, `ArcheryDamage`, `TowerEngineering`. Medeniyet yetenek seviyeleri sıfırlanmaya devam eder; `Merge 3` henüz aktif değildir (`maxTierReached = true`).
+  - **Atomik Geçiş Güvenliği:** Mevcut `WorldSessionService` / `PlayerStateService` motoru (`expectedSourceCivId`, `expectedMergeCount`, geçiş kilidi altında yeniden değerlendirme, `Unknown` kurtarma) + son 12 işlenmiş `transitionId` kalıcılığı (`recentTransitionIds`) ile eski Merge 1 kimliği Merge 2'de kullanılamaz. `MergePanel` ve `ConfirmMergeModal` tamamen veri odaklıdır.
+- **Okçu Eğitim Merkezi, Menzilli Savaş & Gerçek Kule Erişimi (M2.1):**
+  - **`ArcheryRange` (`Okçu Eğitim Merkezi`, *geçici*):** `MinMerge = 2`, `120 Odun + 80 Taş`, `2×2` ana köy footprint, `maxCount = 1`, `+4` ordu kapasitesi. `Archer.requiredBuilding = "ArcheryRange"` olarak güncellendi; eski kayıtlı `Archer` birimleri silinmez.
+  - **Menzilli Savaş & Görüş Hattı (`CombatService.HasRangedLineOfSight`):** Okçular menzilinde durarak ateş eder (gereksiz yakınlaşmaz), hedef menzilden çıkarsa takip eder, kamp muhafızlığında genişletilmiş menzili (`math.max(guardRadius, s.range)`) kullanır ve kozmetik ok ışını (`onTowerShotCallback`, sıfır fizik) ateşler.
+  - **Açık Görüş Hattı (LoS) Kuralı:** Sınırlı `workspace:Raycast` (`RespectCanCollide = true`) kullanılır. **Engelleyenler:** katı köy binaları (`Keep`, `House`, `Barracks`, `Stable`, `ArcheryRange`), katı açık dünya kampları (`World/Camps`), savunma kuleleri (`World/Defenses`) ve katı fiziksel engeller (`Transparency < 0.85`, tepe `Y > 1.0`). **Engellemeyenler:** dost/düşman NPC'ler (`Soldiers`, `Workers`, `Kings`, `Mobs`), oyuncu karakterleri, hedefin kendisi, zemin ve doğal kaynak serpintileri (`SharedResources`, `Plots/*/Resources`).
+  - **`ArcherTower` Gerçek Erişimi:** `MergeCount >= 2` olan oyuncu prototip bypass olmadan (`ALLOW_ARCHER_TOWER = false`, `STUDIO_TEST_UNLOCK_BYPASS = false`) doğrudan `ArcherTower` inşa edebilir.
+- **Okçu & Kule RNG Varyantları ve Military Skill Tree (M2.2 — *geçici değerler*):**
+  - **`ArcherBanner` (`60 Odun + 40 Taş`, tekrar `+10 Parça`, `MinMerge = 2`, `BaseType = Archer`):** `StandardArcher` (`%50`, `1.00x`, RNG gerektirmeden ücretsiz), `SwiftArcher` (`%28`, `+%20 Saldırı Hızı`, `1.15x`), `LongbowArcher` (`%15`, `+%25 Menzil`, `1.25x`), `Sharpshooter` (`%6`, `+%30 Hasar, -%10 Saldırı Hızı`, `1.50x`), `RoyalArcher` (`%1`, `+%20 Hasar, +%20 Menzil`, `1.75x`).
+  - **`ArcherTowerBanner` (`70 Odun + 50 Taş`, tekrar `+10 Parça`, `MinMerge = 2`, `BaseType = ArcherTower`):** `StandardArcherTower` (`%50`, `1.00x`, ücretsiz başlangıç), `WatchTower` (`%28`, `+%20 Menzil`, `1.15x`), `RapidFireTower` (`%15`, `+%20 Saldırı Hızı`, `1.25x`), `HeavyArcherTower` (`%6`, `+%30 Hasar`, `1.50x`), `RoyalArcherTower` (`%1`, `+%20 Hasar, +%20 Menzil`, `1.75x`). Tüm kule varyantları ortak `ArcherTower` bina sınırını (`maxCount = 2`) paylaşır; roll ücretsiz kule doğurmaz.
+  - **Saldırı Aralığı & Birleşik Modifier Formülleri (`ModifierService`):**
+    - `EffectiveAttackInterval = max(0.25, BaseAttackInterval / clamp(1 + AttackSpeedBonus, 0.5, 3.0))` (negatif hız saldırı aralığını temiz artırır).
+    - `EffectiveRange = max(4, round1(BaseRange × clamp(1 + RangeBonus, 0.5, 2.5)))`.
+    - `ArcherDamage = max(1, round(BaseDamage × clamp(1 + KingDamageBonus + ArcheryDamageSkill + VariantDamageBonus, 0.5, 4.0)))` (tek kaynak, istiflenmez).
+    - `TowerDamage = max(1, round(BaseTowerDamage × clamp(1 + TowerEngineeringSkill + VariantDamageBonus, 0.5, 4.0)))` (kule başına izole `buildingVariantId`).
+  - **Military Skill Tree (`MinMerge = 2`, `maxLevel = 5`):**
+    - `ArcheryDamage` (`Okçuluk`): `+%10 Okçu Hasarı / seviye`, taban maliyet `60 Odun + 40 Gıda + 50 Altın` (yalnızca Okçu).
+    - `TowerEngineering` (`Kule Mühendisliği`): `+%10 Kule Hasarı / seviye`, taban maliyet `50 Odun + 50 Taş + 75 Altın` (yalnızca savunma kuleleri).
+    - Yetenek alımında yaşayan okçular `CombatService.RefreshSoldierStats` ile iyileştirme/istifleme olmadan anında güncellenir.
+
+## 17. Onaylanan Geliştirme Sıralaması (M2 Sonrası)
+1. ~~**P1.1..P2.1, W4..W6.3, M1, G5 (G5.0–G5.4) & M2 (M2.0–M2.2):**~~ Tamamlandı ve Studio'da doğrulandı.
+2. **Denge Revizyonu (Shard arbitrajı, Merge erişim süresi, savunmasız kamp kesintisi, RNG maliyet/fayda) & Gerçek 2 İstemcili/Mobil QA** *(kullanıcı onayıyla başlatılacak)*.
+3. **Yayımlanmış Çok Sunuculu Teleport Doğrulaması / M3 veya G6** *(kullanıcı onayıyla başlatılacak)*.

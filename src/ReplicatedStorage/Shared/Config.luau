@@ -650,6 +650,37 @@ Config.SKILLS = {
 		bonusDisplay = { kind = "percent", label = "Pasif Altın" },
 		modifiers = { { scope = "Economy", stat = "GoldIncomeBonus", op = "Add", valuePerLevel = 0.10 } },
 	},
+	-- M2.2 Military Skill Tree (MinMerge = 2, provisional balance values)
+	ArcheryDamage = {
+		id = "ArcheryDamage",
+		category = "Military",
+		order = 1,
+		displayName = "Okçuluk",
+		description = "Tüm okçu birimlerinin saldırı hasarını her seviyede +%10 artırır.",
+		maxLevel = 5,
+		prerequisites = {},
+		unlockRequirements = { minMerge = 2, minAge = nil, requiredBuilding = nil },
+		costPerLevel = { Wood = 60, Stone = 0, Food = 40, Gold = 50 }, -- Lv.N = base * N
+		bonusPerLevel = 0.10, -- +10% Archer damage per level, max +50%
+		bonusDisplay = { kind = "percent", label = "Okçu Hasarı" },
+		modifiers = { { scope = "Soldier", unitType = "Archer", stat = "ArcherDamage", op = "Add", valuePerLevel = 0.10 } },
+		provisional = true,
+	},
+	TowerEngineering = {
+		id = "TowerEngineering",
+		category = "Military",
+		order = 2,
+		displayName = "Kule Mühendisliği",
+		description = "Savunma kulelerinin saldırı hasarını her seviyede +%10 artırır.",
+		maxLevel = 5,
+		prerequisites = {},
+		unlockRequirements = { minMerge = 2, minAge = nil, requiredBuilding = nil },
+		costPerLevel = { Wood = 50, Stone = 50, Food = 0, Gold = 75 }, -- Lv.N = base * N
+		bonusPerLevel = 0.10, -- +10% Defense Tower damage per level, max +50%
+		bonusDisplay = { kind = "percent", label = "Kule Hasarı" },
+		modifiers = { { scope = "DefenseStructure", stat = "TowerDamage", op = "Add", valuePerLevel = 0.10 } },
+		provisional = true,
+	},
 }
 
 return Config

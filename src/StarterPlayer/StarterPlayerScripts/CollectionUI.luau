@@ -46,6 +46,12 @@ local TABS = {
 				tableId = "CavalryBanner",
 				itemIds = { "StandardCavalry", "ScoutCavalry", "HeavyCavalry", "AssaultCavalry", "RoyalCavalry" },
 			},
+			{
+				id = "Archer",
+				label = "Okçu (M2)",
+				tableId = "ArcherBanner",
+				itemIds = { "StandardArcher", "SwiftArcher", "LongbowArcher", "Sharpshooter", "RoyalArcher" },
+			},
 		},
 	},
 	{
@@ -69,6 +75,12 @@ local TABS = {
 				label = "Madenci Kampı",
 				tableId = "MiningCampBanner",
 				itemIds = { "StandardMiningCamp", "ExpandedMiningCamp", "MasterMiningCamp" },
+			},
+			{
+				id = "ArcherTower",
+				label = "Okçu Kulesi (M2)",
+				tableId = "ArcherTowerBanner",
+				itemIds = { "StandardArcherTower", "WatchTower", "RapidFireTower", "HeavyArcherTower", "RoyalArcherTower" },
 			},
 		},
 	},

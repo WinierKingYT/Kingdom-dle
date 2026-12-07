@@ -238,3 +238,26 @@
   1. **Ortak Kapasite & Tek Seferlik Nüfus Bonusu:** Tüm Ev varyantları (`StandardHouse..RoyalHouse`) tek ortak `HouseCapacity` sınırını paylaşır; varyant nüfus bonusu bina seviyesinden bağımsız yalnızca bir kez eklenir (`basePop × level + variantPop`).
   2. **Dar Kapsamlı Pasif Altın & Kamp Bonusları:** Ev pasif Altın bonusu yalnızca o evin temel gelirini artırır; `Expanded*Camp` yalnızca o fiziksel kampın işçi kapasitesini (+1) artırır (global nüfusu etkilemez); `Master*Camp` toplama hızı yalnızca o kampa `autoEnabled = true` bağlı işçilere uygulanır. `FlushNow` canlı oyuncu inşa/yükseltme Remote'larında (`Bootstrap.server.luau`) çağrılarak `P2-T14` deterministik testleri korunur.
   3. **Üst Bar Taşma Düzeltmesi (`TopActionBar`):** 7 üst-sağ HUD butonu `UIListLayout` (sağa hizalı, `4px` boşluk) içine alınarak sabit `790px` genişlik `606px`'e düşürüldü; mevcut tüm buton kimlikleri (`Name`) korundu.
+
+## DEC-034: M2.0 Çok Seviyeli Merge İlerlemesi, `recentTransitionIds` & Veri Odaklı Merge Arayüzü
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **Mevcut Geçiş Motorunun Yeniden Kullanımı:** `Config.MERGE_TIERS[2]` tanımlandı; `MergeService.evaluateTier` bina (`requiredBuildings`), kamp türü (`minPlacedCampsByType`, `pendingPlacement` hariç) ve yaşayan asker sınıfı (`requiredLivingSoldiers`, tüm varyantları kapsar) gereksinimlerini veri odaklı değerlendirir. `Merge 3` tanımsız bırakılarak erişim kapatıldı.
+  2. **Çoklu Merge `transitionId` Yeniden Kullanım Koruması:** `PlayerStateService` son `12` işlenmiş geçiş kimliğini (`recentTransitionIds`) DataStore'da saklayarak Merge 1'e ait eski bir `transitionId`'nin `NewWorld` veya yeniden giriş sonrasında bile Merge 2 için tekrar kullanılmasını engeller.
+  3. **Veri Odaklı `MergePanel` & `ConfirmMergeModal`:** M1'e özgü sabit metinler (`M1 Maksimum`, `Merge 2 Yakında`, sabit açılım listesi) kaldırıldı; başlık, gereksinim listesi, açılacaklar ve maksimum seviye mesajları tamamen `MergeService.GetSummary` üzerinden üretilir.
+
+## DEC-035: M2.1 `ArcheryRange`, Sınırlı Raycast Görüş Hattı (LoS) & Doğal Merge 2 Kule Erişimi
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **`ArcheryRange` & Eski Kayıt Koruması:** `Archer.requiredBuilding = "ArcheryRange"` (`2×2`, `120W+80S`, `maxCount=1`, `+4` ordu kapasitesi, `MinMerge=2`) yapıldı; `CombatService.InitPlayer` eski kayıtlı `Archer` birimlerini silmeden yükler, yeni kural yalnızca `TrainSoldier` sırasında uygulanır.
+  2. **Açık Görüş Hattı (LoS) Kuralı:** `CombatService.HasRangedLineOfSight` yalnızca menzilli askerler (`range > 10`) menzil içindeyken sınırlı `workspace:Raycast` (`RespectCanCollide = true`) çalıştırır. Katı köy binaları, açık dünya kampları, savunma kuleleri ve katı engeller atışı keser; dost/düşman NPC'ler, oyuncu karakterleri, hedef modelin kendisi ve doğal kaynak serpintileri (`SharedResources`, `Plots/*/Resources`) atışı kesmez. Görsel iz mevcut `onTowerShotCallback` ışınını (sıfır fizik) yeniden kullanır.
+  3. **Prototip Bypass Olmadan `ArcherTower`:** `ALLOW_ARCHER_TOWER = false` ve `STUDIO_TEST_UNLOCK_BYPASS = false` kapalı tutuldu; `MergeCount >= 2` sunucu tarafında doğrudan `ArcherTower` kilidini açar.
+
+## DEC-036: M2.2 Okçu/Kule RNG Varyantları, Saldırı Hızı Formülü & Military Skill Tree
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **Veri Odaklı Varsayılan Varyant Eşleşmesi:** `ContentCatalog.GetDefaultSoldierVariant` ve `GetDefaultBuildingVariant` katalogdaki `isDefault = true` alanından otomatik tablo kurar; `StandardArcher` ve `StandardArcherTower` başlangıç koleksiyonuna eklenir (eğitim/inşa hâlâ `MinMerge = 2` kilidindedir) böylece Merge 2'de RNG zorunluluğu olmadan kullanılabilir.
+  2. **Saldırı Aralığı & Tek Kaynaklı Modifier:** `EffectiveAttackInterval = BaseAttackInterval / clamp(1 + AttackSpeedBonus, 0.5, 3.0)` formülü hem asker (`GetSoldierEffectiveStats`) hem kule (`GetTowerEffectiveStats`) için tek kaynakta uygulanır; `Sharpshooter` (`-10%` hız → `0.944 sn`) gibi negatif bonuslar temiz yavaşlar.
+  3. **Kule İzolasyonu & Dinamik Menzil Önizlemesi:** `DefenseRecord.buildingVariantId` `TryPlaceDefenseStructure`, `SerializeDefenses`, `InitDefenses`, `pendingPlacement` ve `CombatService` kule döngüsüne eklendi; her kule yalnızca kendi varyant istatistiğini kullanır ve ortak `ArcherTower` sınırını (`2/2`) paylaşır. `InputController` `rangePreviewPart` çapını seçili kule varyantının gerçek menziline (`WatchTower: 28.8` stud) göre ölçekler.
+  4. **Military Skill Tree & Canlı Yenileme:** `ArcheryDamage` (yalnızca Okçu) ve `TowerEngineering` (yalnızca savunma kulesi) `MinMerge = 2` ile eklendi. `SkillService.SetOnSkillUpgraded` üzerinden `CombatService.RefreshSoldierStats` çağrılarak yaşayan okçular iyileştirme veya istifleme olmadan güncellenir.
+  5. **Test Uyarlama Kaydı (Bölüm 21):** `M1-T08` canlı M2 yapılandırmasında eksik Merge 2 gereksinimi reddini (`nextMerge == 2, allMet == false`) VE izole M1-only fixture'da `maxTierReached == true` davranışını birlikte doğrulayacak şekilde uyarlandı; `RunW4VerifySuite` & `RunW4Perf60s` mock kurulumlarına M2.1 kuralı gereği `ArcheryRange` eklendi.

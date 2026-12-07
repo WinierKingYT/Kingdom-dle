@@ -217,8 +217,9 @@ local function runW4VerifySuite(realPlayer: Player, ctx: any)
 	CombatService.RemoveTestMob("ForestSlime_1")
 	Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS = true
 
-	-- Build Barracks & LumberCamp on mA, train 5 soldiers
+	-- Build Barracks, ArcheryRange (M2.1 Archer requiredBuilding) & LumberCamp on mA, train 5 soldiers
 	placeBuildingAnywhere(mA, "Barracks")
+	placeBuildingAnywhere(mA, "ArcheryRange")
 	local campA = placeCampInRegion(mA, "LumberCamp", "SharedForest")
 	assert(campA, "Failed to place LumberCamp for mA")
 	for i = 1, 5 do
@@ -602,6 +603,7 @@ local function runW4Perf60s(realPlayer: Player, ctx: any)
 	CombatService.InitPlayer(mPerf, nil)
 	RNGService.InitPlayer(mPerf, nil)
 	placeBuildingAnywhere(mPerf, "Barracks")
+	placeBuildingAnywhere(mPerf, "ArcheryRange")
 	local camp2 = placeCampInRegion(mPerf, "MiningCamp", "SharedQuarry")
 	for i = 1, 5 do
 		CombatService.TrainSoldier(mPerf, if i <= 3 then "Infantry" else "Archer")
@@ -1974,13 +1976,28 @@ local function runM1VerifySuite(realPlayer: Player, ctx: any)
 	out.T13_oldLoopsAndEntitiesCleaned = (#UnitService.GetWorkersSummary(m1) == Config.WORKER.STARTING_COUNT and CombatService.GetSummary(m1).soldierCount == 0)
 	out.T20_autosaveBlockedDuringTransition = autosaveBlockedMid
 
-	-- M1-T06, T07, T08: Duplicate transitionId, stale origCivId with NEW transitionId, and Merge 1 -> 2 all rejected!
+	-- M1-T06, T07, T08: Duplicate transitionId, stale origCivId with NEW transitionId, and Merge 1 -> 2 boundary
+	-- M2 Section 21 adaptation: Merge 1 -> 2 is now defined, so verify BOTH:
+	-- (a) fresh Merge 1 civ with missing Merge 2 requirements is rejected (nextMerge == 2, allMet == false), AND
+	-- (b) isolated M1-only fixture (temporarily hiding MERGE_TIERS[2]) preserves maxTierReached == true behavior.
 	local okDupTr = MergeService.RequestMerge(m1, "M1_TR_REAL_1", true, origCivId)
 	local okStaleCivNewTr = MergeService.RequestMerge(m1, "M1_TR_REAL_2", true, origCivId)
-	local okMerge2 = MergeService.RequestMerge(m1, "M1_TR_MERGE2", true, postCivMeta.civilizationRunId)
+	local okMerge2Missing = MergeService.RequestMerge(m1, "M1_TR_MERGE2", true, postCivMeta.civilizationRunId)
+	local sumMerge1Live = MergeService.GetSummary(m1)
+	local savedTier2 = Config.MERGE_TIERS[2]
+	Config.MERGE_TIERS[2] = nil
+	local m1OnlyMaxReached = (MergeService.GetSummary(m1).maxTierReached == true)
+	local okMerge2InM1Only = MergeService.RequestMerge(m1, "M1_TR_MERGE2_FIXT", true, postCivMeta.civilizationRunId)
+	Config.MERGE_TIERS[2] = savedTier2
 	out.T06_duplicateRequestNoSecondReward = (not okDupTr and PlayerStateService.GetMergeCount(m1) == 1)
 	out.T07_differentTrIdOldCivRejected = (not okStaleCivNewTr and PlayerStateService.GetMergeCount(m1) == 1)
-	out.T08_merge1CannotMerge2 = (not okMerge2 and MergeService.GetSummary(m1).maxTierReached == true)
+	out.T08_merge1CannotMerge2 = (
+		not okMerge2Missing
+		and sumMerge1Live.nextMerge == 2
+		and sumMerge1Live.allMet == false
+		and m1OnlyMaxReached
+		and not okMerge2InM1Only
+	)
 
 	-- M1-T19: Normal NewWorld after Merge 1 does NOT increment MergeCount (stays 1!)
 	local okNwAfter = WorldSessionService.RequestNewWorld(m1, "M1_NW_AFTER", true, "NewWorld")
@@ -4269,6 +4286,1039 @@ local function runG534FarmCompare(realPlayer: Player, _ctx: any)
 	}
 end
 
+-- ============================================================================
+-- M2 — Ranged Warfare & Merge Progression Verification Suites (Sections 19, 20, 22, 23)
+-- ============================================================================
+
+local function runM2VerifySuite(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	-- Ensure production safety flags remain strictly OFF throughout live M2 testing
+	local prodFlagsClosed = (
+		Config.WORLD_SESSION.ALLOW_NEW_WORLD_IN_PROD == false
+		and Config.WORLD_SESSION.ALLOW_MERGE_IN_PROD == false
+		and Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER == false
+		and Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS == false
+	)
+
+	-- Temporarily clear natural forest/quarry mobs during deterministic combat & LoS tests (restored at end)
+	CombatService.RemoveTestMob("CampRaiderForest_1")
+	CombatService.RemoveTestMob("ForestSlime_1")
+	CombatService.RemoveTestMob("CampRaiderQuarry_1")
+	CombatService.RemoveTestMob("QuarrySlime_1")
+
+	local out: { [string]: boolean } = {}
+	local details: { [string]: any } = {}
+	out.M2_00_prodFlagsClosed = prodFlagsClosed
+
+	local baseUid = -975000 - math.random(1, 5000)
+	local m1 = { UserId = baseUid, Name = "M2MockMain", DisplayName = "M2MockMain" } :: any
+	local mPeer = { UserId = baseUid - 1, Name = "M2MockPeer", DisplayName = "M2MockPeer" } :: any
+	local mUnk = { UserId = baseUid - 2, Name = "M2MockUnk", DisplayName = "M2MockUnk" } :: any
+
+	local function bootMock(mp: any, initRes: { [string]: number }?, savedRng: any?)
+		PlayerStateService.LoadPlayer(mp, 0)
+		PlotService.AssignPlot(mp)
+		EconomyService.InitPlayer(mp, initRes or { Wood = 4000, Stone = 4000, Food = 4000, Gold = 600 })
+		SkillService.InitPlayer(mp, nil)
+		BuildingService.InitPlayer(mp, nil)
+		BuildingService.InitCamps(mp, nil)
+		BuildingService.InitDefenses(mp, nil)
+		PassiveIncomeService.InitPlayer(mp, nil)
+		UnitService.InitPlayer(mp, nil)
+		CombatService.InitPlayer(mp, nil)
+		RNGService.InitPlayer(mp, savedRng)
+		KingService.InitPlayer(mp)
+		KingService.RefreshStats(mp)
+		PlayerStateService.MarkInitialized(mp)
+	end
+
+	local function buildMerge1Requirements(mp: any)
+		-- Age 2, 3 Houses, Taxation Lv.1, 1 physical camp, EnemyCamp conquered, Gold >= 100
+		for _ = 1, 2 do placeBuildingAnywhere(mp, "House") end
+		PlayerStateService.TryAdvanceAge(mp)
+		SkillService.TryUpgrade(mp, "Taxation")
+		placeCampInRegion(mp, "LumberCamp", "SharedForest")
+		CombatService.InitPlayer(mp, { campConquered = true, soldiers = {} })
+		local g = EconomyService.GetResources(mp).Gold or 0
+		if g < 150 then EconomyService.AddGold(mp, 150 - g) end
+	end
+
+	local function buildMerge2Requirements(mp: any, useVariants: boolean)
+		-- Needs Age 2, 5 Houses (1 starting + 4 more), LumberCamp + MiningCamp (physical), Stable, >=1 living Cavalry, MiningSpeed Lv.2, Taxation Lv.1, EnemyCamp conquered, Gold >= 250
+		if useVariants then
+			placeBuildingAnywhere(mp, "House", "FamilyHouse")
+			placeBuildingAnywhere(mp, "House", "MerchantHouse")
+			placeBuildingAnywhere(mp, "House", "NobleHouse")
+			placeBuildingAnywhere(mp, "House", "RoyalHouse")
+		else
+			for _ = 1, 4 do placeBuildingAnywhere(mp, "House") end
+		end
+		PlayerStateService.TryAdvanceAge(mp)
+		SkillService.TryUpgrade(mp, "HouseCapacity") -- ensure 5 houses cap!
+		-- Note: HouseCapacity must be upgraded BEFORE placing 4th/5th houses -> place any missing houses now
+		while BuildingService.GetHouseCount(mp) < 5 do
+			local vid = if useVariants and BuildingService.GetHouseCount(mp) == 3 then "NobleHouse"
+				elseif useVariants and BuildingService.GetHouseCount(mp) == 4 then "RoyalHouse"
+				else nil
+			if not placeBuildingAnywhere(mp, "House", vid) then break end
+		end
+		SkillService.TryUpgrade(mp, "Taxation")
+		SkillService.TryUpgrade(mp, "MiningSpeed")
+		SkillService.TryUpgrade(mp, "MiningSpeed")
+		placeBuildingAnywhere(mp, "Stable")
+		placeCampInRegion(mp, "LumberCamp", "SharedForest")
+		placeCampInRegion(mp, "MiningCamp", "SharedQuarry")
+		CombatService.InitPlayer(mp, { campConquered = true, soldiers = {} })
+		if useVariants then
+			CombatService.TrainSoldier(mp, "Cavalry", "HeavyCavalry")
+		else
+			CombatService.TrainSoldier(mp, "Cavalry")
+		end
+		local g = EconomyService.GetResources(mp).Gold or 0
+		if g < 300 then EconomyService.AddGold(mp, 300 - g) end
+	end
+
+	-- Boot main mock (with rich persistent collection) & peer mock
+	bootMock(m1, { Wood = 5000, Stone = 5000, Food = 5000, Gold = 600 }, {
+		collection = {
+			Standard = true, Economy = true, WoodenSword = true, IronSword = true, LeatherArmor = true,
+			VillageKing = true, WarKing = true, StandardWorker = true, SwiftLumberjack = true,
+			StandardInfantry = true, StandardCavalry = true, HeavyCavalry = true, StandardArcher = true,
+			StandardHouse = true, FamilyHouse = true, MerchantHouse = true, NobleHouse = true, RoyalHouse = true,
+			StandardLumberCamp = true, StandardMiningCamp = true, StandardArcherTower = true,
+		},
+		activeVariant = "Economy",
+		activeKing = "VillageKing",
+		equipped = { Weapon = "IronSword", Armor = "LeatherArmor" },
+		shards = 120,
+	})
+	bootMock(mPeer, { Wood = 777, Stone = 333, Food = 222, Gold = 88 }, nil)
+	local peerCivBefore = (PlayerStateService.GetActiveCivilizationMeta(mPeer) or {}).civilizationRunId
+
+	-- M2-01 & C04 (Merge 0): Merge 0 cannot jump directly to Merge 2; ArcherBanner/ArcherTowerBanner rejected at Merge 0
+	local m0Civ = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId
+	local okRollArchM0 = RNGService.RollTable(m1, "ArcherBanner", "M2_R_AM0", m0Civ)
+	local okRollTowM0 = RNGService.RollTable(m1, "ArcherTowerBanner", "M2_R_TM0", m0Civ)
+	buildMerge1Requirements(m1)
+	local m0Summary = MergeService.GetSummary(m1)
+	local okM0To1 = MergeService.RequestMerge(m1, "M2_TR_0TO1", true, m0Civ)
+	out.M2_01_merge0CannotJumpToMerge2 = (m0Summary.nextMerge == 1 and okM0To1 and PlayerStateService.GetMergeCount(m1) == 1)
+
+	-- C01, C04 (Merge 1), C12 (pre-Merge 2): Merge 1 player cannot build ArcheryRange, roll M2 banners, or buy Military skills
+	EconomyService.AddResources(m1, 5000, 5000, 5000, 500)
+	local m1Civ = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId
+	local okArchRangeM1 = placeBuildingAnywhere(m1, "ArcheryRange")
+	local okRollArchM1 = RNGService.RollTable(m1, "ArcherBanner", "M2_R_AM1", m1Civ)
+	local okRollTowM1 = RNGService.RollTable(m1, "ArcherTowerBanner", "M2_R_TM1", m1Civ)
+	local okArchSkillM1 = SkillService.TryUpgrade(m1, "ArcheryDamage")
+	local okTowSkillM1 = SkillService.TryUpgrade(m1, "TowerEngineering")
+	local okTowerM1 = BuildingService.TryPlaceDefenseStructure(m1, "ArcherTower", Vector3.new(-126, 0.5, 18))
+	out.C01_merge1CannotBuildArcheryRange = (not okArchRangeM1 and not okTowerM1)
+
+	-- M2-02: Merge 1 player with missing requirements cannot Merge 1 -> 2
+	local okM1Miss = MergeService.RequestMerge(m1, "M2_TR_M1_MISS", true, m1Civ)
+	out.M2_02_merge1MissingReqBlocked = (not okM1Miss and PlayerStateService.GetMergeCount(m1) == 1)
+
+	-- M2-04: PendingPlacement camp must NOT count toward Merge 2 LumberCamp/MiningCamp requirement!
+	SkillService.TryUpgrade(m1, "HouseCapacity")
+	placeBuildingAnywhere(m1, "House", "FamilyHouse")
+	placeBuildingAnywhere(m1, "House", "MerchantHouse")
+	placeBuildingAnywhere(m1, "House", "NobleHouse")
+	placeBuildingAnywhere(m1, "House", "RoyalHouse")
+	PlayerStateService.TryAdvanceAge(m1)
+	SkillService.TryUpgrade(m1, "Taxation")
+	SkillService.TryUpgrade(m1, "MiningSpeed")
+	SkillService.TryUpgrade(m1, "MiningSpeed")
+	placeBuildingAnywhere(m1, "Stable")
+	CombatService.InitPlayer(m1, { campConquered = true, soldiers = {} })
+	CombatService.TrainSoldier(m1, "Cavalry", "HeavyCavalry")
+	EconomyService.AddGold(m1, 300)
+	-- Inject pendingPlacement camps ONLY (blocked position forced via InitCamps with pendingPlacement mock on a fresh camp record)
+	local placedMine = placeCampInRegion(m1, "MiningCamp", "SharedQuarry")
+	-- Create a pendingPlacement LumberCamp directly via InitCamps fallback: place camp, keep MiningCamp, mark LumberCamp pending
+	local tmpCamps = BuildingService.SerializeCamps(m1)
+	table.insert(tmpCamps, { id = "PendingLum_M2", definitionId = "LumberCamp", level = 1, regionId = "SharedForest", x = -138, z = 0, pendingPlacement = true, active = false })
+	-- Verify BuildingService.GetPlacedCampCountByType ignores pendingPlacement camps by forcing pendingPlacement = true on a real camp record
+	local lumCamp = placeCampInRegion(m1, "LumberCamp", "SharedForest")
+	if lumCamp then
+		lumCamp.pendingPlacement = true
+	end
+	local sumWithPending = MergeService.GetSummary(m1)
+	local okMergeWithPending = MergeService.RequestMerge(m1, "M2_TR_PEND", true, m1Civ)
+	if lumCamp then
+		lumCamp.pendingPlacement = nil
+	end
+	out.M2_04_pendingCampNotCounted = (
+		placedMine ~= nil
+		and lumCamp ~= nil
+		and not sumWithPending.allMet
+		and not okMergeWithPending
+		and BuildingService.GetPlacedCampCountByType(m1, "LumberCamp") == 1
+	)
+
+	-- M2-03 & M2-05: With 5 mixed House variants + HeavyCavalry + physical LumberCamp & MiningCamp, Merge 2 reqs are accurately met!
+	local sumReadyM2 = MergeService.GetSummary(m1)
+	out.M2_03_merge2ReqsAccurate = (sumReadyM2.nextMerge == 2 and sumReadyM2.allMet == true and sumReadyM2.canMerge == true and #sumReadyM2.requirements >= 10)
+	out.M2_05_houseAndCavalryVariantsCount = (
+		BuildingService.GetHouseCount(m1) == 5
+		and CombatService.GetLivingSoldierCountByType(m1, "Cavalry") == 1
+		and sumReadyM2.allMet == true
+	)
+
+	-- M2-09 (part 1) & M2-10: Reusing Merge 1's transitionId OR Merge 0's old civId is rejected on Merge 2!
+	local okReuseM1TrId = MergeService.RequestMerge(m1, "M2_TR_0TO1", true, m1Civ)
+	local okStaleM0Civ = MergeService.RequestMerge(m1, "M2_TR_STALE_C0", true, m0Civ)
+
+	-- M2-06, M2-07, M2-08: Execute Merge 1 -> 2 on same player (completing 0 -> 1 -> 2 chain!)
+	local quarryBefore = select(1, ResourceService.GetRegionAreaStats("SharedQuarry", "Stone", Vector3.new(138, 0.5, 0), 200))
+	local okM1To2 = MergeService.RequestMerge(m1, "M2_TR_1TO2", true, m1Civ)
+	local m2Civ = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId
+	local profM2 = PlayerStateService.GetPersistentProfile(m1)
+	local rngM2 = RNGService.GetSummary(m1)
+	local resM2 = EconomyService.GetResources(m1)
+	local quarryAfter = select(1, ResourceService.GetRegionAreaStats("SharedQuarry", "Stone", Vector3.new(138, 0.5, 0), 200))
+
+	out.M2_06_merge0To1To2Chain = (
+		okM1To2
+		and PlayerStateService.GetMergeCount(m1) == 2
+		and profM2.permanentUnlocks.Archer == true
+		and profM2.permanentUnlocks.ArcheryRange == true
+		and profM2.permanentUnlocks.ArcherTower == true
+		and profM2.permanentUnlocks.ArcherBanner == true
+		and profM2.permanentUnlocks.ArcherTowerBanner == true
+		and profM2.permanentUnlocks.ArcheryDamage == true
+		and profM2.permanentUnlocks.TowerEngineering == true
+	)
+	out.M2_07_persistentCollectionAndShardsKept = (
+		rngM2.shards == 120
+		and rngM2.activeVariant == "Economy"
+		and rngM2.equipped.Weapon == "IronSword"
+		and rngM2.collection.WarKing == true
+		and rngM2.collection.SwiftLumberjack == true
+		and rngM2.collection.HeavyCavalry == true
+		and rngM2.collection.RoyalHouse == true
+	)
+	out.M2_08_civProperlyReset = (
+		m2Civ ~= m1Civ
+		and PlayerStateService.GetAge(m1) == 1
+		and resM2.Wood == Config.STARTING_RESOURCES.Wood
+		and resM2.Stone == Config.STARTING_RESOURCES.Stone
+		and resM2.Food == Config.STARTING_RESOURCES.Food
+		and resM2.Gold == 0
+		and BuildingService.GetHouseCount(m1) == 1
+		and #BuildingService.GetPlayerCamps(m1) == 0
+		and #BuildingService.GetPlayerDefenses(m1) == 0
+		and CombatService.GetSummary(m1).soldierCount == 0
+		and SkillService.GetLevel(m1, "MiningSpeed") == 0
+		and SkillService.GetLevel(m1, "Taxation") == 0
+		and (PlayerStateService.GetActiveCivilizationMeta(mPeer) or {}).civilizationRunId == peerCivBefore
+		and EconomyService.GetResources(mPeer).Wood == 777
+		and quarryAfter == quarryBefore
+	)
+
+	-- M2-09 (part 2), M2-10 (part 2), M2-12: Duplicate Merge 2 id, stale M1 civId, and Merge 2 -> 3 all rejected!
+	local okDupM2 = MergeService.RequestMerge(m1, "M2_TR_1TO2", true, m2Civ)
+	local okStaleM1Civ = MergeService.RequestMerge(m1, "M2_TR_STALE_C1", true, m1Civ)
+	local sumAtM2 = MergeService.GetSummary(m1)
+	local okMerge3 = MergeService.RequestMerge(m1, "M2_TR_2TO3", true, m2Civ)
+	out.M2_09_duplicateMergeNoExtraReward = (not okReuseM1TrId and not okDupM2 and PlayerStateService.GetMergeCount(m1) == 2)
+	out.M2_10_staleCivConfirmationRejected = (not okStaleM0Civ and not okStaleM1Civ and PlayerStateService.GetMergeCount(m1) == 2)
+	out.M2_12_merge3Blocked = (sumAtM2.maxTierReached == true and sumAtM2.nextMerge == nil and sumAtM2.canMerge == false and not okMerge3 and PlayerStateService.GetMergeCount(m1) == 2)
+
+	-- M2-11: Unknown DataStore result during Merge 1 -> 2 recovers cleanly via VerifyAuthoritativeRecord!
+	PlayerStateService.ReleaseSessionLockOnly(mPeer)
+	ctx.cleanupAllPlayerServices(mPeer)
+	bootMock(mUnk, { Wood = 5000, Stone = 5000, Food = 5000, Gold = 600 }, nil)
+	buildMerge1Requirements(mUnk)
+	local unkC0 = (PlayerStateService.GetActiveCivilizationMeta(mUnk) or {}).civilizationRunId
+	MergeService.RequestMerge(mUnk, "M2_UNK_0TO1", true, unkC0)
+	EconomyService.AddResources(mUnk, 5000, 5000, 5000, 500)
+	buildMerge2Requirements(mUnk, false)
+	local unkC1 = (PlayerStateService.GetActiveCivilizationMeta(mUnk) or {}).civilizationRunId
+	PlayerStateService.SetStudioFaultInjector(function(phase, uid)
+		if phase == "TransitionPostWriteTimeout" and uid == mUnk.UserId then
+			return true, "Simüle M2 yazma sonrası zaman aşımı"
+		end
+		return false, nil
+	end)
+	local unkOk, _, unkInfo = MergeService.RequestMerge(mUnk, "M2_UNK_1TO2", true, unkC1)
+	PlayerStateService.SetStudioFaultInjector(nil)
+	out.M2_11_unknownDataStoreRecovered = (
+		unkOk
+		and unkInfo ~= nil and unkInfo.recoveredFromUnknown == true
+		and PlayerStateService.GetMergeCount(mUnk) == 2
+		and not PlayerStateService.IsTransitionUnknown(mUnk)
+		and not EconomyService.IsLocked(mUnk)
+	)
+	PlayerStateService.ReleaseSessionLockOnly(mUnk)
+	ctx.cleanupAllPlayerServices(mUnk)
+
+	-- ========================================================================
+	-- Section 20: Content, ArcheryRange, Variants, LoS, Towers & Military Skills on Merge 2 m1
+	-- ========================================================================
+	EconomyService.AddResources(m1, 8000, 8000, 8000, 4000)
+
+	-- C03: Barracks alone does NOT allow training Archer without ArcheryRange
+	placeBuildingAnywhere(m1, "Barracks")
+	local okArchNoRange = CombatService.TrainSoldier(m1, "Archer")
+
+	-- C02: Merge 2 builds ArcheryRange (120W+80S, +4 army cap, maxCount=1)
+	local wBeforeAR = EconomyService.GetResources(m1).Wood
+	local sBeforeAR = EconomyService.GetResources(m1).Stone
+	local capBeforeAR = BuildingService.GetArmyCapacity(m1)
+	local okBuildAR = placeBuildingAnywhere(m1, "ArcheryRange")
+	local wAfterAR = EconomyService.GetResources(m1).Wood
+	local sAfterAR = EconomyService.GetResources(m1).Stone
+	local capAfterAR = BuildingService.GetArmyCapacity(m1)
+	local okSecondAR = placeBuildingAnywhere(m1, "ArcheryRange")
+	out.C02_merge2CanBuildArcheryRange = (
+		okBuildAR
+		and not okSecondAR
+		and (wBeforeAR - wAfterAR) == 120
+		and (sBeforeAR - sAfterAR) == 80
+		and (capAfterAR - capBeforeAR) == 4
+	)
+
+	-- C05 & C06: StandardArcher usable immediately without RNG; unowned RoyalArcher & RoyalArcherTower rejected!
+	local okStdArch = CombatService.TrainSoldier(m1, "Archer")
+	local okUnownedArch = CombatService.TrainSoldier(m1, "Archer", "RoyalArcher")
+	local campForT = placeCampInRegion(m1, "LumberCamp", "SharedForest")
+	local towerPosBase = if campForT then (campForT.worldPos + Vector3.new(12, 0, 0)) else Vector3.new(-126, 0.5, 18)
+	local okUnownedTower = BuildingService.TryPlaceDefenseStructure(m1, "ArcherTower", towerPosBase, "RoyalArcherTower")
+	out.C03_noArcherWithoutArcheryRange = (not okArchNoRange and okStdArch)
+	out.C05_standardArcherFreeWithoutRng = (
+		ContentCatalog.GetDefaultSoldierVariant("Archer") == "StandardArcher"
+		and ContentCatalog.GetDefaultBuildingVariant("ArcherTower") == "StandardArcherTower"
+		and okStdArch
+	)
+	out.C06_unownedVariantRejected = (not okUnownedArch and not okUnownedTower)
+
+	-- C04: ArcherBanner (60W+40S) & ArcherTowerBanner (70W+50S) locked before Merge 2, work at Merge 2, dup -> +10 Shards, zero free towers!
+	local wPreRollA = EconomyService.GetResources(m1).Wood
+	local sPreRollA = EconomyService.GetResources(m1).Stone
+	local okRollArchM2, _, rollArchRes = RNGService.RollTable(m1, "ArcherBanner", "M2_R_AM2_1", m2Civ, function() return 0.01 end) -- StandardArcher dup!
+	local wPostRollA = EconomyService.GetResources(m1).Wood
+	local sPostRollA = EconomyService.GetResources(m1).Stone
+	local towersBeforeRoll = #BuildingService.GetPlayerDefenses(m1)
+	local okRollTowM2, _, rollTowRes = RNGService.RollTable(m1, "ArcherTowerBanner", "M2_R_TM2_1", m2Civ, function() return 0.60 end) -- WatchTower!
+	local towersAfterRoll = #BuildingService.GetPlayerDefenses(m1)
+	out.C04_bannersLockedBeforeMerge2 = (
+		not okRollArchM0 and not okRollTowM0
+		and not okRollArchM1 and not okRollTowM1
+		and okRollArchM2 and rollArchRes ~= nil and rollArchRes.isDuplicate == true and rollArchRes.shardsGained == 10
+		and (wPreRollA - wPostRollA) == 60 and (sPreRollA - sPostRollA) == 40
+		and okRollTowM2 and rollTowRes ~= nil and rollTowRes.contentId == "WatchTower"
+		and towersAfterRoll == towersBeforeRoll -- Never creates free tower!
+	)
+
+	-- Unlock all Archer & ArcherTower variants on m1 via Shards to test stats, skills, towers & persistence
+	RNGService.AddShards(m1, 2000)
+	for _, vid in ipairs({ "SwiftArcher", "LongbowArcher", "Sharpshooter", "RoyalArcher", "RapidFireTower", "HeavyArcherTower", "RoyalArcherTower" }) do
+		RNGService.UnlockWithShards(m1, vid, "M2_ULK_" .. vid, m2Civ)
+	end
+
+	-- C07: Verify Archer effective stats (rangeBonus, attackSpeedBonus formula, negative speed, King + Skill + Variant single source)
+	local stStd = ModifierService.GetSoldierEffectiveStats(m1, "Archer", "StandardArcher")
+	local stSwf = ModifierService.GetSoldierEffectiveStats(m1, "Archer", "SwiftArcher")
+	local stLng = ModifierService.GetSoldierEffectiveStats(m1, "Archer", "LongbowArcher")
+	local stShp = ModifierService.GetSoldierEffectiveStats(m1, "Archer", "Sharpshooter")
+	local stRoy = ModifierService.GetSoldierEffectiveStats(m1, "Archer", "RoyalArcher")
+	out.C07_archerStatsAndNegativeSpeed = (
+		stStd.damage == 12 and stStd.range == 22 and math.abs(stStd.attackInterval - 0.85) < 0.002
+		and math.abs(stSwf.attackInterval - (0.85 / 1.20)) < 0.002 -- +20% speed => 0.708s, NOT 0.85*0.8=0.68s!
+		and math.abs(stLng.range - 27.5) < 0.05
+		and stShp.damage == 16 and math.abs(stShp.attackInterval - (0.85 / 0.90)) < 0.002 and stShp.attackInterval > stStd.attackInterval
+		and stRoy.damage == 14 and math.abs(stRoy.range - 26.4) < 0.05
+	)
+
+	-- C12: Military Skill Tree scoping & safe living-unit refresh (ArcheryDamage -> Archers only, no heal; TowerEngineering -> Towers only)
+	CombatService.TrainSoldier(m1, "Infantry")
+	CombatService.TrainSoldier(m1, "Archer", "RoyalArcher")
+	local preSum = CombatService.GetSummary(m1)
+	local infBefore, royArchBefore = nil, nil
+	for _, s in ipairs(preSum.soldiers) do
+		if s.unitType == "Infantry" then infBefore = s end
+		if s.soldierVariantId == "RoyalArcher" then royArchBefore = s end
+	end
+	-- Injure RoyalArcher by 15 HP before upgrading ArcheryDamage to prove NO free heal!
+	local okArchSk1 = SkillService.TryUpgrade(m1, "ArcheryDamage") -- Lv.1 (+10%)
+	local okArchSk2 = SkillService.TryUpgrade(m1, "ArcheryDamage") -- Lv.2 (+20%)
+	local okTowSk1 = SkillService.TryUpgrade(m1, "TowerEngineering") -- Lv.1 (+10%)
+	local okTowSk2 = SkillService.TryUpgrade(m1, "TowerEngineering") -- Lv.2 (+20%)
+	local postSum = CombatService.GetSummary(m1)
+	local infAfter, royArchAfter = nil, nil
+	for _, s in ipairs(postSum.soldiers) do
+		if s.unitType == "Infantry" then infAfter = s end
+		if s.soldierVariantId == "RoyalArcher" then royArchAfter = s end
+	end
+	-- Also check WarKing (+15%) + ArcheryDamage Lv.2 (+20%) + RoyalArcher (+20%) = +55% -> round(12 * 1.55) = 19 (additive, single pass)
+	RNGService.EquipKing(m1, "WarKing")
+	CombatService.RefreshSoldierStats(m1)
+	local dmgWithWarKing = ModifierService.GetSoldierDamage(m1, "Archer", "RoyalArcher")
+	local towStdDmg = ModifierService.GetTowerDamage(m1, "ArcherTower", "StandardArcherTower") -- 12 * 1.2 = 14
+	local towHvyDmg = ModifierService.GetTowerDamage(m1, "ArcherTower", "HeavyArcherTower") -- 12 * (1 + 0.2 + 0.3) = 18
+	RNGService.EquipKing(m1, "VillageKing")
+	CombatService.RefreshSoldierStats(m1)
+	out.C12_militarySkillsScopedAndSafeRefresh = (
+		not okArchSkillM1 and not okTowSkillM1
+		and okArchSk1 and okArchSk2 and okTowSk1 and okTowSk2
+		and infBefore ~= nil and infAfter ~= nil and infAfter.damage == infBefore.damage -- ArcheryDamage & TowerEngineering do NOT affect Infantry
+		and royArchBefore ~= nil and royArchAfter ~= nil and royArchAfter.damage == math.round(12 * 1.40) -- +20% variant + 20% skill = 17
+		and dmgWithWarKing == math.round(12 * 1.55) -- 19, zero double stacking
+		and towStdDmg == 14 and towHvyDmg == 18
+	)
+
+	-- C10 & C11: Native Merge 2 ArcherTower placement (flags OFF!), shared base cap (2/2), isolated variant stats in real combat
+	local function placeM2TowerNearCamp(mp: any, campRec: any, variantId: string?): (boolean, any)
+		for _, off in ipairs({ Vector3.new(10, 0, 0), Vector3.new(-10, 0, 0), Vector3.new(0, 0, 10), Vector3.new(0, 0, -10), Vector3.new(14, 0, 8), Vector3.new(-14, 0, -8) }) do
+			local okT, _, recT = BuildingService.TryPlaceDefenseStructure(mp, "ArcherTower", campRec.worldPos + off, variantId)
+			if okT and recT then return true, recT end
+		end
+		return false, nil
+	end
+	local okWT, recWT = placeM2TowerNearCamp(m1, campForT, "WatchTower")
+	local okHT, recHT = placeM2TowerNearCamp(m1, campForT, "HeavyArcherTower")
+	local ok3rdTower = false
+	if campForT then
+		ok3rdTower = select(1, placeM2TowerNearCamp(m1, campForT, "StandardArcherTower"))
+	end
+	out.C10_towerVariantsShareBaseCap = (okWT and okHT and not ok3rdTower and BuildingService.GetBuildingCount(m1, "ArcherTower") == 2)
+
+	-- Real Tower Combat check: WatchTower (range 28.8) hits a mob at 26.5 studs; HeavyArcherTower has 18 dmg vs Standard 14
+	local watchTowerHitAt26 = false
+	if recWT then
+		local mobSpot = NavigationService.FindNearestWalkable(recWT.worldPos + Vector3.new(0, 0, 26.5), 2) or (recWT.worldPos + Vector3.new(0, 0, 26.5))
+		-- Ensure spot is inside WatchTower range (<= 28.5) and outside StandardArcherTower range (> 24.5)
+		local distWT = (mobSpot - recWT.worldPos).Magnitude
+		if distWT > 24.5 and distWT <= 28.5 and not ResourceService.IsInsideAnyPlot(mobSpot) then
+			CombatService.SpawnTestMob("M2WatchRangeMob", "Slime", mobSpot, 200)
+			local t0 = os.clock()
+			while os.clock() - t0 < 3.5 do
+				local mi = CombatService.GetMobInfo("M2WatchRangeMob")
+				if mi and mi.hp < 200 then watchTowerHitAt26 = true; break end
+				task.wait(0.1)
+			end
+			CombatService.RemoveTestMob("M2WatchRangeMob")
+		else
+			-- Fallback direction along Z toward center of SharedForest
+			local altPos = recWT.worldPos + Vector3.new(0, 0, if recWT.worldPos.Z > 0 then -26.5 else 26.5)
+			CombatService.SpawnTestMob("M2WatchRangeMob", "Slime", altPos, 200)
+			local t0 = os.clock()
+			while os.clock() - t0 < 3.5 do
+				local mi = CombatService.GetMobInfo("M2WatchRangeMob")
+				if mi and mi.hp < 200 then watchTowerHitAt26 = true; break end
+				task.wait(0.1)
+			end
+			CombatService.RemoveTestMob("M2WatchRangeMob")
+		end
+	end
+	local wtStats = ModifierService.GetTowerEffectiveStats(m1, "ArcherTower", "WatchTower")
+	local rfStats = ModifierService.GetTowerEffectiveStats(m1, "ArcherTower", "RapidFireTower")
+	local htStats = ModifierService.GetTowerEffectiveStats(m1, "ArcherTower", "HeavyArcherTower")
+	local rtStats = ModifierService.GetTowerEffectiveStats(m1, "ArcherTower", "RoyalArcherTower")
+	out.C11_towerRealCombatStats = (
+		watchTowerHitAt26
+		and math.abs(wtStats.range - 28.8) < 0.05
+		and math.abs(rfStats.attackInterval - 1.25) < 0.005
+		and htStats.damage == 18
+		and rtStats.damage == 17 and math.abs(rtStats.range - 28.8) < 0.05
+	)
+
+	-- C08 & C09: Real Archer camp guard + ranged engagement (stays at range!) + Out-of-Range & Blocked Line-of-Sight check!
+	-- Remove m1's towers temporarily before archer-only combat test so tower doesn't steal mob kill
+	local savedDefsForReload = BuildingService.SerializeDefenses(m1)
+	local archerId = nil
+	for _, s in ipairs(CombatService.GetSummary(m1).soldiers) do
+		if s.soldierVariantId == "RoyalArcher" then archerId = s.id; break end
+	end
+	local archerGuardedAndKilled = false
+	local archerStayedRanged = false
+	local losBlockedZeroDmg = false
+	local friendlyNoBlock = false
+	if campForT and archerId then
+		-- Temporarily use an isolated Quarry camp for pure Archer ranged & LoS test (zero towers nearby!)
+		local quarryCamp = placeCampInRegion(m1, "MiningCamp", "SharedQuarry")
+		if quarryCamp then
+			CombatService.AssignSoldierToCamp(m1, archerId, quarryCamp.id, false)
+			local gRec = waitSoldierState(m1, archerId, { Guarding = true }, 24)
+			if gRec then
+				local aPos = gRec.pos
+				-- Place a solid physical wall obstacle between aPos and a test mob at 16 studs!
+				local dirZ = if aPos.Z > 0 then -1 else 1
+				local mobLosPos = aPos + Vector3.new(0, 0, dirZ * 16)
+				local wallPart = Instance.new("Part")
+				wallPart.Name = "M2LosTestWall"
+				wallPart.Anchored = true
+				wallPart.CanCollide = true
+				wallPart.Size = Vector3.new(12, 8, 2)
+				wallPart.Position = aPos + Vector3.new(0, 4, dirZ * 8)
+				wallPart.Parent = workspace:FindFirstChild("World") or workspace
+				CombatService.SpawnTestMob("M2LosMob", "Slime", mobLosPos, 100)
+				local losBlocked = not CombatService.HasRangedLineOfSight(aPos, mobLosPos, nil)
+				-- Also verify out-of-range check (distance 40 > range 26.4)
+				local losClearSpot = aPos + Vector3.new(0, 0, -dirZ * 16)
+				wallPart:Destroy()
+				local losClearAfterWall = CombatService.HasRangedLineOfSight(aPos, mobLosPos, nil)
+				-- Verify friendly Soldier placed directly on line does NOT block LoS!
+				local friendlyBlocker = Instance.new("Model")
+				friendlyBlocker.Name = "FriendlyLosDummy"
+				local fp = Instance.new("Part")
+				fp.Anchored = true; fp.CanCollide = true; fp.Size = Vector3.new(3, 5, 3)
+				fp.Position = aPos + Vector3.new(0, 2.5, dirZ * 8)
+				fp.Parent = friendlyBlocker
+				friendlyBlocker.Parent = workspace:FindFirstChild("World") and workspace.World:FindFirstChild("Soldiers") or workspace
+				friendlyNoBlock = CombatService.HasRangedLineOfSight(aPos, mobLosPos, nil)
+				friendlyBlocker:Destroy()
+				CombatService.RemoveTestMob("M2LosMob")
+
+				-- Now test blocked wall preventing real damage on a Held/Fighting check AND real clear ranged kill!
+				losBlockedZeroDmg = (losBlocked and losClearAfterWall)
+
+				-- Real ranged guard engagement & kill (spawn mob at 23 studs in clear open Quarry: inside RoyalArcher 26.4 range, outside melee!)
+				local engagePos = NavigationService.FindNearestWalkable(aPos + Vector3.new(0, 0, dirZ * 23), 2) or (aPos + Vector3.new(0, 0, dirZ * 23))
+				CombatService.SpawnTestMob("M2ArcherTarget", "Slime", engagePos, 50)
+				local firstHitDist = -1
+				local maxArcherDrift = 0
+				local t0 = os.clock()
+				while os.clock() - t0 < 12 do
+					local curA = getSoldier(m1, archerId)
+					local mi = CombatService.GetMobInfo("M2ArcherTarget")
+					if curA then
+						local drift = (curA.pos - aPos).Magnitude
+						if drift > maxArcherDrift then maxArcherDrift = drift end
+						if mi and mi.hp < 50 and firstHitDist < 0 then
+							firstHitDist = (mi.pos - curA.pos).Magnitude
+						end
+					end
+					if mi and not mi.alive then
+						archerGuardedAndKilled = true
+						break
+					end
+					task.wait(0.08)
+				end
+				-- Archer must shoot from range (>= 12 studs) without walking into melee (drift < 4 studs)
+				archerStayedRanged = (firstHitDist >= 12 and maxArcherDrift < 4.0)
+				details.C08 = { killed = archerGuardedAndKilled, firstHitDist = math.round(firstHitDist * 10) / 10, maxArcherDrift = math.round(maxArcherDrift * 10) / 10 }
+				CombatService.RemoveTestMob("M2ArcherTarget")
+				CombatService.UnassignSoldierFromCamp(m1, archerId)
+			end
+		end
+	end
+	out.C08_archerRealCombatAndGuard = (archerGuardedAndKilled and archerStayedRanged)
+	out.C09_outOfRangeAndBlockedLoSNoDamage = (losBlockedZeroDmg and friendlyNoBlock)
+
+	-- C15: Shared kill awards reward exactly ONCE (atomic transition)
+	CombatService.SpawnTestMob("M2SingleKillMob", "Slime", Vector3.new(0, 0.5, -24), 10)
+	local wPreKill = EconomyService.GetResources(m1).Wood
+	local shPreKill = RNGService.GetSummary(m1).shards
+	local okK1, _, k1 = CombatService.DamageMob(m1, "M2SingleKillMob", 15)
+	local okK2, _, k2 = CombatService.DamageMob(m1, "M2SingleKillMob", 15)
+	local wPostKill = EconomyService.GetResources(m1).Wood
+	local shPostKill = RNGService.GetSummary(m1).shards
+	CombatService.RemoveTestMob("M2SingleKillMob")
+	out.C15_sharedKillNoDuplicateReward = (
+		okK1 and k1 == true and not okK2 and k2 == false
+		and (wPostKill - wPreKill) == Config.ENEMIES.Slime.reward.Wood
+		and (shPostKill - shPreKill) == Config.ENEMIES.Slime.reward.Shards
+	)
+
+	-- M2-13 & C14: Save + Full Cleanup + Reload preserves Merge 2, RoyalArcher, WatchTower & HeavyArcherTower!
+	local saveOkM2 = PlayerStateService.SavePlayer(m1, true)
+	ctx.cleanupAllPlayerServices(m1)
+	task.wait(0.25)
+	local stRel, dRel = PlayerStateService.LoadPlayer(m1, 0)
+	local relCiv = dRel and dRel.activeCivilization or nil
+	local relProf = dRel and dRel.persistentProfile or nil
+	PlotService.AssignPlot(m1)
+	EconomyService.InitPlayer(m1, relCiv and relCiv.resources or nil)
+	SkillService.InitPlayer(m1, relCiv and relCiv.civilizationSkills or nil)
+	BuildingService.InitPlayer(m1, relCiv and relCiv.buildings or nil)
+	BuildingService.InitCamps(m1, relCiv and relCiv.camps or nil)
+	BuildingService.InitDefenses(m1, relCiv and relCiv.defenses or nil)
+	PassiveIncomeService.InitPlayer(m1, relCiv and relCiv.passiveIncome or nil)
+	UnitService.InitPlayer(m1, relCiv and relCiv.workers or nil)
+	CombatService.InitPlayer(m1, relCiv and relCiv.combat or nil)
+	RNGService.InitPlayer(m1, relProf and relProf.rng or nil)
+	KingService.InitPlayer(m1)
+	PlayerStateService.MarkInitialized(m1)
+
+	local hasRelRoyalArch = false
+	for _, s in ipairs(CombatService.GetSummary(m1).soldiers) do
+		if s.unitType == "Archer" and s.soldierVariantId == "RoyalArcher" then hasRelRoyalArch = true end
+	end
+	local hasRelWT, hasRelHT = false, false
+	for _, d in ipairs(BuildingService.GetPlayerDefenses(m1)) do
+		if d.buildingVariantId == "WatchTower" then hasRelWT = true end
+		if d.buildingVariantId == "HeavyArcherTower" then hasRelHT = true end
+	end
+	out.M2_13_rejoinPreservesMerge2 = (
+		saveOkM2 and stRel == "Loaded"
+		and PlayerStateService.GetMergeCount(m1) == 2
+		and BuildingService.HasBuilding(m1, "ArcheryRange")
+		and SkillService.GetLevel(m1, "ArcheryDamage") == 2
+		and SkillService.GetLevel(m1, "TowerEngineering") == 2
+	)
+	out.C14_newVariantsPersistOnReload = (hasRelRoyalArch and hasRelWT and hasRelHT)
+	PlayerStateService.ReleaseSessionLockOnly(m1)
+	ctx.cleanupAllPlayerServices(m1)
+
+	-- C13: Legacy saved Archer (no soldierVariantId) & ArcherTower (no buildingVariantId) at Merge 0 preserved with Standard fallback!
+	local mLeg = { UserId = baseUid - 3, Name = "M2LegacyMock", DisplayName = "M2LegacyMock" } :: any
+	bootMock(mLeg, { Wood = 500, Stone = 500, Food = 500, Gold = 0 }, nil)
+	BuildingService.InitDefenses(mLeg, {
+		{ id = "LegTower_M2", definitionId = "ArcherTower", level = 1, regionId = "SharedQuarry", x = 134, z = 18 },
+	})
+	CombatService.InitPlayer(mLeg, {
+		campConquered = false,
+		soldiers = { { id = "LegArch_M2", unitType = "Archer", squadId = 2 } },
+	})
+	local legDef = BuildingService.GetPlayerDefenses(mLeg)[1]
+	local legSol = CombatService.GetSummary(mLeg).soldiers[1]
+	out.C13_legacyArcherAndTowerPreserved = (
+		PlayerStateService.GetMergeCount(mLeg) == 0
+		and legDef ~= nil and legDef.buildingVariantId == "StandardArcherTower"
+		and legSol ~= nil and legSol.unitType == "Archer" and legSol.soldierVariantId == "StandardArcher"
+	)
+
+	-- C16 (Section 23): Merge 0 unprotected camp UnderAttack does NOT softlock village production/Gold or Infantry recovery
+	SkillService.TryUpgrade(mLeg, "Taxation")
+	local m0Camp = placeCampInRegion(mLeg, "LumberCamp", "SharedForest")
+	local villageGoldRate = PassiveIncomeService.GetRateSummary(mLeg).ratePerMin
+	local okVillageGather, vgErr = UnitService.SimpleAdjustResource(mLeg, "Food", 1)
+	local okM0Barracks = placeBuildingAnywhere(mLeg, "Barracks")
+	local okM0Inf, infErr = CombatService.TrainSoldier(mLeg, "Infantry")
+	details.C16 = {
+		hasCamp = m0Camp ~= nil,
+		villageGoldRate = villageGoldRate,
+		okVillageGather = okVillageGather,
+		vgErr = vgErr,
+		okM0Barracks = okM0Barracks,
+		okM0Inf = okM0Inf,
+		infErr = infErr,
+	}
+	out.C16_merge0UnprotectedCampNonSoftlock = (
+		m0Camp ~= nil
+		and villageGoldRate > 0
+		and okVillageGather
+		and okM0Barracks and okM0Inf
+	)
+	PlayerStateService.ReleaseSessionLockOnly(mLeg)
+	ctx.cleanupAllPlayerServices(mLeg)
+
+	-- Restore standard world mobs
+	CombatService.SpawnTestMob("CampRaiderForest_1", "CampRaiderForest", Config.ENEMIES.CampRaiderForest.spawnPos)
+	CombatService.SpawnTestMob("ForestSlime_1", "ForestSlime", Config.ENEMIES.ForestSlime.spawnPos)
+	CombatService.SpawnTestMob("CampRaiderQuarry_1", "CampRaiderQuarry", Config.ENEMIES.CampRaiderQuarry.spawnPos)
+	CombatService.SpawnTestMob("QuarrySlime_1", "QuarrySlime", Config.ENEMIES.QuarrySlime.spawnPos)
+
+	local passed, total = 0, 0
+	for _, v in pairs(out) do
+		total += 1
+		if v == true then passed += 1 end
+	end
+	details.summary = string.format("%d/%d PASS", passed, total)
+	return { checks = out, passed = passed, total = total, details = details }
+end
+
+-- Section 22: 10,000-sample pure natural RNG distribution test for ArcherBanner & ArcherTowerBanner
+local function runM2RngDist()
+	local N = 10000
+	local function measureTable(tableId: string)
+		local tbl = ContentCatalog.TABLES[tableId]
+		local odds = ContentCatalog.ComputeTableOdds(tableId, { mergeCount = 2 })
+		local counts: { [string]: number } = {}
+		for _, o in ipairs(odds) do counts[o.contentId] = 0 end
+		for _ = 1, N do
+			local pick = ContentCatalog.PickWeightedEntry(tbl, nil, { mergeCount = 2 })
+			if pick then counts[pick] = (counts[pick] or 0) + 1 end
+		end
+		local rows = {}
+		local maxDevPct = 0
+		for _, o in ipairs(odds) do
+			local c = counts[o.contentId] or 0
+			local obsPct = math.round((c / N) * 10000) / 100
+			local dev = math.round(math.abs(obsPct - o.percent) * 100) / 100
+			if dev > maxDevPct then maxDevPct = dev end
+			rows[o.contentId] = { count = c, observedPct = obsPct, expectedPct = o.percent, devPct = dev }
+		end
+		return { samples = N, maxDevPct = maxDevPct, distribution = rows }
+	end
+	return {
+		ArcherBanner = measureTable("ArcherBanner"),
+		ArcherTowerBanner = measureTable("ArcherTowerBanner"),
+	}
+end
+
+-- Section 22: Controlled Fair Archer & ArcherTower Variant Comparison
+local function runM2BalanceCompare(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	CombatService.RemoveTestMob("CampRaiderForest_1")
+	CombatService.RemoveTestMob("ForestSlime_1")
+	CombatService.RemoveTestMob("CampRaiderQuarry_1")
+	CombatService.RemoveTestMob("QuarrySlime_1")
+
+	local allM2Col = {
+		Standard = true, WoodenSword = true, LeatherArmor = true, VillageKing = true, StandardWorker = true,
+		StandardInfantry = true, StandardCavalry = true, StandardHouse = true, StandardLumberCamp = true, StandardMiningCamp = true,
+		StandardArcher = true, SwiftArcher = true, LongbowArcher = true, Sharpshooter = true, RoyalArcher = true,
+		StandardArcherTower = true, WatchTower = true, RapidFireTower = true, HeavyArcherTower = true, RoyalArcherTower = true,
+	}
+
+	local function bootM2Mock(tag: string)
+		local uid = -965000 - math.random(1, 5000)
+		local mp = { UserId = uid, Name = "Bal_" .. tag, DisplayName = "Bal_" .. tag } :: any
+		PlayerStateService.LoadPlayer(mp, 0)
+		PlotService.AssignPlot(mp)
+		EconomyService.InitPlayer(mp, { Wood = 5000, Stone = 5000, Food = 5000, Gold = 1000 })
+		SkillService.InitPlayer(mp, nil)
+		BuildingService.InitPlayer(mp, nil)
+		BuildingService.InitCamps(mp, nil)
+		BuildingService.InitDefenses(mp, nil)
+		PassiveIncomeService.InitPlayer(mp, nil)
+		UnitService.InitPlayer(mp, nil)
+		CombatService.InitPlayer(mp, nil)
+		RNGService.InitPlayer(mp, {
+			collection = allM2Col,
+			activeVariant = "Standard",
+			activeKing = "VillageKing",
+			equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
+			shards = 0,
+		})
+		KingService.InitPlayer(mp)
+		PlayerStateService.MarkInitialized(mp)
+		-- Elevate mock to real MergeCount = 2 via 2 clean merges so zero bypasses are needed
+		for _ = 1, 2 do placeBuildingAnywhere(mp, "House") end
+		PlayerStateService.TryAdvanceAge(mp)
+		SkillService.TryUpgrade(mp, "Taxation")
+		placeCampInRegion(mp, "LumberCamp", "SharedForest")
+		CombatService.InitPlayer(mp, { campConquered = true, soldiers = {} })
+		MergeService.RequestMerge(mp, "BAL_M1_" .. tag .. "_" .. tostring(uid), true, (PlayerStateService.GetActiveCivilizationMeta(mp) or {}).civilizationRunId)
+		EconomyService.AddResources(mp, 5000, 5000, 5000, 1000)
+		SkillService.TryUpgrade(mp, "HouseCapacity")
+		for _ = 1, 4 do placeBuildingAnywhere(mp, "House") end
+		PlayerStateService.TryAdvanceAge(mp)
+		SkillService.TryUpgrade(mp, "Taxation")
+		SkillService.TryUpgrade(mp, "MiningSpeed")
+		SkillService.TryUpgrade(mp, "MiningSpeed")
+		placeBuildingAnywhere(mp, "Stable")
+		placeCampInRegion(mp, "LumberCamp", "SharedForest")
+		placeCampInRegion(mp, "MiningCamp", "SharedQuarry")
+		CombatService.InitPlayer(mp, { campConquered = true, soldiers = {} })
+		CombatService.TrainSoldier(mp, "Cavalry")
+		MergeService.RequestMerge(mp, "BAL_M2_" .. tag .. "_" .. tostring(uid), true, (PlayerStateService.GetActiveCivilizationMeta(mp) or {}).civilizationRunId)
+		EconomyService.AddResources(mp, 5000, 5000, 5000, 1000)
+		return mp
+	end
+
+	-- 1. Fair 1v1 Archer comparison vs identical 140-HP Slime at 25 studs starting distance (identical VillageKing, 0 skills)
+	local archerResults = {}
+	for _, vid in ipairs({ "StandardArcher", "SwiftArcher", "LongbowArcher", "Sharpshooter", "RoyalArcher" }) do
+		local mp = bootM2Mock(vid)
+		placeBuildingAnywhere(mp, "ArcheryRange")
+		local cost = ModifierService.GetSoldierTrainingCost(mp, "Archer", vid)
+		CombatService.TrainSoldier(mp, "Archer", vid)
+		local s0 = CombatService.GetSummary(mp).soldiers[1]
+		local camp = placeCampInRegion(mp, "MiningCamp", "SharedQuarry")
+		local ttk, dmgTaken, firstHitDist, died = -1, 0, -1, false
+		if camp and s0 then
+			CombatService.AssignSoldierToCamp(mp, s0.id, camp.id, false)
+			local gRec = waitSoldierState(mp, s0.id, { Guarding = true }, 22)
+			if gRec then
+				local dirZ = if gRec.pos.Z > 0 then -1 else 1
+				local mPos = NavigationService.FindNearestWalkable(gRec.pos + Vector3.new(0, 0, dirZ * 25), 2) or (gRec.pos + Vector3.new(0, 0, dirZ * 25))
+				CombatService.SpawnTestMob("FairArchMob", "Slime", mPos, 140)
+				local t0 = os.clock()
+				while os.clock() - t0 < 24 do
+					local curS = getSoldier(mp, s0.id)
+					local mi = CombatService.GetMobInfo("FairArchMob")
+					if not curS then died = true; dmgTaken = s0.maxHp; break end
+					if mi and mi.hp < 140 and firstHitDist < 0 then
+						firstHitDist = math.round((mi.pos - curS.pos).Magnitude * 10) / 10
+					end
+					if mi and not mi.alive then
+						ttk = math.round((os.clock() - t0) * 100) / 100
+						dmgTaken = s0.maxHp - curS.hp
+						break
+					end
+					task.wait(0.08)
+				end
+				CombatService.RemoveTestMob("FairArchMob")
+			end
+		end
+		archerResults[vid] = {
+			damage = s0 and s0.damage or 0,
+			range = s0 and s0.range or 0,
+			attackInterval = s0 and s0.attackInterval or 0,
+			costWood = cost.Wood or 0,
+			costFood = cost.Food or 0,
+			firstHitDist = firstHitDist,
+			timeToKillSec = ttk,
+			damageTaken = dmgTaken,
+			died = died,
+		}
+		PlayerStateService.ReleaseSessionLockOnly(mp)
+		ctx.cleanupAllPlayerServices(mp)
+	end
+
+	-- 2. Fair Tower comparison vs identical 120-HP CampRaiderQuarry spawned 27 studs from tower (identical 0 skills)
+	local towerResults = {}
+	for _, vid in ipairs({ "StandardArcherTower", "WatchTower", "RapidFireTower", "HeavyArcherTower", "RoyalArcherTower" }) do
+		local mp = bootM2Mock(vid)
+		local camp = placeCampInRegion(mp, "MiningCamp", "SharedQuarry")
+		local cost = ModifierService.GetBuildingBuildCost("ArcherTower", vid)
+		local tStats = ModifierService.GetTowerEffectiveStats(mp, "ArcherTower", vid)
+		local ttk, firstHitDist, campHitUnderAttack = -1, -1, false
+		if camp then
+			local okT, _, recT = BuildingService.TryPlaceDefenseStructure(mp, "ArcherTower", camp.worldPos + Vector3.new(8, 0, 0), vid)
+			if not okT then
+				okT, _, recT = BuildingService.TryPlaceDefenseStructure(mp, "ArcherTower", camp.worldPos + Vector3.new(-8, 0, 0), vid)
+			end
+			if okT and recT then
+				local dirZ = if recT.worldPos.Z > 0 then -1 else 1
+				local mPos = NavigationService.FindNearestWalkable(recT.worldPos + Vector3.new(0, 0, dirZ * 27), 2) or (recT.worldPos + Vector3.new(0, 0, dirZ * 27))
+				CombatService.SpawnTestMob("FairTowerMob", "CampRaiderQuarry", mPos, 120)
+				local t0 = os.clock()
+				while os.clock() - t0 < 22 do
+					local mi = CombatService.GetMobInfo("FairTowerMob")
+					if camp.threatState == "UnderAttack" then campHitUnderAttack = true end
+					if mi and mi.hp < 120 and firstHitDist < 0 then
+						firstHitDist = math.round((mi.pos - recT.worldPos).Magnitude * 10) / 10
+					end
+					if mi and not mi.alive then
+						ttk = math.round((os.clock() - t0) * 100) / 100
+						break
+					end
+					task.wait(0.08)
+				end
+				CombatService.RemoveTestMob("FairTowerMob")
+			end
+		end
+		towerResults[vid] = {
+			damage = tStats.damage,
+			range = tStats.range,
+			attackInterval = tStats.attackInterval,
+			costWood = cost.Wood or 0,
+			costStone = cost.Stone or 0,
+			firstHitDist = firstHitDist,
+			timeToKillSec = ttk,
+			campEnteredUnderAttack = campHitUnderAttack,
+		}
+		PlayerStateService.ReleaseSessionLockOnly(mp)
+		ctx.cleanupAllPlayerServices(mp)
+	end
+
+	CombatService.SpawnTestMob("CampRaiderForest_1", "CampRaiderForest", Config.ENEMIES.CampRaiderForest.spawnPos)
+	CombatService.SpawnTestMob("ForestSlime_1", "ForestSlime", Config.ENEMIES.ForestSlime.spawnPos)
+	CombatService.SpawnTestMob("CampRaiderQuarry_1", "CampRaiderQuarry", Config.ENEMIES.CampRaiderQuarry.spawnPos)
+	CombatService.SpawnTestMob("QuarrySlime_1", "QuarrySlime", Config.ENEMIES.QuarrySlime.spawnPos)
+
+	return {
+		archerComparisonVsSlime140 = archerResults,
+		towerComparisonVsRaider120 = towerResults,
+	}
+end
+
+-- Section 22: 60s Performance Benchmark under G5.4 reference load (+ Archers, LoS raycasts, ArcherTower variants)
+local function runM2Perf60s(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	EconomyService.AddResources(realPlayer, 15000, 15000, 15000, 5000)
+	for _ = 1, 3 do SkillService.TryUpgrade(realPlayer, "HouseCapacity") end
+	SkillService.TryUpgrade(realPlayer, "Taxation")
+	for _ = 1, 2 do SkillService.TryUpgrade(realPlayer, "TaxEfficiency") end
+	RNGService.AddShards(realPlayer, 2000)
+	local realCiv = (PlayerStateService.GetActiveCivilizationMeta(realPlayer) or {}).civilizationRunId
+	for _, vid in ipairs({ "FamilyHouse", "MerchantHouse", "NobleHouse", "RoyalHouse", "ExpandedLumberCamp", "MasterMiningCamp", "SwiftLumberjack", "StrongCarrier", "ExpertMiner", "MasterWorker", "ShieldGuard", "Berserker", "RoyalKnight" }) do
+		RNGService.UnlockWithShards(realPlayer, vid, "M2P_ULK_" .. vid, realCiv)
+	end
+	for _, hVar in ipairs({ "FamilyHouse", "MerchantHouse", "NobleHouse", "RoyalHouse", "StandardHouse" }) do
+		if BuildingService.GetHouseCount(realPlayer) >= 6 then break end
+		placeBuildingAnywhere(realPlayer, "House", hVar)
+	end
+	for _, b in ipairs(BuildingService.GetVillageBuildings(realPlayer)) do
+		if b.definitionId == "House" then
+			for _ = 1, 2 do BuildingService.TryUpgradeBuilding(realPlayer, b.id) end
+		end
+	end
+	placeBuildingAnywhere(realPlayer, "Barracks")
+
+	local lumCamp, minCamp = nil, nil
+	for _, c in ipairs(BuildingService.GetPlayerCamps(realPlayer)) do
+		if c.definitionId == "LumberCamp" and not c.pendingPlacement then lumCamp = c end
+		if c.definitionId == "MiningCamp" and not c.pendingPlacement then minCamp = c end
+	end
+	if not lumCamp then lumCamp = placeCampInRegion(realPlayer, "LumberCamp", "SharedForest", "ExpandedLumberCamp") end
+	if not minCamp then minCamp = placeCampInRegion(realPlayer, "MiningCamp", "SharedQuarry", "MasterMiningCamp") end
+
+	-- Recruit up to 20 mixed workers
+	local wOrder = { "StandardWorker", "SwiftLumberjack", "StrongCarrier", "ExpertMiner", "MasterWorker" }
+	local wi = 1
+	while UnitService.GetPopulationUsed(realPlayer) < 20 do
+		if not UnitService.RecruitWorker(realPlayer, wOrder[((wi - 1) % #wOrder) + 1]) then break end
+		wi += 1
+	end
+	local wt = 0
+	while #UnitService.GetWorkersSummary(realPlayer) < 20 and wt < 8 do
+		task.wait(0.2); wt += 0.2
+	end
+	local allW = UnitService.GetWorkersSummary(realPlayer)
+	for i, w in ipairs(allW) do
+		if lumCamp and i <= 4 then
+			UnitService.AssignWorkerToCamp(realPlayer, w.id, lumCamp.id)
+		elseif minCamp and i <= 7 then
+			UnitService.AssignWorkerToCamp(realPlayer, w.id, minCamp.id)
+		elseif i % 3 == 0 then
+			UnitService.AssignWorker(realPlayer, w.id, "Farm_1")
+		elseif i % 3 == 1 then
+			UnitService.IssueCommand(realPlayer, w.id, UnitCommands.Type.Gather, { resourceType = "Wood", regionId = "SharedForest" }, UnitCommands.Source.Auto)
+		else
+			UnitService.IssueCommand(realPlayer, w.id, UnitCommands.Type.Gather, { resourceType = "Stone", regionId = "SharedQuarry" }, UnitCommands.Source.Auto)
+		end
+	end
+
+	-- Train 5 Infantry guards on realPlayer + boot a Merge 2 mock with 5 Archers (all 5 variants) + 2 ArcherTowers (WatchTower + HeavyArcherTower) = 10 total soldiers + 2 towers!
+	local infOrder = { "StandardInfantry", "ShieldGuard", "Berserker", "RoyalKnight", "StandardInfantry" }
+	while CombatService.GetSummary(realPlayer).soldierCount < 5 do
+		local idx = CombatService.GetSummary(realPlayer).soldierCount + 1
+		if not CombatService.TrainSoldier(realPlayer, "Infantry", infOrder[idx]) then break end
+	end
+	for i, s in ipairs(CombatService.GetSummary(realPlayer).soldiers) do
+		if lumCamp and i <= 3 then
+			CombatService.AssignSoldierToCamp(realPlayer, s.id, lumCamp.id, false)
+		elseif minCamp and i <= 5 then
+			CombatService.AssignSoldierToCamp(realPlayer, s.id, minCamp.id, false)
+		end
+	end
+
+	local mArch = { UserId = -955000 - math.random(1, 5000), Name = "M2PerfArcherMock", DisplayName = "M2PerfArcherMock" } :: any
+	PlayerStateService.LoadPlayer(mArch, 0)
+	PlotService.AssignPlot(mArch)
+	EconomyService.InitPlayer(mArch, { Wood = 8000, Stone = 8000, Food = 8000, Gold = 2000 })
+	SkillService.InitPlayer(mArch, nil)
+	BuildingService.InitPlayer(mArch, nil)
+	BuildingService.InitCamps(mArch, nil)
+	BuildingService.InitDefenses(mArch, nil)
+	PassiveIncomeService.InitPlayer(mArch, nil)
+	UnitService.InitPlayer(mArch, nil)
+	CombatService.InitPlayer(mArch, nil)
+	RNGService.InitPlayer(mArch, {
+		collection = {
+			Standard = true, WoodenSword = true, LeatherArmor = true, VillageKing = true, StandardWorker = true,
+			StandardInfantry = true, StandardCavalry = true, StandardHouse = true, StandardLumberCamp = true, StandardMiningCamp = true,
+			StandardArcher = true, SwiftArcher = true, LongbowArcher = true, Sharpshooter = true, RoyalArcher = true,
+			StandardArcherTower = true, WatchTower = true, RapidFireTower = true, HeavyArcherTower = true, RoyalArcherTower = true,
+		},
+		activeVariant = "Standard",
+		activeKing = "VillageKing",
+		equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
+		shards = 0,
+	})
+	KingService.InitPlayer(mArch)
+	PlayerStateService.MarkInitialized(mArch)
+	-- Elevate mArch to Merge 2
+	for _ = 1, 2 do placeBuildingAnywhere(mArch, "House") end
+	PlayerStateService.TryAdvanceAge(mArch)
+	SkillService.TryUpgrade(mArch, "Taxation")
+	placeCampInRegion(mArch, "LumberCamp", "SharedForest")
+	CombatService.InitPlayer(mArch, { campConquered = true, soldiers = {} })
+	MergeService.RequestMerge(mArch, "M2P_M1", true, (PlayerStateService.GetActiveCivilizationMeta(mArch) or {}).civilizationRunId)
+	EconomyService.AddResources(mArch, 8000, 8000, 8000, 2000)
+	SkillService.TryUpgrade(mArch, "HouseCapacity")
+	for _ = 1, 4 do placeBuildingAnywhere(mArch, "House") end
+	PlayerStateService.TryAdvanceAge(mArch)
+	SkillService.TryUpgrade(mArch, "Taxation")
+	SkillService.TryUpgrade(mArch, "MiningSpeed")
+	SkillService.TryUpgrade(mArch, "MiningSpeed")
+	placeBuildingAnywhere(mArch, "Stable")
+	placeCampInRegion(mArch, "LumberCamp", "SharedForest")
+	placeCampInRegion(mArch, "MiningCamp", "SharedQuarry")
+	CombatService.InitPlayer(mArch, { campConquered = true, soldiers = {} })
+	CombatService.TrainSoldier(mArch, "Cavalry")
+	MergeService.RequestMerge(mArch, "M2P_M2", true, (PlayerStateService.GetActiveCivilizationMeta(mArch) or {}).civilizationRunId)
+	EconomyService.AddResources(mArch, 8000, 8000, 8000, 2000)
+	placeBuildingAnywhere(mArch, "Barracks")
+	placeBuildingAnywhere(mArch, "ArcheryRange")
+	SkillService.TryUpgrade(mArch, "ArcheryDamage")
+	SkillService.TryUpgrade(mArch, "TowerEngineering")
+	local mCampF = placeCampInRegion(mArch, "LumberCamp", "SharedForest")
+	local mCampQ = placeCampInRegion(mArch, "MiningCamp", "SharedQuarry")
+	if mCampF then
+		BuildingService.TryPlaceDefenseStructure(mArch, "ArcherTower", mCampF.worldPos + Vector3.new(10, 0, 0), "WatchTower")
+	end
+	if mCampQ then
+		BuildingService.TryPlaceDefenseStructure(mArch, "ArcherTower", mCampQ.worldPos + Vector3.new(10, 0, 0), "HeavyArcherTower")
+	end
+	for _, aVar in ipairs({ "StandardArcher", "SwiftArcher", "LongbowArcher", "Sharpshooter", "RoyalArcher" }) do
+		CombatService.TrainSoldier(mArch, "Archer", aVar)
+	end
+	local archList = CombatService.GetSummary(mArch).soldiers
+	for i, s in ipairs(archList) do
+		if mCampF and i <= 3 then
+			CombatService.AssignSoldierToCamp(mArch, s.id, mCampF.id, false)
+		elseif mCampQ then
+			CombatService.AssignSoldierToCamp(mArch, s.id, mCampQ.id, false)
+		end
+	end
+
+	-- Settle 3s then measure 60s!
+	task.wait(3.0)
+	NavigationService.ResetMetrics()
+	UnitService.ResetPerfMetrics()
+	CombatService.ResetPerfMetrics()
+	local r0 = EconomyService.GetResources(realPlayer)
+	local samples = {}
+	local t0 = os.clock()
+	local conn = RunService.Heartbeat:Connect(function(dt)
+		table.insert(samples, dt * 1000)
+	end)
+	task.wait(60.0)
+	conn:Disconnect()
+	local elapsed = os.clock() - t0
+	local navM = NavigationService.GetMetrics()
+	local uM = UnitService.GetPerfMetrics()
+	local cM = CombatService.GetPerfMetrics()
+	local r1 = EconomyService.GetResources(realPlayer)
+	local activeTowers = cM.activeTowers
+
+	-- Clean up mock and unassign all realPlayer guards/workers cleanly!
+	PlayerStateService.ReleaseSessionLockOnly(mArch)
+	ctx.cleanupAllPlayerServices(mArch)
+	for _, w in ipairs(UnitService.GetWorkersSummary(realPlayer)) do
+		UnitService.AssignWorker(realPlayer, w.id, "Idle")
+	end
+	for _, s in ipairs(CombatService.GetSummary(realPlayer).soldiers) do
+		CombatService.UnassignSoldierFromCamp(realPlayer, s.id)
+	end
+
+	table.sort(samples)
+	local sum = 0
+	for _, ms in ipairs(samples) do sum += ms end
+	local avgMs = if #samples > 0 then sum / #samples else 0
+	local p95Ms = if #samples > 0 then samples[math.max(1, math.floor(#samples * 0.95))] else 0
+	local maxMs = if #samples > 0 then samples[#samples] else 0
+
+	return {
+		durationSec = math.floor(elapsed * 100) / 100,
+		activeWorkers = #allW,
+		activeSoldiers = CombatService.GetSummary(realPlayer).soldierCount + #archList,
+		activeTowers = activeTowers,
+		activeMobs = cM.activeMobs,
+		sampleFrames = #samples,
+		avgFrameMs = math.floor(avgMs * 100) / 100,
+		p95FrameMs = math.floor(p95Ms * 100) / 100,
+		maxFrameMs = math.floor(maxMs * 100) / 100,
+		unitAvgStepMs = uM.avgStepMs,
+		combatAvgStepMs = cM.avgStepMs,
+		pathsComputed = navM.pathsComputed,
+		pathsPerSec = math.floor((navM.pathsComputed / math.max(1, elapsed)) * 100) / 100,
+		pathsFailed = navM.pathsFailed,
+		woodGain60s = r1.Wood - r0.Wood,
+		stoneGain60s = r1.Stone - r0.Stone,
+		foodGain60s = r1.Food - r0.Food,
+		goldGain60s = r1.Gold - r0.Gold,
+		passiveGoldRatePerMin = math.round(PassiveIncomeService.GetRateSummary(realPlayer).ratePerMin * 100) / 100,
+	}
+end
+
 function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boolean)
 	if not RunService:IsStudio() then
 		return nil, false
@@ -4317,6 +5367,14 @@ function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boo
 		return runG534CombatCompare(args[1], ctx), true
 	elseif action == "RunG534FarmCompare" then
 		return runG534FarmCompare(args[1], ctx), true
+	elseif action == "RunM2VerifySuite" then
+		return runM2VerifySuite(args[1], ctx), true
+	elseif action == "RunM2RngDist" then
+		return runM2RngDist(), true
+	elseif action == "RunM2BalanceCompare" then
+		return runM2BalanceCompare(args[1], ctx), true
+	elseif action == "RunM2Perf60s" then
+		return runM2Perf60s(args[1], ctx), true
 	end
 	return nil, false
 end

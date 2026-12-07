@@ -384,15 +384,17 @@ function CombatService.SetPlayerFrozen(player: Player, frozen: boolean)
 	frozenUsers[player.UserId] = if frozen then true else nil
 end
 
--- G5.1 / G5.3: Recompute living soldiers' effective stats preserving each soldier's variant bonus (never heals, never double-stacks)
+-- G5.1 / G5.3 / M2.2: Recompute living soldiers' effective stats preserving each soldier's variant bonus (never heals, never double-stacks)
 function CombatService.RefreshSoldierStats(player: Player)
 	for _, s in ipairs(playerSoldiers[player.UserId] or {}) do
 		local stats = ModifierService.GetSoldierEffectiveStats(player, s.unitType, s.soldierVariantId)
 		s.damage = stats.damage
 		s.maxHp = stats.maxHp
 		s.moveSpeed = stats.moveSpeed
+		s.range = stats.range
+		s.attackInterval = stats.attackInterval
 		s.effectiveStats = stats
-		-- Never heal on stat refresh / King swap (G5.3 Section 9)
+		-- Never heal on stat refresh / King swap / Skill upgrade (G5.3 Section 9 / M2.2 Section 16)
 		s.hp = math.min(s.hp, s.maxHp)
 	end
 end
@@ -1423,9 +1425,10 @@ local function stepCombat(dt: number)
 
 		local ownerPlayer = Players:GetPlayerByUserId(tower.ownerUserId)
 		local ownerRef: any = ownerPlayer or { UserId = tower.ownerUserId }
-		local range = ModifierService.GetTowerRange(ownerRef, tower.definitionId)
-		local dmg = ModifierService.GetTowerDamage(ownerRef, tower.definitionId)
-		local interval = ModifierService.GetTowerAttackInterval(ownerRef, tower.definitionId)
+		local tStats = ModifierService.GetTowerEffectiveStats(ownerRef, tower.definitionId, tower.buildingVariantId)
+		local range = tStats.range
+		local dmg = tStats.damage
+		local interval = tStats.attackInterval
 		if range <= 0 or dmg <= 0 then
 			continue
 		end
@@ -1926,6 +1929,8 @@ function CombatService.GetSummary(player: Player)
 			hp = s.hp,
 			maxHp = s.maxHp,
 			damage = s.damage,
+			range = s.range,
+			attackInterval = s.attackInterval,
 			moveSpeed = s.moveSpeed,
 			effectiveStats = s.effectiveStats,
 			pos = s.pos,

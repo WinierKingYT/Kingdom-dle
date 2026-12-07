@@ -544,3 +544,59 @@
 ### G. Client UI, Mobil Üst Bar & Yapılmayan Testler
 - **Client UI:** `TopActionBar` (`7` buton, `606px` toplam genişlik — eski `790px` taşması giderildi), `CollectionPanel` (`6` sekme: `Krallar`, `Ana Bina`, `İşçiler`, `Askerler`, `Binalar`, `Ekipman`), `ArmyPanel` Piyade/Süvari varyant seçicileri, `BuildPanel` Ev/Oduncu/Madenci varyant seçicileri ve canlı `countsByType`/`countsByVariant` doğrulandı. `get_console_output`: **`0` Idle Kingdoms script hatası**.
 - **Yapılmayan Testler & Açık Riskler:** Fare ile manuel UI tıklama QA'sı, gerçek 2 istemcili Test Server, Studio Device Emulator mobil görsel kontrolü ve yayımlanmış sunucu cross-server Teleport doğrulaması yapılmadı. Tüm G5.3/G5.4 oran/maliyet/bonusları `provisional = true` geçici değerlerdir; ucuz banner (`KeepVariant`/`Equipment`) üzerinden duplicate Shard biriktirip yüksek maliyetli varyant açma hızı sonraki denge geçişinde incelenmelidir. Üretim güvenlik bayrakları (`ALLOW_NEW_WORLD_IN_PROD`, `ALLOW_MERGE_IN_PROD`, `ALLOW_ARCHER_TOWER`, `STUDIO_TEST_UNLOCK_BYPASS`) kapalıdır.
+
+---
+
+## 28. M2 Ranged Warfare & Merge Progression Doğrulama Sonuçları (2026-12-07)
+
+### A. Commit Yapısı, Rojo Derleme & Mükerrer Fonksiyon Taraması
+- **M2.0 (`a373e6e`):** `Config.MERGE_TIERS[2]` (geçici Merge 2 gereksinimleri & açılımları), çok seviyeli `MergeService` (`0 → 1 → 2`, `Merge 3` kapalı), `BuildingService.GetPlacedCampCountByType`, `CombatService.GetLivingSoldierCountByType`, `PlayerStateService` `recentTransitionIds` (son 12 geçiş kimliği), veri odaklı `MergePanel` & `ConfirmMergeModal` (`rojo build` OK, `DUP_COUNT=0`).
+- **M2.1 (`a41e980`):** `Config.BUILDINGS.ArcheryRange` (`2×2`, `120W+80S`, `maxCount=1`, `+4` ordu, `MinMerge=2`), `Archer.requiredBuilding = "ArcheryRange"` (eski kayıtlar korunur), `CombatService` menzilli savaş & sınırlı Raycast görüş hattı (`HasRangedLineOfSight`), kozmetik ok ışını, doğal Merge 2 `ArcherTower` erişimi (`rojo build` OK, `DUP_COUNT=0`).
+- **M2.2 (Commit #3):** 5 `Archer` varyantı + `ArcherBanner` (`60W+40S`), 5 `ArcherTower` varyantı + `ArcherTowerBanner` (`70W+50S`), veri odaklı `GetDefaultSoldierVariant`/`GetDefaultBuildingVariant`, `ModifierService` `rangeBonus`/`attackSpeedBonus` & `GetTowerEffectiveStats`, `BuildingService` `DefenseRecord.buildingVariantId` (inşa/kayıt/yükleme/`pendingPlacement`), Military Skill Tree (`ArcheryDamage`, `TowerEngineering`), `CollectionUI` `Okçu (M2)` & `Okçu Kulesi (M2)` alt sekmeleri, `ArmyPanel`/`BuildPanel` varyant seçicileri, `InputController` dinamik kule menzil önizlemesi, M2 test paketleri ve 5 doküman.
+- **Son Derleme & Senkron:** `rojo build default.project.json` → `BUILD_EXIT=0`, 26 Luau scriptinde `DUP_COUNT=0`, Studio Edit Rojo canlı senkronu doğrulandı.
+
+### B. M2 Kabul & Tüm Önceki Regresyon Paketleri — Canlı Studio Play (`236/236` Boolean PASS, `0` Idle Kingdoms Script Hatası)
+- **M2 Kabul Paketi (`RunM2VerifySuite` — Bölüm 19 `M2-01..M2-13`, Bölüm 20 `C01..C15`, Bölüm 23 `C16`):** **30/30 PASS**
+  - `M2_00_prodFlagsClosed`: `ALLOW_NEW_WORLD_IN_PROD = false`, `ALLOW_MERGE_IN_PROD = false`, `ALLOW_ARCHER_TOWER = false`, `STUDIO_TEST_UNLOCK_BYPASS = false`.
+  - `M2_01..M2_13`: `Merge 0 → 1 → 2` zinciri, eksik/bekleyen kamp reddi, 5 karışık Ev + `HeavyCavalry` sayımı, kalıcı koleksiyon & `120` Shard koruması, medeniyet sıfırlaması & eş oyuncu/dünya izolasyonu, eski Merge 1 `transitionId` ve eski `civilizationRunId` reddi, `TransitionPostWriteTimeout` (`Unknown`) kurtarması, `Merge 2 → 3` engeli (`maxTierReached = true`), çıkış-giriş kalıcılığı.
+  - `C01..C16`: `ArcheryRange` kilidi & `+4` kapasite, `ArcheryRange` olmadan Okçu reddi, `ArcherBanner`/`ArcherTowerBanner` Merge 2 kilidi & ücretsiz kule doğurmama, `StandardArcher` RNG'siz erişim, sahip olunmayan varyant reddi, `SwiftArcher` (`0.708 sn`) & `Sharpshooter` (`0.944 sn`) negatif hız formülü, `RoyalArcher` gerçek muhafızlık & menzilli savaş (`firstHitDist = 24.0 stud`, `maxArcherDrift = 0.0 stud`, `killed = true`), katı duvar LoS engeli & dost asker engellememe, ortak `ArcherTower` `2/2` sınırı, `WatchTower` (`28.8` stud) gerçek menzil atışı, `ArcheryDamage`/`TowerEngineering` kapsam izolasyonu & istiflenmeyen canlı güncelleme, eski `Archer`/`ArcherTower` kayıt koruması + standart fallback, yeni varyantların DataStore çıkış-giriş kalıcılığı, ortak ölüm tek ödül, Merge 0 savunmasız kamp non-softlock (`villageGoldRate = 5`, `okVillageGather = true`, `okM0Barracks = true`, `okM0Inf = true`).
+- **Önceki Regresyonlar:** `RunP2VerifySuite`: **19/19 PASS** · `RunP21VerifyPlotAndSaveSafety`: **5/5 PASS** · `RunW4VerifySuite`: **20/20 PASS** *(+1 sayısal alan)* · `RunW5VerifySuite`: **22/22 PASS** · `RunW6VerifySuite`: **36/36 PASS** · `RunM1VerifySuite`: **33/33 PASS** · `RunG5VerifySuite`: **33/33 PASS** · `RunG53VerifySuite`: **18/18 PASS** · `RunG54VerifySuite`: **20/20 PASS**.
+- **Değiştirilen Testler (Bölüm 21):**
+  - `M1-T08` (`T08_merge1CannotMerge2`): `Merge 1 → 2` artık aktif tier olduğu için hem canlı M2 yapılandırmasında eksik gereksinimle reddi (`nextMerge == 2, allMet == false`) hem izole M1-only tier fixture'ında `maxTierReached == true` davranışını doğrulayacak şekilde güncellendi; yeni `Merge 2 → 3` üst sınırı `M2_12_merge3Blocked` ile ayrıca test edilir.
+  - `RunW4VerifySuite` & `RunW4Perf60s`: M2.1 ile `Archer.requiredBuilding = "ArcheryRange"` olduğu için izole test mock'larına `placeBuildingAnywhere(..., "ArcheryRange")` eklendi.
+
+### C. Doğal RNG Dağılımı (10.000 Örnek / Banner — Seed Edilmemiş, `RunM2RngDist`)
+- **`ArcherBanner` (`10.000` örnek, maks sapma `0.59` pp):** `StandardArcher %49.53` (`%50`), `SwiftArcher %27.83` (`%28`), `LongbowArcher %14.97` (`%15`), `Sharpshooter %6.59` (`%6`), `RoyalArcher %1.08` (`%1`).
+- **`ArcherTowerBanner` (`10.000` örnek, maks sapma `0.34` pp):** `StandardArcherTower %49.67` (`%50`), `WatchTower %28.34` (`%28`), `RapidFireTower %14.99` (`%15`), `HeavyArcherTower %6.02` (`%6`), `RoyalArcherTower %0.98` (`%1`).
+
+### D. Kontrollü Denge Ölçümleri (`RunM2BalanceCompare` — Aynı Koşullar, `VillageKing`, `0` Yetenek)
+- **Okçu Varyantları (1v1, `140 HP` Slime, `25 stud` başlangıç mesafesi):**
+  - `StandardArcher` (`12` hasar, `22` menzil, `0.85 sn`, `20W+20F`): İlk vuruş `21.8 stud` → Slime yakınlaşıp öldürdü (`40` hasar, `died = true`; kırılgan temel destek rolü).
+  - `SwiftArcher` (`12` hasar, `22` menzil, `0.708 sn`, `23W+23F`): İlk vuruş `22.0 stud`, TTK `8.58 sn`, alınan hasar `35`.
+  - `Sharpshooter` (`16` hasar, `22` menzil, `0.944 sn`, `30W+30F`): İlk vuruş `22.0 stud`, TTK `8.25 sn`, alınan hasar `35`.
+  - `LongbowArcher` (`12` hasar, `27.5` menzil, `0.85 sn`, `25W+25F`): İlk vuruş `24.0 stud`, TTK `10.00 sn`, alınan hasar **`0`** (Slime aggro dışı menzil avantajı).
+  - `RoyalArcher` (`14` hasar, `26.4` menzil, `0.85 sn`, `35W+35F`): İlk vuruş `24.0 stud`, TTK **`7.83 sn`**, alınan hasar **`0`**.
+- **Okçu Kulesi Varyantları (`120 HP` `CampRaiderQuarry`, `27 stud` başlangıç mesafesi):**
+  - `StandardArcherTower` (`12` hasar, `24.0` menzil, `1.50 sn`, `80W+60S`): İlk vuruş `21.8 stud`, TTK `14.41 sn`, kamp geçici `UnderAttack`.
+  - `WatchTower` (`12` hasar, `28.8` menzil, `1.50 sn`, `92W+69S`): İlk vuruş **`26.8 stud`** (`+5 stud` erken ateş), TTK `13.83 sn`.
+  - `RapidFireTower` (`12` hasar, `24.0` menzil, `1.25 sn`, `100W+75S`): İlk vuruş `21.8 stud`, TTK `12.16 sn`.
+  - `HeavyArcherTower` (`16` hasar, `24.0` menzil, `1.50 sn`, `120W+90S`): İlk vuruş `21.8 stud`, TTK **`11.42 sn`**.
+  - `RoyalArcherTower` (`14` hasar, `28.8` menzil, `1.50 sn`, `140W+105S`): İlk vuruş **`26.8 stud`**, TTK `12.41 sn`.
+
+### E. 60 sn Performans Karşılaştırması (`RunM2Perf60s` vs G5.4 Referansı)
+- **Yük:** `20` karışık işçi + `10` asker (`5` Piyade + `5` Okçu varyantı) + `2` savunma kulesi (`WatchTower` + `HeavyArcherTower`) + aktif LoS/moblar + `6` Lv.3 Ev pasif Gold.
+- **Sonuçlar (`60.01 sn`, `3.597` frame):**
+  - `avgFrameMs = 16.68 ms` *(G5.4: `16.70 ms`)* · `p95FrameMs = 18.04 ms` *(G5.4: `18.10 ms`)* · `maxFrameMs = 39.54 ms` *(G5.4: `47.29 ms`)*
+  - `unitAvgStepMs = 0.151 ms` *(G5.4: `0.180 ms`)* · `combatAvgStepMs = 0.048 ms` *(G5.4: `0.063 ms`)*
+  - `pathsComputed = 257` (`4.28/sn`), **`pathsFailed = 0`** *(G5.4: `257 / 0`)*
+  - 60 sn gerçek kazanç: `Wood +152`, `Stone +97`, `Food +180`, `Gold +107` (`108 Gold/dk` efektif).
+
+### F. Client UI, Denge Açık Notları (Bölüm 23) & Yapılmayan Testler
+- **Client UI:** `TopActionBar` `606px` korundu (`topActionBarPreserved = true`), `BuildArcheryRangeButton`, `ArcherTowerVariantSelectButton`, `ArcherVariantSelectButton`, kaydırılabilir veri odaklı `MergePanel`, `CollectionUI` `Okçu (M2)` / `Okçu Kulesi (M2)` alt sekmeleri ve `SkillTreePanel` `SkillCard_ArcheryDamage` / `SkillCard_TowerEngineering` doğrulandı. `get_console_output`: **`0` Idle Kingdoms script hatası**.
+- **Denge Açık Notları (Bölüm 23 — M2'de revize edilmedi, kayıt altına alındı):**
+  1. Ucuz banner (`KeepVariantBanner`/`EquipmentBanner`) duplicate Shard arbitrajı ile yüksek maliyetli varyant açma hızı.
+  2. İlk ve ikinci Merge'e doğal (seed edilmemiş) erişim süresi.
+  3. Savunmasız açık dünya kampının `CampRaider` altında `~59/60 sn` üretim dışı kalması (Merge 0 köy üretimi, pasif Gold ve Piyade toparlanmasının kilitlenmediği `C16` ile doğrulandı).
+  4. RNG uzmanlıklarının maliyet/fayda oranı (özellikle `LongbowArcher`/`RoyalArcher` aggro-dışı 0 hasar avantajı).
+  5. Piyade, Süvari ve Okçu arasındaki görev dağılımı (tek başına `StandardArcher`'ın `140 HP` Slime karşısında ölerek Piyade/Süvari ön hattına ihtiyaç duyması).
+- **Yapılmayan Testler:** Fare tıklamasıyla manuel UI QA, gerçek 2 istemcili Test Server, Studio Device Emulator mobil görsel doğrulama ve yayımlanmış çok sunuculu Teleport doğrulaması yapılmadı. Üretim güvenlik bayrakları kapalıdır.

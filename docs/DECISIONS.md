@@ -304,3 +304,19 @@
   1. **İdempotent Ödül & Kalıcı Cooldown:** `PersistentProfile` geriye uyumlu olarak `highestTowerFloor`, `encounterFirstClears`, `recentRewardIds` (son `32` ödül kimliği) ve `encounterCooldowns` (`os.time() + 120`) alanlarıyla genişletildi. Encounter düşmanları açık dünya ganimeti düşürmez; tamamlama ödülü yalnızca `RewardPending → Rewarded` yolundan oturum, `CivilizationRunId`/`civGen` ve `rewardId` doğrulamasıyla tek kez verilir.
   2. **Kalıcılık Sınırı (Açık Risk):** Tamamlama sonrası tek oyuncu kaydına mevcut `PlayerStateService.SavePlayer(player, false)` (`UpdateAsync`) tetiklenir. `UpdateAsync` dönmeden hemen önce sunucu ani çökmesi durumunda bellekte verilen ödül ile DataStore kaydı arasında dar bir tutarsızlık penceresi teorik olarak kalır; büyük yeni transaction motoru yazılmadı ve tüm üretim güvenlik bayrakları (`ALLOW_NEW_WORLD_IN_PROD`, `ALLOW_MERGE_IN_PROD`, `ALLOW_ARCHER_TOWER`, `STUDIO_TEST_UNLOCK_BYPASS`) kapalı tutuldu.
   3. **Shard Arbitrajı Denge Notu:** Geçici değerlerle `BanditHideout` tekrarı `15 Shard / ~2.5 dk` (`~6.0 Shard/dk`), `BattleTower` tekrarı `5 Shard / ~2.75 dk` (`~1.82 Shard/dk`) üretmektedir. Sonraki denge revizyonunda `BanditHideout` tekrar Shard miktarı (ör. ilk temizleme `15`, tekrar `5–8`) canlı veriye göre gözden geçirilmelidir.
+
+## DEC-043: G6.4 Encounter Ödül Geri Alma, Deterministik Ganimet & Ayrı Üretim Kapısı
+- **Tarih:** 2026-12-08
+- **Kararlar:**
+  1. **Ayrı Üretim Kapısı:** `Config.WORLD_SESSION.ALLOW_ENCOUNTERS_IN_PROD = false` eklendi; Encounter erişimi artık Merge/NewWorld bayraklarına dolaylı güvenmek yerine doğrudan `EncounterService.IsEncountersAllowed()` ile sunucuda kapatılır.
+  2. **Deterministik Ganimet & Geri Alma:** `RNGService.PreviewMobLoot` / `ApplyPreRolledLoot` ile ganimet seçimi `rewardId` bazında önbelleğe alınır (tekrar denemede yeniden zar atılmaz); kısmi hatada cüzdan, profil ve RNG durumu tamamen geri alınır ve `rewardId` işlenmiş sayılmaz.
+  3. **Kayıt Doğrulaması & Cooldown Kapanışı:** `SavePlayer` başarısız/belirsiz olursa `VerifyAuthoritativeRecord` ile kontrol edilir; doğrulanmadan `"Rewarded"` bildirilmez (`"RewardPending"` kalır). Kule kat ödülü kazanıldığında erken çıkış, ölüm ve bağlantı kopması dahil tüm çıkışlarda `120 sn` cooldown uygulanır.
+  4. **Çözülemeyen Kalıcılık Riski:** Büyük dağıtık transaction motoru eklenmedi; `SavePlayer` (`UpdateAsync`) çağrısı tamamlanmadan anlık sunucu çökmesinde bellekte verilen geçici kaynaklarla DataStore arasında tutarsızlık riski nedeniyle `ALLOW_ENCOUNTERS_IN_PROD = false` korunur.
+
+## DEC-044: G7.0–G7.3 Veri Odaklı Kaynak Kataloğu, Ticaret Merkezi, Demir Çağı & Üretim Zinciri
+- **Tarih:** 2026-12-08
+- **Kararlar:**
+  1. **Birleşik `MinAge + MinMerge` & Genel Kaynaklar:** `Config.RESOURCES` + genel `EconomyService` (`Wood`, `Stone`, `Food`, `Gold`, `IronOre`, `Iron`) eski kayıtlarla geriye uyumludur (`0` varsayılan). `BuildingService`, `SkillService`, `RNGService` ve `ResourceService` `minAge` ve `minMerge` birlikte tanımlandığında ikisini de doğrular.
+  2. **Çakışmasız `IronMine` Konumu:** `[-72, 72] × [-168, -114]` kuzey koridoru 4 plot, korunan yollar, `SharedForest`, `SharedQuarry` ve Encounter arenalarıyla sıfır çakışmalı ve mevcut `[-180, +180]` navigasyon sınırları içindedir.
+  3. **Madencilik Bonus Kapsamı:** `MiningSpeed`, `IronExtraction`, `MinerKing`/`RoyalKing` ve `ExpertMiner`/`MasterWorker` `IronOre`'a uygulanır; odunculuk bonusları (`WoodGatherSpeed`, `ForestKing`, `SwiftLumberjack`) kesinlikle dışlanır.
+  4. **Döngüsüz Açılım & Arbitraj:** Çağ 3, `IronMiningCamp`, `IronSmelter` ve `IronExtraction` Demir/Cevher gerektirmez; `Market` (`buy = 2× sell`) ve `SmeltIron` (`6.40G` girdi alımı → `2.00G` Demir satışı) sıfır sonsuz Altın arbitrajı üretir. `ProductionService` tek merkezi `0.5 sn` döngüyle çalışır, offline işlenmiş üretim kapalıdır ve eski medeniyet callback'leri `sourceCivRunId`/`civGen` ile reddedilir.

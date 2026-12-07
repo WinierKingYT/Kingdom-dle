@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local ContentCatalog = require(Shared:WaitForChild("ContentCatalog"))
 local EncounterCatalog = require(Shared:WaitForChild("EncounterCatalog"))
+local RecipeCatalog = require(Shared:WaitForChild("RecipeCatalog"))
 local UnitCommands = require(Shared:WaitForChild("UnitCommands"))
 
 local PlotService = require(script.Parent.PlotService)
@@ -27,6 +28,8 @@ local NavigationService = require(script.Parent.NavigationService)
 local WorldSessionService = require(script.Parent.WorldSessionService)
 local MergeService = require(script.Parent.MergeService)
 local EncounterService = require(script.Parent.EncounterService)
+local TradeService = require(script.Parent.TradeService)
+local ProductionService = require(script.Parent.ProductionService)
 
 local StudioTestSuite = {}
 
@@ -6077,6 +6080,263 @@ local function runG6VerifySuite(player: Player)
 	return results
 end
 
+-- G6.4 Reward Safety & G7 Ages / Resource / Market / Iron Age / Production / Tech Verification Suite (Studio-only)
+local function runG7VerifySuite(_player: Player)
+	local results: { [string]: any } = {}
+	local function setPass(key: string, cond: boolean, detail: any?)
+		results[key] = cond == true
+		if detail ~= nil then
+			results[key .. "_detail"] = detail
+		end
+	end
+
+	-- G7_00: All 5 production safety flags strictly closed (including G6.4 ALLOW_ENCOUNTERS_IN_PROD)
+	setPass("G7_00_allProdFlagsClosed",
+		Config.WORLD_SESSION.ALLOW_NEW_WORLD_IN_PROD == false
+		and Config.WORLD_SESSION.ALLOW_MERGE_IN_PROD == false
+		and Config.WORLD_SESSION.ALLOW_ENCOUNTERS_IN_PROD == false
+		and Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER == false
+		and Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS == false
+	)
+
+	local testUid = -97001
+	local mockP: any = { UserId = testUid, Name = "G7MockPlayer", DisplayName = "G7MockPlayer" }
+	local function teardownG7Mock()
+		EncounterService.SetStudioRewardFaultInjector(nil)
+		EncounterService.CleanupPlayer(mockP)
+		TradeService.CleanupPlayer(mockP)
+		ProductionService.CleanupPlayer(mockP)
+		WorldSessionService.CleanupPlayer(mockP)
+		PassiveIncomeService.CleanupPlayer(mockP)
+		KingService.CleanupPlayer(mockP)
+		RNGService.CleanupPlayer(mockP)
+		SkillService.CleanupPlayer(mockP)
+		CombatService.CleanupPlayer(mockP)
+		UnitService.CleanupPlayer(mockP)
+		BuildingService.CleanupPlayer(mockP)
+		EconomyService.CleanupPlayer(mockP)
+		PlotService.ReleasePlot(mockP)
+		PlayerStateService.CleanupPlayer(mockP)
+	end
+
+	local okSuite, errSuite = pcall(function()
+		teardownG7Mock()
+		local stLoad = PlayerStateService.LoadPlayer(mockP, 0)
+		PlayerStateService.MarkTestSession(mockP)
+		local plot = PlotService.AssignPlot(mockP)
+		EconomyService.InitPlayer(mockP, { Wood = 5000, Stone = 5000, Food = 5000, Gold = 2000 })
+		SkillService.InitPlayer(mockP, {})
+		BuildingService.InitPlayer(mockP, {
+			{ definitionId = "House", buildingVariantId = "StandardHouse", gx = 5, gz = 7, level = 1 },
+			{ definitionId = "House", buildingVariantId = "StandardHouse", gx = 6, gz = 7, level = 1 },
+			{ definitionId = "House", buildingVariantId = "StandardHouse", gx = 7, gz = 7, level = 1 },
+		})
+		BuildingService.InitCamps(mockP, {})
+		BuildingService.InitDefenses(mockP, {})
+		PassiveIncomeService.InitPlayer(mockP, { fractionalGold = 0 })
+		ProductionService.InitPlayer(mockP, {})
+		UnitService.InitPlayer(mockP, {})
+		CombatService.InitPlayer(mockP, { campConquered = false, soldiers = {} })
+		RNGService.InitPlayer(mockP, nil)
+		KingService.InitPlayer(mockP)
+		PlayerStateService.MarkInitialized(mockP)
+		assert(stLoad == "Loaded" or stLoad == "NewPlayer", "LoadPlayer failed")
+		assert(plot ~= nil, "Plot missing")
+
+		-- G7_01: Generalized Wallet validation (IronOre/Iron valid; unknown/neg/NaN/Inf rejected; atomic spend)
+		local okAddIron = EconomyService.AddResources(mockP, { IronOre = 25, Iron = 10 })
+		local okUnknown = EconomyService.AddResources(mockP, { Mythril = 5 })
+		local okNeg = EconomyService.TrySpend(mockP, { IronOre = -1 })
+		local okNaN = EconomyService.TrySpend(mockP, { Iron = 0 / 0 })
+		local okInf = EconomyService.TrySpend(mockP, { Wood = math.huge })
+		local okAtomicFail = EconomyService.TrySpend(mockP, { Wood = 10, Iron = 9999 })
+		local rSnap1 = EconomyService.GetResources(mockP)
+		setPass("G7_01_walletValidationAndAtomicSpend",
+			okAddIron == true and rSnap1.IronOre == 25 and rSnap1.Iron == 10
+			and okUnknown == false and okNeg == false and okNaN == false and okInf == false
+			and okAtomicFail == false and rSnap1.Wood == 5000
+		)
+
+		-- G7_02: Legacy v7 save migration loads without IronOre/Iron (defaults to 0, preserves existing)
+		local migOut, migErr = PlayerStateService.MigrateSavePreview({
+			schemaVersion = 7,
+			persistentProfile = { mergeCount = 1, playerLevel = 4, permanentUnlocks = {} },
+			activeCivilization = { age = 2, resources = { Wood = 111, Stone = 222, Food = 333, Gold = 444 } },
+		})
+		setPass("G7_02_legacyMigrationDefaultsNewResources",
+			migErr == nil and migOut ~= nil
+			and migOut.activeCivilization.resources.Wood == 111
+			and migOut.activeCivilization.resources.Gold == 444
+			and migOut.activeCivilization.resources.IronOre == 0
+			and migOut.activeCivilization.resources.Iron == 0
+			and type(migOut.activeCivilization.productionJobs) == "table"
+		)
+
+		-- G7_03: Unified MinAge + MinMerge check & unauthorized IronOre gathering rejected before Age 3
+		local okMarketAge1 = BuildingService.TryPlaceBuilding(mockP, "Market", 2, 5)
+		local okSmelterAge1 = BuildingService.TryPlaceBuilding(mockP, "IronSmelter", 2, 5)
+		local okTechAge1 = SkillService.TryUpgrade(mockP, "IronExtraction")
+		local okIronNodeAccessAge1 = ResourceService.CanPlayerAccessResourceType(mockP, "IronOre")
+		local okDualCheck = BuildingService.CheckUnlockAccess(mockP, { id = "DualTest", unlockRequirements = { minAge = 2, minMerge = 1 } })
+		setPass("G7_03_minAgeAndMinMergeGating",
+			okMarketAge1 == false and okSmelterAge1 == false and okTechAge1 == false
+			and okIronNodeAccessAge1 == false and okDualCheck == false
+		)
+
+		-- Advance to Age 2 + duplicate/stale age advance protection
+		local metaCiv = PlayerStateService.GetActiveCivilizationMeta(mockP)
+		local cid1 = metaCiv and metaCiv.civilizationRunId
+		local okAge2 = PlayerStateService.TryAdvanceAge(mockP, 1, cid1)
+		local okAge2Dup = PlayerStateService.TryAdvanceAge(mockP, 1, cid1) -- Duplicate must NOT double-spend!
+		local okAge2Stale = PlayerStateService.TryAdvanceAge(mockP, 2, "Civ_STALE_FAKE")
+
+		-- G7_04: Market placement (Age 2) & NPC Trade security (no-Market reject, Buy/Sell, Age 3 Iron gate, duplicate requestId, no arbitrage)
+		local okTradeNoMarket = TradeService.ExecuteTrade(mockP, "Sell", "Wood", 1, "TR_NO_MKT", cid1, true)
+		local okPlaceMarket = BuildingService.TryPlaceBuilding(mockP, "Market", 2, 5)
+		local gBeforeSell = EconomyService.GetResource(mockP, "Gold")
+		local wBeforeSell = EconomyService.GetResource(mockP, "Wood")
+		local okSellWood = TradeService.ExecuteTrade(mockP, "Sell", "Wood", 2, "TR_SELL_1", cid1, true) -- -20W, +8G
+		local okSellDup = TradeService.ExecuteTrade(mockP, "Sell", "Wood", 2, "TR_SELL_1", cid1, true)
+		local okBuyWood = TradeService.ExecuteTrade(mockP, "Buy", "Wood", 2, "TR_BUY_1", cid1, true) -- -16G, +20W
+		local gAfterRoundTrip = EconomyService.GetResource(mockP, "Gold")
+		local wAfterRoundTrip = EconomyService.GetResource(mockP, "Wood")
+		local okTradeIronAge2 = TradeService.ExecuteTrade(mockP, "Sell", "IronOre", 1, "TR_IRON_A2", cid1, true)
+		setPass("G7_04_marketAndTradeSecurity",
+			okAge2 == true and okAge2Dup == false and okAge2Stale == false
+			and okTradeNoMarket == false and okPlaceMarket == true
+			and okSellWood == true and okSellDup == false and okBuyWood == true
+			and wAfterRoundTrip == wBeforeSell and gAfterRoundTrip == (gBeforeSell - 8) -- Round-trip strictly loses Gold!
+			and okTradeIronAge2 == false
+		)
+
+		-- G7_05: Age 2 -> Age 3 requirements (MiningCamp, WorkerCarryCapacity Lv.2, Taxation Lv.1, 3 Houses, Market, cost)
+		local okAge3Missing = PlayerStateService.TryAdvanceAge(mockP, 2, cid1) -- Missing MiningCamp & skills
+		SkillService.TryUpgrade(mockP, "WorkerCarryCapacity")
+		SkillService.TryUpgrade(mockP, "WorkerCarryCapacity")
+		SkillService.TryUpgrade(mockP, "Taxation")
+		local quarrySpot = findFreeSpotInRegion("SharedQuarry", 132, -24) or Vector3.new(132, 0.5, -24)
+		local okMCamp = BuildingService.TryPlaceWorldCamp(mockP, "MiningCamp", quarrySpot)
+		local okAge3 = PlayerStateService.TryAdvanceAge(mockP, 2, cid1)
+		local okAge4 = PlayerStateService.TryAdvanceAge(mockP, 3, cid1) -- Age 4 blocked
+		setPass("G7_05_age3ProgressionAndAge4Blocked",
+			okAge3Missing == false and okMCamp == true and okAge3 == true
+			and PlayerStateService.GetAge(mockP) == 3 and okAge4 == false
+		)
+
+		-- G7_06: IronMine access, IronOre Trade unlocked at Age 3, IronMiningCamp placement & IronOre gather modifier isolation (no Wood bonus leak)
+		local ironAccessAge3 = ResourceService.CanPlayerAccessResourceType(mockP, "IronOre")
+		local okTradeIronAge3 = TradeService.ExecuteTrade(mockP, "Sell", "IronOre", 1, "TR_IRON_A3", cid1, true)
+		local ironSpot = findFreeSpotInRegion("IronMine", 0, -138) or Vector3.new(0, 0.5, -138)
+		local okIronCamp = BuildingService.TryPlaceWorldCamp(mockP, "IronMiningCamp", ironSpot)
+		local ironTimeBase = ModifierService.GetWorkerGatherTime(mockP, "IronOre", "StandardWorker", nil, nil)
+		SkillService.TryUpgrade(mockP, "WoodGatherSpeed") -- Wood skill MUST NOT affect IronOre!
+		local ironTimeAfterWoodSkill = ModifierService.GetWorkerGatherTime(mockP, "IronOre", "StandardWorker", nil, nil)
+		local ironTimeExpert = ModifierService.GetWorkerGatherTime(mockP, "IronOre", "ExpertMiner", nil, nil)
+		setPass("G7_06_ironMineCampAndBonusIsolation",
+			ironAccessAge3 == true and okTradeIronAge3 == true and okIronCamp == true
+			and math.abs(ironTimeBase - 5.0) < 0.01
+			and math.abs(ironTimeAfterWoodSkill - ironTimeBase) < 0.01 -- WoodGatherSpeed isolated!
+			and ironTimeExpert < ironTimeBase -- ExpertMiner applies to IronOre!
+		)
+
+		-- G7_07: IronSmelter production rules (insufficient inputs reject, single consume, pause/resume progress preservation, single output, reload safety)
+		local okPlaceSmelter = BuildingService.TryPlaceBuilding(mockP, "IronSmelter", 2, 8)
+		local smelters = BuildingService.GetPlayerBuildingsByDef(mockP, "IronSmelter")
+		local smelterId = smelters[1] and smelters[1].id
+		-- Drain IronOre to 0 -> start must fail cleanly
+		local curOre = EconomyService.GetResource(mockP, "IronOre")
+		if curOre > 0 then EconomyService.TrySpend(mockP, { IronOre = curOre }) end
+		local okStartNoInput = if smelterId then ProductionService.StartJob(mockP, smelterId, "SmeltIron") else false
+		-- Add exact inputs for 1 craft (3 IronOre + 2 Wood)
+		EconomyService.AddResources(mockP, { IronOre = 3 })
+		local woodBeforeStart = EconomyService.GetResource(mockP, "Wood")
+		local ironBeforeStart = EconomyService.GetResource(mockP, "Iron")
+		local okStartJob = if smelterId then ProductionService.StartJob(mockP, smelterId, "SmeltIron") else false
+		local oreAfterStart = EconomyService.GetResource(mockP, "IronOre")
+		local woodAfterStart = EconomyService.GetResource(mockP, "Wood")
+		-- Re-starting while Processing must NOT consume again or grant free Iron
+		local okRestartSame = if smelterId then ProductionService.StartJob(mockP, smelterId, "SmeltIron") else false
+		-- Step 4s, Pause, step 5s while paused (progress frozen), Resume, serialize & reload (no double consume), step remaining 6s -> +1 Iron
+		ProductionService.StepForTest(mockP, 4.0)
+		local okPause = if smelterId then ProductionService.PauseJob(mockP, smelterId) else false
+		ProductionService.StepForTest(mockP, 5.0)
+		local ironWhilePaused = EconomyService.GetResource(mockP, "Iron")
+		local okResume = if smelterId then ProductionService.ResumeJob(mockP, smelterId) else false
+		local serJobs = ProductionService.Serialize(mockP)
+		ProductionService.InitPlayer(mockP, serJobs) -- Simulated reload mid-job
+		ProductionService.StepForTest(mockP, 6.5)
+		local ironAfterComplete = EconomyService.GetResource(mockP, "Iron")
+		setPass("G7_07_productionCyclePauseReloadSafety",
+			okPlaceSmelter == true and smelterId ~= nil
+			and okStartNoInput == false and okStartJob == true and okRestartSame == true
+			and oreAfterStart == 0 and woodAfterStart == (woodBeforeStart - 2)
+			and okPause == true and ironWhilePaused == ironBeforeStart and okResume == true
+			and ironAfterComplete == (ironBeforeStart + 1)
+		)
+
+		-- G7_08: Age 3 Technologies (IronExtraction, SmeltingEfficiency, SmelterCapacity 2 -> 3 -> 4)
+		EconomyService.AddResources(mockP, { Iron = 50, Wood = 500, Stone = 500, Gold = 500 })
+		local durBeforeTech = ProductionService.GetEffectiveDuration(mockP, "SmeltIron")
+		local capBeforeTech = BuildingService.GetBuildingLimit(mockP, "IronSmelter")
+		local okIronExt = SkillService.TryUpgrade(mockP, "IronExtraction")
+		local okSmeltEff = SkillService.TryUpgrade(mockP, "SmeltingEfficiency")
+		local okSmeltCap1 = SkillService.TryUpgrade(mockP, "SmelterCapacity")
+		local okSmeltCap2 = SkillService.TryUpgrade(mockP, "SmelterCapacity")
+		local durAfterTech = ProductionService.GetEffectiveDuration(mockP, "SmeltIron")
+		local capAfterTech = BuildingService.GetBuildingLimit(mockP, "IronSmelter")
+		local ironTimeAfterTech = ModifierService.GetWorkerGatherTime(mockP, "IronOre", "StandardWorker", nil, nil)
+		setPass("G7_08_age3TechnologiesAndCapacity",
+			okIronExt == true and okSmeltEff == true and okSmeltCap1 == true and okSmeltCap2 == true
+			and durBeforeTech == 10.0 and durAfterTech < 10.0
+			and capBeforeTech == 2 and capAfterTech == 4
+			and ironTimeAfterTech < ironTimeBase
+		)
+
+		-- G7_09: G6.4 Encounter reward partial failure rolls back cleanly & keeps rewardId un-marked + deterministic loot retry
+		local shardsBeforeFault = RNGService.GetSummary(mockP).shards
+		local fakeRun: any = {
+			encounterRunId = "Enc_G64_Fault",
+			rewardId = "Rew_G64_Fault_1",
+			ownerUserId = testUid,
+			sourceCivRunId = cid1,
+			sourceCivGen = PlayerStateService.GetCivGeneration(mockP),
+			encounterId = "BanditHideout",
+			rolledLootByRewardId = {},
+		}
+		EncounterService.SetStudioRewardFaultInjector(function(phase: string, _p: Player)
+			if phase == "CompletionRewardPostMutate" then error("G6.4 injected partial failure") end
+		end)
+		local okFaultGrant = EncounterService.GrantCompletionRewardForRun(mockP, fakeRun)
+		local shardsAfterRollback = RNGService.GetSummary(mockP).shards
+		local rewMarkedAfterRollback = PlayerStateService.HasProcessedRewardId(mockP, fakeRun.rewardId)
+		-- Retry without fault: succeeds using cached deterministic loot & blocks second retry
+		EncounterService.SetStudioRewardFaultInjector(nil)
+		local okRetryGrant = EncounterService.GrantCompletionRewardForRun(mockP, fakeRun)
+		local okSecondRetry = EncounterService.GrantCompletionRewardForRun(mockP, fakeRun)
+		setPass("G7_09_g64RewardRollbackAndDeterministicRetry",
+			okFaultGrant == false and shardsAfterRollback == shardsBeforeFault and rewMarkedAfterRollback == false
+			and okRetryGrant == true and okSecondRetry == false
+		)
+
+		-- G7_10: NewWorld / Merge resets Age -> 1, IronOre/Iron -> 0, productionJobs -> {}, while preserving PersistentProfile
+		local okNwReset = WorldSessionService.RequestNewWorld(mockP, "G7_TR_RESET", true, "NewWorld")
+		local resAfterNw = EconomyService.GetResources(mockP)
+		local jobsAfterNw = ProductionService.Serialize(mockP)
+		setPass("G7_10_transitionResetsAgeIronAndProduction",
+			okNwReset == true
+			and PlayerStateService.GetAge(mockP) == 1
+			and resAfterNw.IronOre == 0 and resAfterNw.Iron == 0
+			and #jobsAfterNw == 0
+		)
+	end)
+
+	teardownG7Mock()
+	if not okSuite then
+		results._suiteError = tostring(errSuite)
+	end
+	return results
+end
+
 function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boolean)
 	if not RunService:IsStudio() then
 		return nil, false
@@ -6139,6 +6399,8 @@ function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boo
 		return runM3RngDist(), true
 	elseif action == "RunG6VerifySuite" then
 		return runG6VerifySuite(args[1]), true
+	elseif action == "RunG7VerifySuite" then
+		return runG7VerifySuite(args[1]), true
 	end
 	return nil, false
 end

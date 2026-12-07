@@ -39,6 +39,10 @@ local startEncounterFunc = Remotes:WaitForChild("StartEncounter") :: RemoteFunct
 local advanceEncounterStageFunc = Remotes:WaitForChild("AdvanceEncounterStage") :: RemoteFunction
 local leaveEncounterFunc = Remotes:WaitForChild("LeaveEncounter") :: RemoteFunction
 local requestEncounterStateFunc = Remotes:WaitForChild("RequestEncounterState") :: RemoteFunction
+local executeTradeFunc = Remotes:WaitForChild("ExecuteTrade") :: RemoteFunction
+local startProductionJobFunc = Remotes:WaitForChild("StartProductionJob") :: RemoteFunction
+local pauseProductionJobFunc = Remotes:WaitForChild("PauseProductionJob") :: RemoteFunction
+local resumeProductionJobFunc = Remotes:WaitForChild("ResumeProductionJob") :: RemoteFunction
 local campAdjustWorkerFunc = Remotes:WaitForChild("CampAdjustWorker") :: RemoteFunction
 local campAdjustGuardFunc = Remotes:WaitForChild("CampAdjustGuard") :: RemoteFunction
 local toggleCampActiveFunc = Remotes:WaitForChild("ToggleCampActive") :: RemoteFunction
@@ -416,6 +420,230 @@ encounterToggleBtn.Activated:Connect(function()
 	if encounterPanel.Visible then
 		pcall(function() requestEncounterStateFunc:InvokeServer() end)
 	end
+end)
+
+-- G7.3 Minimal Trade Center (Market), Iron Age Buildings & Production Panel (no HUD redesign)
+local tradeProdToggleBtn = Instance.new("TextButton")
+tradeProdToggleBtn.Name = "TradeProdToggleButton"
+tradeProdToggleBtn.LayoutOrder = 10
+tradeProdToggleBtn.Size = UDim2.new(0, 68, 0, 32)
+tradeProdToggleBtn.BackgroundColor3 = Color3.fromRGB(168, 122, 42)
+tradeProdToggleBtn.TextColor3 = Color3.fromRGB(255, 248, 224)
+tradeProdToggleBtn.Font = Enum.Font.GothamBold
+tradeProdToggleBtn.TextSize = 11
+tradeProdToggleBtn.Text = "Ticaret"
+tradeProdToggleBtn.Parent = topActionBar
+addCorner(tradeProdToggleBtn, 8)
+
+local tradeProdPanel = Instance.new("Frame")
+tradeProdPanel.Name = "TradeProdPanel"
+tradeProdPanel.Size = UDim2.new(0, 340, 0, 410)
+tradeProdPanel.Position = UDim2.new(1, -352, 0, 104)
+tradeProdPanel.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
+tradeProdPanel.BackgroundTransparency = 0.08
+tradeProdPanel.Visible = false
+tradeProdPanel.Parent = screenGui
+addCorner(tradeProdPanel, 10)
+
+local tpHeader = Instance.new("TextLabel")
+tpHeader.Size = UDim2.new(1, -16, 0, 22)
+tpHeader.Position = UDim2.new(0, 8, 0, 6)
+tpHeader.BackgroundTransparency = 1
+tpHeader.TextXAlignment = Enum.TextXAlignment.Left
+tpHeader.Font = Enum.Font.GothamBold
+tpHeader.TextSize = 12
+tpHeader.TextColor3 = Color3.fromRGB(255, 232, 168)
+tpHeader.Text = "Ticaret Merkezi · Demir Çağı & Üretim"
+tpHeader.Parent = tradeProdPanel
+
+local buildMarketBtn = Instance.new("TextButton")
+buildMarketBtn.Name = "BuildMarketButton"
+buildMarketBtn.Size = UDim2.new(0.47, 0, 0, 26)
+buildMarketBtn.Position = UDim2.new(0, 8, 0, 32)
+buildMarketBtn.BackgroundColor3 = Color3.fromRGB(178, 132, 42)
+buildMarketBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+buildMarketBtn.Font = Enum.Font.GothamBold
+buildMarketBtn.TextSize = 10
+buildMarketBtn.Text = "Market (100O,60T · Ç2)"
+buildMarketBtn.Parent = tradeProdPanel
+addCorner(buildMarketBtn, 6)
+buildMarketBtn.Activated:Connect(function()
+	buildModeEvent:Fire("Market")
+	feedbackEvent:Fire({ ok = true, text = "Köyde 2×2 boş alana Ticaret Merkezi yerleştirmek için tıkla (Çağ 2)" })
+end)
+
+local buildSmelterBtn = Instance.new("TextButton")
+buildSmelterBtn.Name = "BuildIronSmelterButton"
+buildSmelterBtn.Size = UDim2.new(0.47, 0, 0, 26)
+buildSmelterBtn.Position = UDim2.new(0.51, 0, 0, 32)
+buildSmelterBtn.BackgroundColor3 = Color3.fromRGB(142, 82, 54)
+buildSmelterBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+buildSmelterBtn.Font = Enum.Font.GothamBold
+buildSmelterBtn.TextSize = 10
+buildSmelterBtn.Text = "Eritme Tesisi (Ç3)"
+buildSmelterBtn.Parent = tradeProdPanel
+addCorner(buildSmelterBtn, 6)
+buildSmelterBtn.Activated:Connect(function()
+	buildModeEvent:Fire("IronSmelter")
+	feedbackEvent:Fire({ ok = true, text = "Köyde 2×2 alana Demir Eritme Tesisi yerleştirmek için tıkla (Çağ 3)" })
+end)
+
+local buildIronCampBtn = Instance.new("TextButton")
+buildIronCampBtn.Name = "BuildIronMiningCampButton"
+buildIronCampBtn.Size = UDim2.new(1, -16, 0, 24)
+buildIronCampBtn.Position = UDim2.new(0, 8, 0, 62)
+buildIronCampBtn.BackgroundColor3 = Color3.fromRGB(118, 76, 58)
+buildIronCampBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+buildIronCampBtn.Font = Enum.Font.GothamBold
+buildIronCampBtn.TextSize = 10
+buildIronCampBtn.Text = "Demir Madeni Kampı (100O,80T,40A · Demir Madeni · Ç3)"
+buildIronCampBtn.Parent = tradeProdPanel
+addCorner(buildIronCampBtn, 6)
+buildIronCampBtn.Activated:Connect(function()
+	buildModeEvent:Fire({ defId = "IronMiningCamp" })
+	feedbackEvent:Fire({ ok = true, text = "Demir Madeni bölgesine Demir Madeni Kampı yerleştirmek için tıkla (Çağ 3)" })
+end)
+
+local tradeRowsContainer = Instance.new("Frame")
+tradeRowsContainer.Size = UDim2.new(1, -16, 0, 140)
+tradeRowsContainer.Position = UDim2.new(0, 8, 0, 92)
+tradeRowsContainer.BackgroundTransparency = 1
+tradeRowsContainer.Parent = tradeProdPanel
+
+local TRADE_UI_ORDER = {
+	{ id = "Wood", label = "Odun", sell = 4, buy = 8 },
+	{ id = "Stone", label = "Taş", sell = 5, buy = 10 },
+	{ id = "Food", label = "Gıda", sell = 3, buy = 6 },
+	{ id = "IronOre", label = "D.Cevher", sell = 8, buy = 16 },
+	{ id = "Iron", label = "Demir", sell = 20, buy = 40 },
+}
+for i, tr in ipairs(TRADE_UI_ORDER) do
+	local y = (i - 1) * 28
+	local rl = Instance.new("TextLabel")
+	rl.Size = UDim2.new(0, 118, 0, 24)
+	rl.Position = UDim2.new(0, 0, 0, y)
+	rl.BackgroundTransparency = 1
+	rl.TextXAlignment = Enum.TextXAlignment.Left
+	rl.Font = Enum.Font.GothamSemibold
+	rl.TextSize = 11
+	rl.TextColor3 = Color3.fromRGB(232, 238, 248)
+	rl.Text = string.format("%s (10x)", tr.label)
+	rl.Parent = tradeRowsContainer
+
+	local sellBtn = Instance.new("TextButton")
+	sellBtn.Name = "TradeSell_" .. tr.id
+	sellBtn.Size = UDim2.new(0, 98, 0, 24)
+	sellBtn.Position = UDim2.new(0, 120, 0, y)
+	sellBtn.BackgroundColor3 = Color3.fromRGB(54, 142, 82)
+	sellBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	sellBtn.Font = Enum.Font.GothamBold
+	sellBtn.TextSize = 10
+	sellBtn.Text = string.format("Sat (+%dA)", tr.sell)
+	sellBtn.Parent = tradeRowsContainer
+	addCorner(sellBtn, 5)
+	sellBtn.Activated:Connect(function()
+		local reqId = HttpService:GenerateGUID(false)
+		local cid = currentState and currentState.worldSession and currentState.worldSession.civilizationRunId or nil
+		local ok, res = pcall(function() return executeTradeFunc:InvokeServer("Sell", tr.id, 1, reqId, cid) end)
+		feedbackEvent:Fire({ ok = ok and res and res.ok, text = (ok and res and res.ok and string.format("10 %s satıldı (+%d Altın)", tr.label, tr.sell)) or (res and res.reason) or "Satış başarısız" })
+	end)
+
+	local buyBtn = Instance.new("TextButton")
+	buyBtn.Name = "TradeBuy_" .. tr.id
+	buyBtn.Size = UDim2.new(0, 98, 0, 24)
+	buyBtn.Position = UDim2.new(0, 222, 0, y)
+	buyBtn.BackgroundColor3 = Color3.fromRGB(64, 108, 178)
+	buyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	buyBtn.Font = Enum.Font.GothamBold
+	buyBtn.TextSize = 10
+	buyBtn.Text = string.format("Al (-%dA)", tr.buy)
+	buyBtn.Parent = tradeRowsContainer
+	addCorner(buyBtn, 5)
+	buyBtn.Activated:Connect(function()
+		local reqId = HttpService:GenerateGUID(false)
+		local cid = currentState and currentState.worldSession and currentState.worldSession.civilizationRunId or nil
+		local ok, res = pcall(function() return executeTradeFunc:InvokeServer("Buy", tr.id, 1, reqId, cid) end)
+		feedbackEvent:Fire({ ok = ok and res and res.ok, text = (ok and res and res.ok and string.format("10 %s alındı (-%d Altın)", tr.label, tr.buy)) or (res and res.reason) or "Alım başarısız" })
+	end)
+end
+
+local prodStatusLbl = Instance.new("TextLabel")
+prodStatusLbl.Name = "ProductionStatusLabel"
+prodStatusLbl.Size = UDim2.new(1, -16, 0, 88)
+prodStatusLbl.Position = UDim2.new(0, 8, 0, 238)
+prodStatusLbl.BackgroundColor3 = Color3.fromRGB(30, 36, 48)
+prodStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+prodStatusLbl.TextYAlignment = Enum.TextYAlignment.Top
+prodStatusLbl.TextWrapped = true
+prodStatusLbl.Font = Enum.Font.Gotham
+prodStatusLbl.TextSize = 10
+prodStatusLbl.TextColor3 = Color3.fromRGB(232, 238, 248)
+prodStatusLbl.Text = "Demir Eritme Tesisi yok (Çağ 3).\nTarif: 3 Demir Cevheri + 2 Odun → 1 Demir (10 sn)"
+prodStatusLbl.Parent = tradeProdPanel
+addCorner(prodStatusLbl, 6)
+
+local prodStartBtn = Instance.new("TextButton")
+prodStartBtn.Name = "ProductionStartButton"
+prodStartBtn.Size = UDim2.new(0.47, 0, 0, 28)
+prodStartBtn.Position = UDim2.new(0, 8, 0, 332)
+prodStartBtn.BackgroundColor3 = Color3.fromRGB(54, 148, 86)
+prodStartBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+prodStartBtn.Font = Enum.Font.GothamBold
+prodStartBtn.TextSize = 10
+prodStartBtn.Text = "Üretimi Başlat / Devam"
+prodStartBtn.Parent = tradeProdPanel
+addCorner(prodStartBtn, 6)
+
+local prodPauseBtn = Instance.new("TextButton")
+prodPauseBtn.Name = "ProductionPauseButton"
+prodPauseBtn.Size = UDim2.new(0.47, 0, 0, 28)
+prodPauseBtn.Position = UDim2.new(0.51, 0, 0, 332)
+prodPauseBtn.BackgroundColor3 = Color3.fromRGB(168, 92, 54)
+prodPauseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+prodPauseBtn.Font = Enum.Font.GothamBold
+prodPauseBtn.TextSize = 10
+prodPauseBtn.Text = "Üretimi Duraklat"
+prodPauseBtn.Parent = tradeProdPanel
+addCorner(prodPauseBtn, 6)
+
+local nextAgeInfoLbl = Instance.new("TextLabel")
+nextAgeInfoLbl.Name = "NextAgeInfoLabel"
+nextAgeInfoLbl.Size = UDim2.new(1, -16, 0, 40)
+nextAgeInfoLbl.Position = UDim2.new(0, 8, 0, 366)
+nextAgeInfoLbl.BackgroundTransparency = 1
+nextAgeInfoLbl.TextXAlignment = Enum.TextXAlignment.Left
+nextAgeInfoLbl.TextWrapped = true
+nextAgeInfoLbl.Font = Enum.Font.Gotham
+nextAgeInfoLbl.TextSize = 10
+nextAgeInfoLbl.TextColor3 = Color3.fromRGB(255, 224, 152)
+nextAgeInfoLbl.Text = ""
+nextAgeInfoLbl.Parent = tradeProdPanel
+
+prodStartBtn.Activated:Connect(function()
+	local pr = currentState and currentState.production
+	local firstB = pr and pr.buildings and pr.buildings[1]
+	if not firstB then
+		feedbackEvent:Fire({ ok = false, text = "Önce Demir Eritme Tesisi inşa et" })
+		return
+	end
+	local fn = if firstB.state == "Paused" then resumeProductionJobFunc else startProductionJobFunc
+	local ok, res = pcall(function() return fn:InvokeServer(firstB.buildingId, "SmeltIron") end)
+	feedbackEvent:Fire({ ok = ok and res and res.ok, text = (ok and res and res.ok and "Demir üretimi aktif!") or (res and res.reason) or "Üretim başlatılamadı" })
+end)
+
+prodPauseBtn.Activated:Connect(function()
+	local pr = currentState and currentState.production
+	local firstB = pr and pr.buildings and pr.buildings[1]
+	if not firstB then
+		feedbackEvent:Fire({ ok = false, text = "Aktif tesis yok" })
+		return
+	end
+	local ok, res = pcall(function() return pauseProductionJobFunc:InvokeServer(firstB.buildingId) end)
+	feedbackEvent:Fire({ ok = ok and res and res.ok, text = (ok and res and res.ok and "Üretim duraklatıldı") or (res and res.reason) or "Duraklatılamadı" })
+end)
+
+tradeProdToggleBtn.Activated:Connect(function()
+	tradeProdPanel.Visible = not tradeProdPanel.Visible
 end)
 
 local isKingActive = false
@@ -2096,13 +2324,17 @@ local function refreshTopBar()
 	local taxTag = if pg.taxationUnlocked then "Vergi: Açık" else "Vergi: Kapalı"
 	local goldRateStr = if goldRate == math.floor(goldRate) then tostring(math.floor(goldRate)) else string.format("%.1f", goldRate)
 	topLabel.TextSize = 13
+	local ironStr = if (currentState.age or 1) >= 3 or (currentState.resources.IronOre or 0) > 0 or (currentState.resources.Iron or 0) > 0
+		then string.format(" | DC:%d | D:%d", currentState.resources.IronOre or 0, currentState.resources.Iron or 0)
+		else ""
 	topLabel.Text = string.format(
-		"%s | Odun:%d (+%d/dk) | Taş:%d (+%d/dk) | Gıda:%d (+%d/dk) | Altın:%d (+%s/dk · %s) | Nüfus:%d/%d",
+		"%s | Odun:%d (+%d/dk) | Taş:%d (+%d/dk) | Gıda:%d (+%d/dk) | Altın:%d (+%s/dk · %s)%s | Nüfus:%d/%d",
 		ageTag,
 		currentState.resources.Wood or 0, wRate,
 		currentState.resources.Stone or 0, sRate,
 		currentState.resources.Food or 0, fRate,
 		currentState.resources.Gold or 0, goldRateStr, taxTag,
+		ironStr,
 		currentState.popUsed or 0,
 		currentState.popCap or 4
 	)
@@ -2342,15 +2574,16 @@ attackBtn.Activated:Connect(function()
 end)
 
 ageBtn.Activated:Connect(function()
+	local expAge = currentState and currentState.age or 1
+	local cid = currentState and currentState.worldSession and currentState.worldSession.civilizationRunId or nil
 	local ok, res = pcall(function()
-		return advanceAgeFunc:InvokeServer()
+		return advanceAgeFunc:InvokeServer(expAge, cid)
 	end)
 	if ok and res and res.ok then
-		feedbackEvent:Fire({ ok = true, text = "Krallık Çağı'na geçildi!" })
+		local newName = (res.state and res.state.ageName) or "yeni çağ"
+		feedbackEvent:Fire({ ok = true, text = newName .. " çağına geçildi!" })
 	else
-		local nextAge = Config.AGES[2]
-		local hint = string.format(" (%d Odun, %d Taş, %d Gıda, %d Ev)", nextAge.cost.Wood, nextAge.cost.Stone, nextAge.cost.Food, nextAge.minHouses)
-		feedbackEvent:Fire({ ok = false, text = ((res and res.reason) or "Çağ atlanamadı") .. hint })
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Çağ atlanamadı" })
 	end
 end)
 
@@ -3074,6 +3307,27 @@ local function applyState(st: any)
 						rew.Wood or 0, rew.Stone or 0, rew.Food or 0, rew.Gold or 0, rew.Shards or 0, rew.XP or 0, eqTxt
 					)
 				end
+			end
+		end
+		if st.production or st.nextAge or st.buildingCounts then
+			local bc = st.buildingCounts or {}
+			buildMarketBtn.Text = string.format("Market %d/%d (100O,60T · Ç2)", bc.Market or 0, bc.MarketCap or 1)
+			buildSmelterBtn.Text = string.format("Eritme %d/%d (120O,100T,50A · Ç3)", bc.IronSmelter or 0, bc.IronSmelterCap or 2)
+			local pr = st.production
+			if pr and pr.buildings and #pr.buildings > 0 then
+				local lines = { string.format("Eritme Tesisleri (%d/%d · +%%%d Hız):", pr.smelterCount or 0, pr.smelterCap or 2, pr.smeltingSpeedBonusPct or 0) }
+				for idx, b in ipairs(pr.buildings) do
+					table.insert(lines, string.format("#%d %s · %s (%.1f/%.1fs · 3DC+2O→1D · Tamam:%d)", idx, b.recipeName, b.state, b.remainingDuration or 0, b.totalDuration or 10, b.completedCount or 0))
+				end
+				prodStatusLbl.Text = table.concat(lines, "\n")
+			else
+				prodStatusLbl.Text = "Demir Eritme Tesisi yok (Çağ 3).\nTarif: 3 Demir Cevheri + 2 Odun → 1 Demir (10 sn)"
+			end
+			local na = st.nextAge
+			if na and not na.maxAgeReached and na.nextAge then
+				nextAgeInfoLbl.Text = string.format("Sonraki Çağ %d (%s): %s", na.nextAge, na.nextAgeName or "", if na.allMet then "Gereksinimler tamam!" else tostring(na.firstMissing or "Eksik"))
+			elseif na and na.maxAgeReached then
+				nextAgeInfoLbl.Text = "Mevcut maksimum çağdasın (Çağ 3 · Çağ 4 henüz kapalı)."
 			end
 		end
 		if st.offlineGain and (st.offlineGain.Wood > 0 or st.offlineGain.Stone > 0 or st.offlineGain.Food > 0) then

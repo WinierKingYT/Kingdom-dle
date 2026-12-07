@@ -8,6 +8,8 @@ local COST_ORDER = {
 	{ key = "Stone", label = "Taş" },
 	{ key = "Food", label = "Gıda" },
 	{ key = "Gold", label = "Altın" },
+	{ key = "IronOre", label = "Demir Cevheri" },
+	{ key = "Iron", label = "Demir" },
 }
 
 local function formatCost(cost: { [string]: number }?): string

@@ -647,3 +647,25 @@
 ### C. Ertelenen Doğrulamalar & Açık Riskler
 - Çalışma politikası (Bölüm 1) gereği Studio Play başlatılmadı; `RunG6VerifySuite` (`G6_00..G6_15`), canlı Raycast `Dash` testi, gerçek DataStore çıkış-giriş turu ve canlı NPC/Boss performansı [TEST_BACKLOG.md](TEST_BACKLOG.md) dosyasına eklendi.
 - **Açık Riskler:** Canlı Luau çalışma zamanı/Raycast doğrulaması beklemede; `SavePlayer` (`UpdateAsync`) öncesi ani sunucu çökmesinde dar ödül-kalıcılık penceresi; `BanditHideout` tekrar Shard hızı (`6.0/dk` vs `BattleTower` `1.82/dk`) arbitraj riski; tüm G6 değerleri `provisional = true`.
+
+---
+
+## 31. G6.4 Ödül Güvenliği & G7 Çağ 3 / Ticaret / Üretim Zinciri Geliştirme & Offline Doğrulama Sonuçları (2026-12-08)
+
+### A. Commit Yapısı, Rojo Derleme & Statik Kontroller
+- **G6.4 (`14d43f9`):** `ALLOW_ENCOUNTERS_IN_PROD = false`, `RNGService.PreviewMobLoot`/`ApplyPreRolledLoot`/`RollbackLootAndShards`, tam pre-validasyon + rollback + `SavePlayer`/`VerifyAuthoritativeRecord` doğrulaması, BattleTower kat ödülü sonrası ölüm/disconnect/erken çıkış cooldown kapatması (`rojo build` OK).
+- **G7.0 (`be26353`):** `Config.RESOURCES` (`Wood/Stone/Food/Gold/IronOre/Iron`), genel `EconomyService`, birleşik `MinAge + MinMerge` erişim kontrolleri, `PlayerStateService.EvaluateNextAge` & `expectedCurrentAge`/`expectedSourceCivId` korumalı `TryAdvanceAge`, Merge/NewWorld tam kaynak sıfırlama & eski kayıt uyumu (`rojo build` OK).
+- **G7.1 (`44a4b62`):** `Market` (`2×2`, `100W+60S`, Çağ 2, `maxCount=1`) ve `TradeService` (10'lu sabit paket alım/satım, Çağ 3 Demir kapısı, maks `20` paket, `requestId` + `civilizationRunId` dedup, `ExecuteTrade` Remote) (`rojo build` OK).
+- **G7.2 (`e001a8c`):** `Config.AGES[3]` (Demir Çağı), `IronMine` (`[-72,72]×[-168,-114]`, `6` `IronVein` düğümü `40` kap / `5 sn` / `90–150 sn`), `IronMiningCamp` (`100W+80S+40G`), `IronSmelter` (`120W+100S+50G`, `2×2`, `maxCount=2`), `RecipeCatalog` (`SmeltIron`: `3 IronOre + 2 Wood → 1 Iron`, `10 sn`), merkezi `ProductionService` (`0.5 sn` döngü, pause/resume/reload kalıcılığı, Merge/NewWorld/stale-civ koruması), `UnitService`/`KingService`/`ModifierService` `IronOre` uyumu (`rojo build` OK).
+- **G7.3 (Commit #5):** `IronExtraction`, `SmeltingEfficiency`, `SmelterCapacity` (`2→3→4`) teknolojileri, `SkillTreeUI` Demir maliyet gösterimi, minimum UI (`HUDController` `DC/D` üst bar + `TradeProdPanel` + veri odaklı `Çağ Atla`), `StudioTestSuite.RunG7VerifySuite` (`G7_00..G7_10`) ve dokümanlar.
+- **Derleme & Statik Sonuç:** `rojo build default.project.json -o KingdomIdle.rbxlx` → exit `0` · `31` Luau scriptinde `DUP_COUNT = 0` · **5/5** üretim güvenlik bayrağı kapalı (`ALLOW_NEW_WORLD_IN_PROD`, `ALLOW_MERGE_IN_PROD`, `ALLOW_ENCOUNTERS_IN_PROD`, `ALLOW_ARCHER_TOWER`, `STUDIO_TEST_UNLOCK_BYPASS = false`) · `IronMine` geometrisi tüm plot/yol/bölge/arenalarla sıfır çakışmalı.
+
+### B. Offline Analitik Değerlendirme *(Python — canlı Luau/Studio çalışma zamanı değildir)*
+- **Market Arbitrajı:** Tüm 5 kaynakta `buyGold = 2× sellGold` (`-%50` tur kaybı). `SmeltIron` çapraz arbitrajı: `3 IronOre + 2 Wood` alımı `6.40G`, `1 Iron` satışı `2.00G` (`-4.40G` kayıp → sıfır arbitraj). Ham girdi satışı (`3.20G`) işlenmiş `1 Iron` satışından (`2.00G`) yüksektir; `Iron` ekonomik olarak teknoloji/ilerleme kaynağıdır.
+- **Demir Cevheri & Eritme Dengesi:** `IronMiningCamp` (3 işçi, Carry Lv.2) `~90–128 IronOre/dk` üretir; `IronMine` bölgesel düğüm tavanı (`6×40` / `~120 sn`) `~120 IronOre/dk` ile çoklu oyuncu rekabeti oluşturur. `IronSmelter`: `1–4` tesis (`Lv.0–Lv.5 SmeltingEfficiency`) `6.0–36.0 Iron/dk` (`18–108 IronOre/dk` + `12–72 Wood/dk` tüketim).
+- **Döngüsüz Açılım & Teknoloji ROI:** Çağ 3, `IronMiningCamp`, `IronSmelter` ve `IronExtraction` `0` Demir gerektirir. `SmeltingEfficiency Lv.1` (`5 Iron`) 2 tesiste `~4.2 dk`, `SmelterCapacity Lv.1` (`10 Iron`) yeterli cevherle `~1.7 dk` Demir geri dönüşüne sahiptir.
+- **Offline Üretim Döngüsü Maliyeti:** `16` aktif tesis (`4` oyuncu × `4` tesis) için `10.000` offline Python adımı `22.01 ms` (`0.00220 ms/tick`, yalnızca algoritma kontrolü — canlı Studio performansı değildir).
+
+### C. Ertelenen Doğrulamalar & Açık Riskler
+- Studio Play başlatılmadı; `RunG7VerifySuite` (`G7_00..G7_10`), canlı `IronVein` tüketim/respawn, gerçek DataStore üretim işi & ödül reload turu ve P2..G6 canlı regresyonları [TEST_BACKLOG.md](TEST_BACKLOG.md)'ye eklendi.
+- **Açık Riskler:** Canlı Luau çalışma zamanı/Raycast doğrulaması beklemede; `SavePlayer` (`UpdateAsync`) öncesi ani çökmede dar ödül-kalıcılık penceresi (`ALLOW_ENCOUNTERS_IN_PROD = false` kapalı); ham cevher+odun satışının (`3.2G`) işlenmiş Demir satışından (`2.0G`) yüksek olması ileride kasıtlı kalabilir veya Demir satış fiyatı gözden geçirilebilir; tüm G7 değerleri `provisional = true`.

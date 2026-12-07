@@ -452,3 +452,47 @@
 - **Gerçek Yayımlanmış Sunucu Doğrulaması (Yapılmadı):** `TeleportService:TeleportAsync` (`ReservedServerId`) ile gerçek sunucular arası devir henüz test edilmedi; `ALLOW_NEW_WORLD_IN_PROD = false` ve `ALLOW_MERGE_IN_PROD = false` korunuyor.
 - **Manuel / Çok Oyunculu / Mobil Testler (Yapılmadı):** Fare tıklamasıyla `MergePanel` → `ConfirmMergeModal` → `BuildStableButton` (2×2 yerleştirme) → `TrainCavalryButton` görsel akışı, 2 istemcili Test Server, mobil emülasyon ve seed edilmemiş doğal oyuncu süre ölçümü.
 - **Bilinen Denge Notu:** W5'te gözlemlenen savunmasız madenci kampı kesintisi (`59/60 sn`) ve ilk Merge'in doğal oynanış süresi sonraki denge aşamasında ele alınacaktır.
+
+---
+
+## 26. G5 — Genişletilmiş RNG & Koleksiyon Sistemi (G5.0, G5.1, G5.2) Doğrulama Sonuçları (2026-12-07)
+
+### A. Commit Yapısı, Rojo Derleme & Mükerrer Fonksiyon Taraması
+- **G5.0 (`7299b7c`):** `ContentCatalog.luau`, `Config.luau` köprüsü, `MergeService.RequestMerge` zorunlu `expectedSourceCivId`, sertleştirilmiş `RNGService` (`ValidateTableDef`, zorunlu `requestId`, `tableId:civGen:requestId` dedup, bilinmeyen koleksiyon koruması, evrensel `UnlockWithShards`), `RollTable` Remote.
+- **G5.1 (`6750d4e`):** Kral Koleksiyonu (`activeKing`, `EquipKing`, `KingService.IsKingInSafeVillage` & `ApplyKingVariantVisual`, `ModifierService` Kral kancaları, `CombatService.RefreshSoldierStats`, `EquipKing` öncesi `PassiveIncomeService.FlushNow`).
+- **G5.2 (Commit #3):** İşçi Koleksiyonu (`ModifierService` işçi-bazlı toplama/taşıma kancaları, `UnitService` `workerBaseType`/`workerVariantId`/`RecruitWorker(player, variantId?)`/kamp uzman önceliği, `PlayerStateService` & `WorldSessionService` kayıt/sıfırlama), bağımsız `CollectionUI.luau`, `HUDController.client.luau` `[Koleksiyon]` & `WorkerVariantSelectButton`, `StudioTestSuite.luau` G5 paketleri ve canlı doğrulama düzeltmeleri.
+- **Derleme & Tarama:** `rojo build default.project.json` → `BUILD_EXIT=0` (`739.718` bayt), tüm **26 Luau scriptinde `DUP_COUNT=0`**, Studio Edit Rojo canlı senkronizasyonu (`ContentCatalog`, `CollectionUI`, `HUDController`, `StudioTestSuite`) doğrulandı.
+
+### B. Canlı Studio Testlerinde Yakalanıp Giderilen Kök Nedenler
+1. **`RNGService.ValidateTableDef` Para Birimi Kontrolü:** `Config.CURRENCIES` dizi (`{ "Wood", "Stone", "Food", "Gold" }`) olduğu halde sözlük indeksiyle kontrol edilmesi tüm oyuncu Roll'larını reddediyordu; `VALID_CURRENCIES` kümesiyle düzeltildi.
+2. **`UnitService.AssignWorker` Uzak Kamp Bırakma Noktası:** Önce dış dünya kampına atanmış işçiye `AssignWorker(..., "Tree_1")` verildiğinde `assignedCampId` ve `dropoffWorldPos` uzak kampta kalıyordu; köy kaynağı atamasında kamp bağlantısı temizlenip `homePosition` geri yüklendi.
+
+### C. G5 Kabul Testleri (`G5-T01..T32`) — Canlı Studio Play (İzole `IdleKingdoms_Studio_V1` DataStore)
+- **`RunG5VerifySuite` — 31/31 PASS (`T30` regresyonları aşağıda ayrı doğrulandı), `0` Script Hatası:**
+  - `T01–T10` (G5.0): Birleşik katalog & 7 nadirlik (`T01`), zorunlu `expectedSourceCivId` (`T02`), hatalı/boş/yanlış kategori/`NaN`/`Inf`/`LootOnly`/devre dışı tablo reddi (`T03`), boş/`nil`/>64 `requestId` reddi (`T04`), maliyet kesimi & mükerrer `requestId` engeli (`T05`), yetersiz kaynak reddi (`T06`), yeni sahiplik & tekrar `+10` Parça (`T07`), evrensel `UnlockWithShards` (`T08`), bilinmeyen koleksiyon kimliği koruması (`T09`), eski `KeepVariant`/`Equipment` ağırlık ve modifier koruması (`T10`).
+  - `T11–T14` (G5.1): Kral sahiplik/ekipman koruması (`T11`), 6 Kral modifier doğruluğu & istiflenmeyen `RefreshSoldierStats` (`T12`), hasarlı Kralda ücretsiz iyileştirme olmaması & güvenli köy kontrolü (`T13`), `MerchantKing` değişiminde `FlushNow` ile sıfır geriye dönük Altın sıçraması (`T14`).
+  - `T15–T29, T31–T32` (G5.2): İşçi varyantı açmada sıfır ücretsiz NPC (`T15`), varyant maliyeti + yetiştirme + `popCap` + geçersiz/sahip olunmayan varyant reddi (`T16–T18`), `SwiftLumberjack`/`ExpertMiner` (odunda `+0`)/`StrongCarrier`/`MasterWorker` işçi-bazlı izolasyon & `Skill+King+Variant` toplamsal istifleme + fiziksel tabanlar (`T19–T21`), kamp uzman önceliği & RTS/Basit emirlerde varyant koruması (`T22–T23`), DataStore çıkış-giriş kalıcılığı (`T24`), **Merge (`0→1`) ve Yeni Dünya sonrası kalıcı Kral/İşçi koleksiyon koruması + medeniyet işçilerinin `StandardWorker`'a sıfırlanması (`T25–T26`)**, özet alanları (`T27–T28`), geçiş sırasında RNG reddi & eski medeniyetten kalan `RecruitWorker` hayalet işçi engeli (`T29`), ağırlık/oran uyumu (`T31`), üretim güvenlik bayraklarının (`ALLOW_NEW_WORLD_IN_PROD = false`, `ALLOW_MERGE_IN_PROD = false`, `ALLOW_ARCHER_TOWER = false`, `STUDIO_TEST_UNLOCK_BYPASS = false`) sıkı kapalı kalması (`T32`).
+
+### D. 16 Adımlı Oynanabilir Senaryo (`RunG5PlayableScenario` — Canlı Studio Play)
+- **Tür:** `seededTestSession = true` (**seed edilmiş fonksiyonel doğrulama** — doğal RNG olasılık dağılımı kanıtı değildir).
+- **Sonuç:** **16/16 PASS** (`step01_defaults`..`step16_cleanupOk` tümü `true`; canlı `SwiftLumberjack` + `ForestKing` 16 sn gerçek odun teslimatı `liveWoodGain16s = +4`; `step14_mergeKeepsCollectionResetsWorkers = true`, `step15_reRecruitAfterMerge = true`).
+
+### E. Doğal RNG Dağılımı (10.000 Örnek), 60 sn 20 İşçi Performansı & Üretim Karşılaştırması
+- **Doğal RNG Dağılım Testi (Seed Edilmemiş — Saf `ContentCatalog.PickWeightedEntry(tbl, nil)`, 0 DataStore yazımı, 0 kaynak harcaması):**
+  - `KingBanner` (`10.000` çekiliş, maks mutlak sapma **`0.58` puan**): `VillageKing` `5.058` (`%50.58` vs `%50.0`), `ForestKing` `2.765` (`%27.65` vs `%28.0`), `MinerKing` `1.503` (`%15.03` vs `%15.0`), `MerchantKing` `264` (`%2.64` vs `%3.0`), `WarKing` `299` (`%2.99` vs `%3.0`), `RoyalKing` `111` (`%1.11` vs `%1.0`).
+  - `WorkerBanner` (`10.000` çekiliş, maks mutlak sapma **`0.61` puan**): `StandardWorker` `5.022` (`%50.22` vs `%50.0`), `SwiftLumberjack` `2.834` (`%28.34` vs `%28.0`), `StrongCarrier` `1.439` (`%14.39` vs `%15.0`), `ExpertMiner` `590` (`%5.90` vs `%6.0`), `MasterWorker` `115` (`%1.15` vs `%1.0`).
+- **60 Saniyelik 20 Karışık-Varyantlı İşçi Performans Testi (`RunG5PerfAndBalance` — `RoyalKing` + `WoodGatherSpeed Lv.3` + `Taxation Lv.1` + `TaxEfficiency Lv.2`):**
+  - Dağılım: `4×StandardWorker`, `4×SwiftLumberjack`, `4×StrongCarrier`, `4×ExpertMiner`, `4×MasterWorker` (`activeWorkerCount = 20`).
+  - Kare & Adım Metrikleri (`60.07 sn`, `3.605` kare): `avgFrameMs = 16.66 ms`, `p95FrameMs = 18.05 ms`, `maxFrameMs = 29.00 ms`, `unitAvgStepMs = 0.137 ms` (toplam `496.22 ms`), `combatAvgStepMs = 0.009 ms`, `pathsComputed = 166` (`2.76/sn`), **`pathsFailed = 0`**.
+  - Gerçek 60 sn Üretim: `Wood +96`, `Stone +120`, `Food +152`, `Gold +90`.
+- **Kontrollü Normal vs Özel İşçi Gerçek Üretim Karşılaştırması (`RunG5ProductionCompare` — 30 sn tek işçi, `VillageKing` + `Standard` Keep + `WoodGatherSpeed Lv.3`):**
+  - Efektif toplama süreleri & taşıma kapasiteleri: Odun `Standard 2.31 sn` → `SwiftLumberjack 2.07 sn`; Taş `Standard 4.00 sn` → `ExpertMiner 2.96 sn`; Taşıma `Standard 4` → `StrongCarrier 6`.
+  - 30 sn gerçek teslimat: `woodStandard1 = 4`, `woodStrongCarrier1 = 18` *(not: 60 sn test sonrası `Tree_1` yenilenme/mesafe farkı ve `Tree_2` yakınlığı toplam teslimatı büyütmüştür)*; `stoneStandard1 = 3`, `stoneExpertMiner1 = 12` *(erken `Rock_1` turu sonrası `ExpertMiner` `2.96 sn` toplama süresiyle 4 tam sefer tamamladı)*. İlk 20 sn çift-işçi karşılaştırmasında (`Tree_1` taze): `woodStandard2 = 8`, `woodStrongCarrier2 = 12` (`+%50` taşıma avantajı), `woodSwiftLumberjack2 = 8`, `stoneStandard2 = 6`, `stoneExpertMiner2 = 6` (20 sn pencerede yürüme süresi baskın olduğundan tek tam tur tamamlandı).
+
+### F. Önceki Regresyon Paketleri (`G5-T30`) & Client UI (Canlı Studio Play)
+- **Regresyonlar:** `RunP2VerifySuite` (`T01..T22`): **100% PASS** · `RunP21VerifyPlotAndSaveSafety`: **5/5 PASS** · `RunW4VerifySuite`: **20/20 PASS** · `RunW5VerifySuite`: **22/22 PASS** · `RunW6VerifySuite`: **36/36 PASS** · `RunM1VerifySuite`: **33/33 PASS**.
+- **Client UI & Konsol:** `PlayerGui.IdleKingdomsHUD` üzerinde `CollectionToggleButton`, `CollectionPanel` (`4` sekme: `Tab_Kings=Krallar`, `Tab_Keep=Ana Bina`, `Tab_Workers=İşçiler`, `Tab_Equipment=Ekipman`), `OddsLabel` (dinamik `KingBanner` oranları), `CollectionRollButton`, `RollResultBanner`, `WorkerVariantSelectButton` (`Tür: Standart İşçi (5 Sahip · Değiştir)`), `RecruitWorkerButton` (`+ Standart Yetiştir (20G · 5sn)`) ve canlı `RequestState` (`rng.activeKing = "RoyalKing"`, `workers[1].workerVariantId = "StandardWorker"`, `20` işçi) doğrulandı. `get_console_output`: **`0` Idle Kingdoms script hatası**.
+
+### G. Yapılmayan Doğrulamalar & Açık Riskler
+- **Manuel / Çok Oyunculu / Mobil / Yayımlanmış Sunucu Testleri (Yapılmadı):** Fare tıklamasıyla `CollectionPanel` sekme geçişi/Roll/kuşanma ve `WorkerPanel` varyant döngüsünün görsel kontrolü, 2 istemcili Test Server, mobil ekran boyutunda üst bar buton yerleşimi (`790px` genişlik dar mobil ekranlarda taşabilir) ve gerçek yayımlanmış çok sunuculu Teleport doğrulaması yapılmadı.
+- **Denge Notu:** Tüm G5 Kral/İşçi oranları, maliyetleri ve bonusları `provisional = true` geçici değerlerdir; `SwiftLumberjack`'in kısa mesafeli köy ağaçlarındaki zaman farkı (`2.61 sn` vs `3.0 sn`, yürüme süresi baskın) ilerideki denge geçişinde değerlendirilebilir.

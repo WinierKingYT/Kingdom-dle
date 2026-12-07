@@ -53,34 +53,66 @@ function ModifierService.GetKingSoldierDamageBonus(player: Player): number
 	return math.clamp(m.soldierDamageBonus or 0, 0, 1.0)
 end
 
--- Gather time = baseGatherTime / (1 + speedBonus), clamped to safe minimum
-function ModifierService.GetWorkerGatherTime(player: Player, resType: string?): number
+local function getWorkerVariantModifiers(workerVariantId: string?): { [string]: number }
+	if type(workerVariantId) ~= "string" then
+		return {}
+	end
+	local def = Config.RNG.WORKER_VARIANTS[workerVariantId]
+	return (def and def.modifiers) or {}
+end
+
+function ModifierService.GetWorkerVariantGatherBonus(workerVariantId: string?, resType: string?): number
+	local m = getWorkerVariantModifiers(workerVariantId)
+	local allB = m.allGatherSpeed or 0
+	if resType == "Wood" then
+		return math.clamp((m.woodGatherSpeed or 0) + allB, 0, 1.5)
+	elseif resType == "Stone" then
+		return math.clamp((m.miningSpeed or 0) + allB, 0, 1.5)
+	end
+	return math.clamp(allB, 0, 1.5)
+end
+
+function ModifierService.GetWorkerVariantCarryBonus(workerVariantId: string?): number
+	local m = getWorkerVariantModifiers(workerVariantId)
+	return math.max(0, math.floor(tonumber(m.carryCapacityBonus) or 0))
+end
+
+-- Gather time = baseGatherTime / (1 + Skill + King + WorkerVariant), strictly scoped per resource & per worker (G5.2 Section 19)
+function ModifierService.GetWorkerGatherTime(player: Player, resType: string?, workerVariantId: string?): number
+	local varBonus = ModifierService.GetWorkerVariantGatherBonus(workerVariantId, resType)
 	if resType == "Wood" then
 		local base = Config.WORKER.WOOD_GATHER_TIME
-		local bonus = math.clamp(ModifierService.GetWoodGatherSpeedBonus(player) + ModifierService.GetKingWoodGatherBonus(player), 0, 2.5)
-		local minT = (Config.SKILLS.WoodGatherSpeed and Config.SKILLS.WoodGatherSpeed.minGatherTime) or 0.8
-		return math.max(minT, base / (1 + bonus))
+		local bonus = math.clamp(
+			ModifierService.GetWoodGatherSpeedBonus(player) + ModifierService.GetKingWoodGatherBonus(player) + varBonus,
+			0,
+			2.5
+		)
+		return math.max(0.6, base / (1 + bonus))
 	elseif resType == "Stone" then
 		local base = Config.WORKER.STONE_GATHER_TIME
-		local bonus = math.clamp(ModifierService.GetMiningSpeedBonus(player) + ModifierService.GetKingMiningGatherBonus(player), 0, 2.5)
-		local minT = (Config.SKILLS.MiningSpeed and Config.SKILLS.MiningSpeed.minGatherTime) or 1.0
-		return math.max(minT, base / (1 + bonus))
+		local bonus = math.clamp(
+			ModifierService.GetMiningSpeedBonus(player) + ModifierService.GetKingMiningGatherBonus(player) + varBonus,
+			0,
+			2.5
+		)
+		return math.max(0.8, base / (1 + bonus))
 	else
 		local base = Config.WORKER.FOOD_GATHER_TIME
-		local bonus = ModifierService.GetKingFoodGatherBonus(player)
+		local bonus = math.clamp(ModifierService.GetKingFoodGatherBonus(player) + varBonus, 0, 2.5)
 		return math.max(0.8, base / (1 + bonus))
 	end
 end
 
--- Carry capacity = baseAmount + flat additive bonus (never exceeds physical ResourceService remaining)
-function ModifierService.GetWorkerCarryCapacity(player: Player, resType: string?): number
+-- Carry capacity = baseAmount + SkillTree + WorkerVariant (never exceeds physical ResourceService remaining)
+function ModifierService.GetWorkerCarryCapacity(player: Player, resType: string?, workerVariantId: string?): number
 	local base = if resType == "Wood"
 		then Config.WORKER.WOOD_CARRY_AMOUNT
 		elseif resType == "Stone" then Config.WORKER.STONE_CARRY_AMOUNT
 		else Config.WORKER.FOOD_CARRY_AMOUNT
 	local def = Config.SKILLS.WorkerCarryCapacity
-	local bonus = SkillService.GetLevel(player, "WorkerCarryCapacity") * (def and def.bonusPerLevel or 1)
-	return base + bonus
+	local skillBonus = SkillService.GetLevel(player, "WorkerCarryCapacity") * (def and def.bonusPerLevel or 1)
+	local varBonus = ModifierService.GetWorkerVariantCarryBonus(workerVariantId)
+	return base + skillBonus + varBonus
 end
 
 function ModifierService.GetWorkerMoveSpeed(_player: Player): number

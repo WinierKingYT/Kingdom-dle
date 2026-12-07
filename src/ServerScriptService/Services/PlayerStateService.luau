@@ -665,6 +665,7 @@ local function buildActiveCivilizationPayload(player: Player, now: number)
 	local savedWorkers = {}
 	for _, w in ipairs(workersSummary) do
 		table.insert(savedWorkers, {
+			workerVariantId = w.workerVariantId or "StandardWorker",
 			assignedResourceType = w.assignedResourceType or w.resourceType,
 			assignedRegionId = w.assignedRegionId,
 			assignedCampId = w.assignedCampId,

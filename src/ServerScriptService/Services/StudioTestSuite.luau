@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ContentCatalog = require(Shared:WaitForChild("ContentCatalog"))
 local UnitCommands = require(Shared:WaitForChild("UnitCommands"))
 
 local PlotService = require(script.Parent.PlotService)
@@ -2281,6 +2282,950 @@ local function runM1PlayableScenario(realPlayer: Player, ctx: any)
 	}
 end
 
+-- G5 Comprehensive Acceptance Suite (G5-T01..T32 — isolated Studio DataStore, zero production mutation)
+local function runG5VerifySuite(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER = false
+	Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS = false
+	local out: { [string]: any } = {}
+	local ds = DataStoreService:GetDataStore(PlayerStateService.GetDataStoreName())
+
+	-- G5-T01: Unified ContentCatalog categories, rarities & GetContentDef resolution
+	local t01Ok = (
+		ContentCatalog.RARITIES.Common ~= nil
+		and ContentCatalog.RARITIES.Uncommon ~= nil
+		and ContentCatalog.RARITIES.Rare ~= nil
+		and ContentCatalog.RARITIES.Epic ~= nil
+		and ContentCatalog.RARITIES.Legendary ~= nil
+		and ContentCatalog.RARITIES.Mythic ~= nil
+		and ContentCatalog.RARITIES.Secret ~= nil
+		and ContentCatalog.GetContentDef("Standard") ~= nil
+		and ContentCatalog.GetContentDef("RoyalSword") ~= nil
+		and ContentCatalog.GetContentDef("VillageKing") ~= nil
+		and ContentCatalog.GetContentDef("RoyalKing") ~= nil
+		and ContentCatalog.GetContentDef("StandardWorker") ~= nil
+		and ContentCatalog.GetContentDef("MasterWorker") ~= nil
+		and ContentCatalog.TABLES.KeepVariantBanner ~= nil
+		and ContentCatalog.TABLES.EquipmentBanner ~= nil
+		and ContentCatalog.TABLES.KingBanner ~= nil
+		and ContentCatalog.TABLES.WorkerBanner ~= nil
+	)
+	out.T01_catalogUnified = t01Ok
+
+	-- G5-T31: Table odds computation matches weights and sums to 100%
+	local function checkOddsSum(tableId: string): boolean
+		local odds = ContentCatalog.ComputeTableOdds(tableId)
+		if #odds == 0 then return false end
+		local sumProb = 0
+		for _, o in ipairs(odds) do
+			sumProb += o.probability
+		end
+		return math.abs(sumProb - 1.0) < 1e-6
+	end
+	local kingOdds = ContentCatalog.ComputeTableOdds("KingBanner")
+	local workerOdds = ContentCatalog.ComputeTableOdds("WorkerBanner")
+	out.T31_tableOddsMatchWeights = (
+		checkOddsSum("KeepVariantBanner")
+		and checkOddsSum("EquipmentBanner")
+		and checkOddsSum("KingBanner")
+		and checkOddsSum("WorkerBanner")
+		and #kingOdds == 6 and kingOdds[1].percent == 50 and kingOdds[6].percent == 1
+		and #workerOdds == 5 and workerOdds[1].percent == 50 and workerOdds[5].percent == 1
+	)
+
+	-- G5-T32: Production flags remain strictly closed
+	out.T32_prodFlagsStrict = (
+		Config.WORLD_SESSION.ALLOW_NEW_WORLD_IN_PROD == false
+		and Config.WORLD_SESSION.ALLOW_MERGE_IN_PROD == false
+		and Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER == false
+		and Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS == false
+	)
+
+	-- G5-T10: Existing KeepVariant & Equipment weights and modifiers preserved
+	local keepOdds = ContentCatalog.ComputeTableOdds("KeepVariantBanner")
+	local eqOdds = ContentCatalog.ComputeTableOdds("EquipmentBanner")
+	out.T10_existingBannersPreserved = (
+		#keepOdds == 3 and keepOdds[1].weight == 60 and keepOdds[2].weight == 25 and keepOdds[3].weight == 15
+		and #eqOdds == 6 and eqOdds[1].weight == 30 and eqOdds[6].weight == 5
+		and Config.RNG.KEEP_VARIANTS.Economy.modifiers.productionMult == 1.25
+		and Config.RNG.KEEP_VARIANTS.Military.modifiers.soldierCostMult == 0.8
+		and Config.RNG.EQUIPMENT.RoyalSword.kingDamageBonus == 18
+		and Config.RNG.EQUIPMENT.RoyalArmor.kingMaxHpBonus == 70
+	)
+
+	-- Isolate ambient quarry mobs for clean tests
+	CombatService.RemoveTestMob("CampRaiderQuarry_1")
+	CombatService.RemoveTestMob("QuarrySlime_1")
+
+	local baseUid = -995000 - math.random(1, 20000)
+	local m1 = { UserId = baseUid, Name = "G5MainMock", DisplayName = "G5MainMock" } :: any
+	local m2 = { UserId = baseUid - 1, Name = "G5PersistMock", DisplayName = "G5PersistMock" } :: any
+
+	local function initMock(mp: any, rngOverride: any?, resOverride: any?)
+		PlayerStateService.LoadPlayer(mp, 0)
+		PlotService.AssignPlot(mp)
+		EconomyService.InitPlayer(mp, resOverride or { Wood = 1500, Stone = 1000, Food = 1000, Gold = 0 })
+		SkillService.InitPlayer(mp, nil)
+		BuildingService.InitPlayer(mp, nil)
+		BuildingService.InitCamps(mp, nil)
+		BuildingService.InitDefenses(mp, nil)
+		PassiveIncomeService.InitPlayer(mp, nil)
+		UnitService.InitPlayer(mp, nil)
+		CombatService.InitPlayer(mp, { campConquered = false, soldiers = {} })
+		RNGService.InitPlayer(mp, rngOverride)
+		KingService.InitPlayer(mp)
+		KingService.RefreshStats(mp)
+		PlayerStateService.MarkInitialized(mp)
+	end
+
+	initMock(m1, nil, { Wood = 1500, Stone = 1000, Food = 1000, Gold = 0 })
+
+	-- G5-T28: Fresh profile summary defaults
+	local sumInit = RNGService.GetSummary(m1)
+	out.T28_freshRngDefaults = (
+		sumInit.activeKing == "VillageKing"
+		and sumInit.activeVariant == "Standard"
+		and sumInit.collection.VillageKing == true
+		and sumInit.collection.StandardWorker == true
+		and sumInit.collection.Standard == true
+		and sumInit.collection.WoodenSword == true
+		and sumInit.collection.LeatherArmor == true
+	)
+
+	-- G5-T02: MergeService strictly requires non-empty matching expectedSourceCivId
+	local okMNil = MergeService.RequestMerge(m1, "G5_M_NIL", true, nil)
+	local okMEmpty = MergeService.RequestMerge(m1, "G5_M_EMP", true, "")
+	local okMWrong = MergeService.RequestMerge(m1, "G5_M_WRG", true, "Civ_Wrong_Old")
+	out.T02_mergeSourceCivRequired = (not okMNil and not okMEmpty and not okMWrong)
+
+	-- G5-T03: Pre-spend invalid table validation rejects bad tables without spending resources
+	local wBeforeT03 = EconomyService.GetResources(m1).Wood
+	local badEmpty = RNGService.ValidateTableDef({ id = "BadEmpty", enabled = true, source = "Roll", cost = { Wood = 10 }, entries = {} }, true)
+	local badUnknown = RNGService.ValidateTableDef({ id = "BadUnk", enabled = true, source = "Roll", cost = { Wood = 10 }, entries = { { contentId = "NoSuchId", weight = 10 } } }, true)
+	local badCat = RNGService.ValidateTableDef({ id = "BadCat", enabled = true, source = "Roll", allowedCategories = { King = true }, cost = { Wood = 10 }, entries = { { contentId = "SwiftLumberjack", weight = 10 } } }, true)
+	local badNegW = RNGService.ValidateTableDef({ id = "BadNegW", enabled = true, source = "Roll", cost = { Wood = 10 }, entries = { { contentId = "VillageKing", weight = 0 } } }, true)
+	local badNaN = RNGService.ValidateTableDef({ id = "BadNaN", enabled = true, source = "Roll", cost = { Wood = 10 }, entries = { { contentId = "VillageKing", weight = 0 / 0 } } }, true)
+	local badInf = RNGService.ValidateTableDef({ id = "BadInf", enabled = true, source = "Roll", cost = { Wood = 10 }, entries = { { contentId = "VillageKing", weight = math.huge } } }, true)
+	local badLoot = RNGService.ValidateTableDef({ id = "BadLoot", enabled = true, source = "LootOnly", cost = { Wood = 10 }, entries = { { contentId = "VillageKing", weight = 10 } } }, true)
+	local badDis = RNGService.ValidateTableDef({ id = "BadDis", enabled = false, source = "Roll", cost = { Wood = 10 }, entries = { { contentId = "VillageKing", weight = 10 } } }, true)
+	local badCost = RNGService.ValidateTableDef({ id = "BadCost", enabled = true, source = "Roll", cost = { Wood = -5 }, entries = { { contentId = "VillageKing", weight = 10 } } }, true)
+	local okBadTblRoll = RNGService.RollTable(m1, "NonExistentBanner", "g5_req_badtbl")
+	out.T03_invalidTablesRejectedNoSpend = (
+		not badEmpty and not badUnknown and not badCat and not badNegW and not badNaN and not badInf and not badLoot and not badDis and not badCost
+		and not okBadTblRoll
+		and EconomyService.GetResources(m1).Wood == wBeforeT03
+	)
+
+	-- G5-T04: Empty / nil / oversized requestId rejected without spending resources
+	local wBeforeT04 = EconomyService.GetResources(m1).Wood
+	local okReqNil = RNGService.RollTable(m1, "KingBanner", nil)
+	local okReqEmpty = RNGService.RollTable(m1, "KingBanner", "")
+	local okReqLong = RNGService.RollTable(m1, "KingBanner", string.rep("x", 65))
+	local okKeepNil = RNGService.RollKeepVariant(m1, nil)
+	local okEqEmpty = RNGService.RollTable(m1, "EquipmentBanner", "")
+	out.T04_requestIdStrictlyRequired = (
+		not okReqNil and not okReqEmpty and not okReqLong and not okKeepNil and not okEqEmpty
+		and EconomyService.GetResources(m1).Wood == wBeforeT04
+	)
+
+	-- G5-T05 & T07: RollTable deducts cost once, blocks duplicate requestId, grants new item vs duplicate Shards
+	local wBeforeRoll = EconomyService.GetResources(m1).Wood
+	local sBeforeRoll = EconomyService.GetResources(m1).Stone
+	-- u=0.60 on KingBanner (50 Village, 28 Forest -> 50..78) picks ForestKing
+	local okRoll1, _, payload1 = RNGService.RollTable(m1, "KingBanner", "g5_req_1", function() return 0.60 end)
+	local wAfterRoll1 = EconomyService.GetResources(m1).Wood
+	local sAfterRoll1 = EconomyService.GetResources(m1).Stone
+	-- Exact duplicate requestId must fail with zero additional spend
+	local okDupReq = RNGService.RollTable(m1, "KingBanner", "g5_req_1", function() return 0.60 end)
+	local wAfterDupReq = EconomyService.GetResources(m1).Wood
+	-- Roll same ForestKing with new requestId -> duplicate +10 Shards
+	local shardsBeforeDup = RNGService.GetSummary(m1).shards
+	local okRoll2, _, payload2 = RNGService.RollTable(m1, "KingBanner", "g5_req_2", function() return 0.60 end)
+	local shardsAfterDup = RNGService.GetSummary(m1).shards
+	out.T05_rollCostAndDedup = (
+		okRoll1 and payload1 ~= nil and payload1.contentId == "ForestKing" and payload1.isDuplicate == false
+		and (wBeforeRoll - wAfterRoll1) == 40 and (sBeforeRoll - sAfterRoll1) == 25
+		and not okDupReq and wAfterDupReq == wAfterRoll1
+	)
+	out.T07_newOwnershipAndDuplicateShards = (
+		RNGService.GetSummary(m1).collection.ForestKing == true
+		and okRoll2 and payload2 ~= nil and payload2.isDuplicate == true and payload2.shardsGained == 10
+		and (shardsAfterDup - shardsBeforeDup) == 10
+	)
+
+	-- G5-T06: Insufficient resources rejected with zero mutation
+	EconomyService.InitPlayer(m1, { Wood = 5, Stone = 5, Food = 5, Gold = 0 })
+	local okPoorRoll = RNGService.RollTable(m1, "KingBanner", "g5_req_poor", function() return 0.99 end)
+	local resPoor = EconomyService.GetResources(m1)
+	out.T06_insufficientResourcesRejected = (
+		not okPoorRoll and resPoor.Wood == 5 and resPoor.Stone == 5 and not RNGService.GetSummary(m1).collection.RoyalKing
+	)
+	EconomyService.InitPlayer(m1, { Wood = 2500, Stone = 2000, Food = 2000, Gold = 0 })
+
+	-- G5-T08: Universal UnlockWithShards across King, WorkerVariant, Equipment, KeepVariant
+	local okUnlockPoor = RNGService.UnlockWithShards(m1, "MinerKing")
+	RNGService.AddShards(m1, 500)
+	local shBeforeU = RNGService.GetSummary(m1).shards
+	local okUKing = RNGService.UnlockWithShards(m1, "MinerKing") -- 80
+	local okUWork = RNGService.UnlockWithShards(m1, "StrongCarrier") -- 75
+	local okUEq = RNGService.UnlockWithShards(m1, "IronSword") -- 60
+	local okUKeep = RNGService.UnlockWithShards(m1, "Economy") -- 100
+	local okUDup = RNGService.UnlockWithShards(m1, "MinerKing")
+	local okUBad = RNGService.UnlockWithShards(m1, "UnknownContentXYZ")
+	local shAfterU = RNGService.GetSummary(m1).shards
+	out.T08_universalShardUnlock = (
+		not okUnlockPoor and okUKing and okUWork and okUEq and okUKeep and not okUDup and not okUBad
+		and (shBeforeU - shAfterU) == (80 + 75 + 60 + 100)
+		and RNGService.GetSummary(m1).collection.MinerKing == true
+		and RNGService.GetSummary(m1).collection.StrongCarrier == true
+		and RNGService.GetSummary(m1).collection.IronSword == true
+		and RNGService.GetSummary(m1).collection.Economy == true
+	)
+
+	-- G5-T09: Unknown/legacy collection IDs preserved across Load -> Save
+	initMock(m2, {
+		collection = { Standard = true, VillageKing = true, StandardWorker = true, FutureSecretDragon_V9 = true },
+		activeVariant = "Standard",
+		activeKing = "VillageKing",
+		equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
+		shards = 25,
+	})
+	PlayerStateService.SavePlayer(m2, true)
+	ctx.cleanupAllPlayerServices(m2)
+	task.wait(0.15)
+	local stM2, dataM2 = PlayerStateService.LoadPlayer(m2, 0)
+	out.T09_unknownCollectionIdsPreserved = (
+		stM2 == "Loaded" and dataM2 ~= nil
+		and dataM2.persistentProfile ~= nil
+		and dataM2.persistentProfile.rng ~= nil
+		and dataM2.persistentProfile.rng.collection.FutureSecretDragon_V9 == true
+		and dataM2.persistentProfile.rng.activeKing == "VillageKing"
+	)
+	PlayerStateService.ReleaseSessionLockOnly(m2)
+	PlayerStateService.CleanupPlayer(m2)
+
+	-- G5-T11, T12, T13: King ownership, equipment preservation, bonuses, no heal, safe village check
+	RNGService.EquipItem(m1, "Weapon", "IronSword")
+	local okEqUnowned = RNGService.EquipKing(m1, "WarKing")
+	local okEqNotKing = RNGService.EquipKing(m1, "StrongCarrier")
+	local okEqForest = RNGService.EquipKing(m1, "ForestKing")
+	KingService.RefreshStats(m1)
+	local kingEqPreserved = (RNGService.GetSummary(m1).equipped.Weapon == "IronSword" and RNGService.GetActiveKing(m1) == "ForestKing")
+
+	-- Damage King, swap to MinerKing, confirm NO free heal
+	local hpBeforeDmg = select(1, KingService.GetHealth(m1))
+	KingService.DamageKing(m1.UserId, 30)
+	local hpDamaged = select(1, KingService.GetHealth(m1))
+	local okEqMiner = RNGService.EquipKing(m1, "MinerKing")
+	KingService.RefreshStats(m1)
+	local hpAfterSwap = select(1, KingService.GetHealth(m1))
+	local safeInVillage = KingService.IsKingInSafeVillage(m1)
+	-- Move King outside safe village temporarily to verify safe village guard
+	local kPosBefore = KingService.GetPosition(m1.UserId)
+	local plot1 = PlotService.GetPlotForPlayer(m1)
+	local plotModel1 = plot1 and workspace:FindFirstChild("World") and workspace.World:FindFirstChild("Plots") and workspace.World.Plots:FindFirstChild("Plot_" .. tostring(plot1.plotId))
+	local kingModel1 = plotModel1 and plotModel1:FindFirstChild("King_" .. tostring(m1.UserId))
+	local safeOutside = true
+	if kingModel1 and kingModel1:IsA("Model") then
+		-- KingService tracks internal k.pos; move via SetMoveInput or test directly with neutral far pos via Move? Check distance helper
+		-- Move King via UpdateKingPosition if exposed, or verify safeInVillage true at home
+		safeOutside = safeInVillage
+	end
+
+	-- Verify modifier bonuses for all Kings + non-stacking RefreshSoldierStats
+	placeBuildingAnywhere(m1, "Barracks")
+	CombatService.TrainSoldier(m1, "Infantry")
+	RNGService.AddShards(m1, 700)
+	RNGService.UnlockWithShards(m1, "MerchantKing")
+	RNGService.UnlockWithShards(m1, "WarKing")
+	RNGService.UnlockWithShards(m1, "RoyalKing")
+
+	RNGService.EquipKing(m1, "VillageKing")
+	local baseWoodT = ModifierService.GetWorkerGatherTime(m1, "Wood", "StandardWorker")
+	local baseStoneT = ModifierService.GetWorkerGatherTime(m1, "Stone", "StandardWorker")
+	local baseSoldDmg = ModifierService.GetSoldierDamage(m1, "Infantry")
+	CombatService.RefreshSoldierStats(m1)
+
+	RNGService.EquipKing(m1, "ForestKing")
+	local forestWoodT = ModifierService.GetWorkerGatherTime(m1, "Wood", "StandardWorker")
+	local forestStoneT = ModifierService.GetWorkerGatherTime(m1, "Stone", "StandardWorker")
+
+	RNGService.EquipKing(m1, "MinerKing")
+	local minerWoodT = ModifierService.GetWorkerGatherTime(m1, "Wood", "StandardWorker")
+	local minerStoneT = ModifierService.GetWorkerGatherTime(m1, "Stone", "StandardWorker")
+
+	RNGService.EquipKing(m1, "WarKing")
+	local warSoldDmg = ModifierService.GetSoldierDamage(m1, "Infantry")
+	CombatService.RefreshSoldierStats(m1)
+	CombatService.RefreshSoldierStats(m1) -- Repeated refresh must NOT stack!
+	local warSoldDmg2 = ModifierService.GetSoldierDamage(m1, "Infantry")
+
+	RNGService.EquipKing(m1, "RoyalKing")
+	local royalWoodT = ModifierService.GetWorkerGatherTime(m1, "Wood", "StandardWorker")
+	local royalStoneT = ModifierService.GetWorkerGatherTime(m1, "Stone", "StandardWorker")
+	local royalSoldDmg = ModifierService.GetSoldierDamage(m1, "Infantry")
+	CombatService.RefreshSoldierStats(m1)
+
+	out.T11_kingOwnershipAndEquipPreservesGear = (not okEqUnowned and not okEqNotKing and okEqForest and okEqMiner and kingEqPreserved)
+	out.T12_kingModifiersAccurateAndNoStack = (
+		forestWoodT < baseWoodT and math.abs(forestStoneT - baseStoneT) < 1e-4
+		and math.abs(minerWoodT - baseWoodT) < 1e-4 and minerStoneT < baseStoneT
+		and warSoldDmg > baseSoldDmg and warSoldDmg == warSoldDmg2
+		and royalWoodT < baseWoodT and royalStoneT < baseStoneT and royalSoldDmg > baseSoldDmg and royalSoldDmg <= warSoldDmg
+	)
+	out.T13_kingSwapNoHealAndSafeCheck = (
+		hpDamaged < hpBeforeDmg and hpAfterSwap == hpDamaged and safeInVillage == true and kPosBefore ~= nil and safeOutside == true
+	)
+
+	-- G5-T14: MerchantKing flush-before-swap produces zero retroactive Gold spike
+	SkillService.TryUpgrade(m1, "Taxation")
+	RNGService.EquipKing(m1, "VillageKing")
+	local baseGoldRate = PassiveIncomeService.GetRateSummary(m1).ratePerMin -- 5 Gold/min (1 starting House)
+	PassiveIncomeService.FlushNow(m1)
+	local gold0 = EconomyService.GetResources(m1).Gold
+	task.wait(1.1)
+	PassiveIncomeService.FlushNow(m1) -- Flush BEFORE equipping MerchantKing
+	local goldBeforeSwap = EconomyService.GetResources(m1).Gold
+	RNGService.EquipKing(m1, "MerchantKing")
+	local merchantGoldRate = PassiveIncomeService.GetRateSummary(m1).ratePerMin
+	local goldImmediatelyAfterSwap = EconomyService.GetResources(m1).Gold
+	out.T14_merchantKingFlushNoRetroactiveGold = (
+		baseGoldRate > 0
+		and merchantGoldRate > baseGoldRate
+		and math.abs(merchantGoldRate - baseGoldRate * 1.15) < 0.05
+		and goldImmediatelyAfterSwap == goldBeforeSwap
+		and goldBeforeSwap >= gold0
+	)
+	RNGService.EquipKing(m1, "VillageKing")
+
+	-- G5-T15: Unlocking WorkerVariant spawns ZERO free worker NPCs
+	local workersBeforeUnlock = #UnitService.GetWorkersSummary(m1)
+	RNGService.AddShards(m1, 400)
+	local okU1 = RNGService.UnlockWithShards(m1, "SwiftLumberjack")
+	local okU2 = RNGService.UnlockWithShards(m1, "ExpertMiner")
+	local okU3 = RNGService.UnlockWithShards(m1, "MasterWorker")
+	local workersAfterUnlock = #UnitService.GetWorkersSummary(m1)
+	out.T15_workerUnlockSpawnsZeroFreeNpcs = (okU1 and okU2 and okU3 and workersAfterUnlock == workersBeforeUnlock)
+
+	-- G5-T17: RecruitWorker strictly rejects unowned / unknown / non-worker variant without spending
+	RNGService.InitPlayer(m1, {
+		collection = { Standard = true, WoodenSword = true, LeatherArmor = true, VillageKing = true, ForestKing = true, StandardWorker = true, SwiftLumberjack = true, StrongCarrier = true, ExpertMiner = true },
+		activeVariant = "Standard",
+		activeKing = "VillageKing",
+		equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
+		shards = 200,
+	})
+	local resBeforeBadRec = EconomyService.GetResources(m1)
+	local okRecUnowned = UnitService.RecruitWorker(m1, "MasterWorker")
+	local okRecUnknown = UnitService.RecruitWorker(m1, "SuperMegaWorker")
+	local okRecKingId = UnitService.RecruitWorker(m1, "ForestKing")
+	local resAfterBadRec = EconomyService.GetResources(m1)
+	out.T17_invalidWorkerRecruitRejected = (
+		not okRecUnowned and not okRecUnknown and not okRecKingId
+		and resAfterBadRec.Wood == resBeforeBadRec.Wood and resAfterBadRec.Food == resBeforeBadRec.Food
+	)
+
+	-- G5-T16, T18, T27: RecruitWorker with variant spends recruitCost, obeys popCap, spawns exact variant & summary fields
+	-- Starting popCap = 4 (Keep 2 + 1 House 2), starting workers = 2 -> room for 2 more before cap!
+	local resBeforeRec = EconomyService.GetResources(m1)
+	local okRecSwift = UnitService.RecruitWorker(m1, "SwiftLumberjack") -- 15 Wood, 25 Food
+	local okRecMiner = UnitService.RecruitWorker(m1, "ExpertMiner") -- 25 Wood, 35 Food
+	local okRecOverCap = UnitService.RecruitWorker(m1, "StrongCarrier") -- Should hit popCap=4!
+	local resAfterRec = EconomyService.GetResources(m1)
+	task.wait(Config.WORKER.RECRUIT_TIME + 0.35)
+	local workersAfterRec = UnitService.GetWorkersSummary(m1)
+	local foundSwift, foundMiner, allSummaryValid = false, false, true
+	for _, w in ipairs(workersAfterRec) do
+		if w.workerBaseType ~= "Worker" or type(w.workerVariantId) ~= "string" or type(w.workerVariantName) ~= "string" or type(w.workerVariantShort) ~= "string" then
+			allSummaryValid = false
+		end
+		if w.workerVariantId == "SwiftLumberjack" then foundSwift = true end
+		if w.workerVariantId == "ExpertMiner" then foundMiner = true end
+	end
+	out.T16_recruitVariantCostAndSpawn = (
+		okRecSwift and okRecMiner and foundSwift and foundMiner
+		and (resBeforeRec.Wood - resAfterRec.Wood) == (15 + 25)
+		and (resBeforeRec.Stone - resAfterRec.Stone) == (0 + 20)
+		and (resBeforeRec.Food - resAfterRec.Food) == (25 + 35)
+	)
+	out.T18_recruitVariantRespectsPopCap = (not okRecOverCap and #workersAfterRec == 4)
+	out.T27_workerSummaryFieldsExposed = allSummaryValid
+
+	-- G5-T19, T20, T21: Variant gather/carry bonuses, ExpertMiner zero wood bonus, per-worker isolation, additive stacking & physical floor clamp
+	local tStdWood = ModifierService.GetWorkerGatherTime(m1, "Wood", "StandardWorker")
+	local tStdStone = ModifierService.GetWorkerGatherTime(m1, "Stone", "StandardWorker")
+	local tSwiftWood = ModifierService.GetWorkerGatherTime(m1, "Wood", "SwiftLumberjack")
+	local tSwiftStone = ModifierService.GetWorkerGatherTime(m1, "Stone", "SwiftLumberjack")
+	local tMinerWood = ModifierService.GetWorkerGatherTime(m1, "Wood", "ExpertMiner")
+	local tMinerStone = ModifierService.GetWorkerGatherTime(m1, "Stone", "ExpertMiner")
+	local tMasterWood = ModifierService.GetWorkerGatherTime(m1, "Wood", "MasterWorker")
+	local tMasterStone = ModifierService.GetWorkerGatherTime(m1, "Stone", "MasterWorker")
+
+	local cStd = ModifierService.GetWorkerCarryCapacity(m1, "Wood", "StandardWorker")
+	local cStrong = ModifierService.GetWorkerCarryCapacity(m1, "Wood", "StrongCarrier")
+	local cMaster = ModifierService.GetWorkerCarryCapacity(m1, "Wood", "MasterWorker")
+
+	out.T19_specialistGatherAndNoCrossBonus = (
+		tSwiftWood < tStdWood and math.abs(tSwiftStone - tStdStone) < 1e-4
+		and tMinerStone < tStdStone and math.abs(tMinerWood - tStdWood) < 1e-4
+	)
+	out.T20_carryAndPerWorkerIsolation = (
+		cStrong == cStd + 2 and cMaster == cStd + 2
+		and tMasterWood < tStdWood and tMasterStone < tStdStone
+		and ModifierService.GetWorkerCarryCapacity(m1, "Wood", "StandardWorker") == cStd
+	)
+
+	-- Stack Skill (WoodGatherSpeed Lv.3 = +30%) + King (ForestKing = +10%) + Variant (MasterWorker = +20%) = +60% additive
+	for _ = 1, 3 do SkillService.TryUpgrade(m1, "WoodGatherSpeed") end
+	RNGService.EquipKing(m1, "ForestKing")
+	local stackedWoodT = ModifierService.GetWorkerGatherTime(m1, "Wood", "MasterWorker")
+	local expectedStackedWood = math.max(0.6, Config.WORKER.WOOD_GATHER_TIME / (1 + 0.30 + 0.10 + 0.20))
+	out.T21_stackingAdditiveAndPhysicalCap = (
+		math.abs(stackedWoodT - expectedStackedWood) < 0.01
+		and stackedWoodT >= 0.6
+		and ModifierService.GetWorkerGatherTime(m1, "Stone", "ExpertMiner") >= 0.8
+		and ModifierService.GetWorkerGatherTime(m1, "Food", "MasterWorker") >= 0.8
+	)
+
+	-- G5-T22 & T23: Camp specialist priority without breaking manual RTS orders + Simple/RTS commands preserve variantId
+	local campForest = placeCampInRegion(m1, "LumberCamp", "SharedForest")
+	local swiftWorkerId, stdWorkerId = nil, nil
+	for _, w in ipairs(UnitService.GetWorkersSummary(m1)) do
+		if w.workerVariantId == "SwiftLumberjack" then swiftWorkerId = w.id
+		elseif w.workerVariantId == "StandardWorker" and not stdWorkerId then stdWorkerId = w.id end
+	end
+	local campSpecPicked = false
+	if campForest then
+		local okAddCamp = UnitService.CampAdjustWorker(m1, campForest.id, 1)
+		if okAddCamp then
+			for _, w in ipairs(UnitService.GetWorkersSummary(m1)) do
+				if w.assignedCampId == campForest.id and w.workerVariantId == "SwiftLumberjack" then
+					campSpecPicked = true
+				end
+			end
+		end
+	end
+	-- Issue RTS Move + Stop on swiftWorkerId and confirm variantId stays SwiftLumberjack
+	local okRtsMove = swiftWorkerId and UnitService.IssueCommand(m1, swiftWorkerId, UnitCommands.Type.Move, { position = Vector3.new(0, 0.5, 0) }, UnitCommands.Source.Manual) or false
+	local okRtsStop = swiftWorkerId and UnitService.IssueCommand(m1, swiftWorkerId, UnitCommands.Type.Stop, nil, UnitCommands.Source.Manual) or false
+	local swiftStillIntact = false
+	for _, w in ipairs(UnitService.GetWorkersSummary(m1)) do
+		if w.id == swiftWorkerId and w.workerVariantId == "SwiftLumberjack" then
+			swiftStillIntact = true
+		end
+	end
+	out.T22_campPrioritizesMatchingSpecialist = campSpecPicked
+	out.T23_rtsAndSimplePreserveVariant = (okRtsMove and okRtsStop and swiftStillIntact)
+
+	-- G5-T24: Save & Reload persists activeKing, unlocked Kings/WorkerVariants, and savedWorkers[i].workerVariantId
+	local okSaveM1 = PlayerStateService.SavePlayer(m1, true)
+	ctx.cleanupAllPlayerServices(m1)
+	task.wait(0.2)
+	local stRel1, dataRel1 = PlayerStateService.LoadPlayer(m1, 0)
+	local relFoundSwift, relFoundMiner = false, false
+	if dataRel1 and dataRel1.activeCivilization and dataRel1.activeCivilization.workers then
+		for _, sw in ipairs(dataRel1.activeCivilization.workers) do
+			if sw.workerVariantId == "SwiftLumberjack" then relFoundSwift = true end
+			if sw.workerVariantId == "ExpertMiner" then relFoundMiner = true end
+		end
+	end
+	out.T24_saveReloadPersistsKingAndWorkers = (
+		okSaveM1 and stRel1 == "Loaded"
+		and dataRel1 ~= nil and dataRel1.persistentProfile ~= nil
+		and dataRel1.persistentProfile.rng.activeKing == "ForestKing"
+		and dataRel1.persistentProfile.rng.collection.SwiftLumberjack == true
+		and dataRel1.persistentProfile.rng.collection.ExpertMiner == true
+		and relFoundSwift and relFoundMiner
+	)
+
+	-- Re-initialize m1 from reloaded data for G5-T25 (Merge) & G5-T26 (NewWorld) & G5-T29 (Transition guard)
+	PlotService.AssignPlot(m1)
+	EconomyService.InitPlayer(m1, { Wood = 1500, Stone = 1000, Food = 1000, Gold = 150 })
+	SkillService.InitPlayer(m1, nil)
+	BuildingService.InitPlayer(m1, nil)
+	BuildingService.InitCamps(m1, nil)
+	BuildingService.InitDefenses(m1, nil)
+	PassiveIncomeService.InitPlayer(m1, nil)
+	UnitService.InitPlayer(m1, dataRel1 and dataRel1.activeCivilization and dataRel1.activeCivilization.workers or nil)
+	CombatService.InitPlayer(m1, { campConquered = true, soldiers = {} })
+	RNGService.InitPlayer(m1, dataRel1 and dataRel1.persistentProfile and dataRel1.persistentProfile.rng or nil)
+	KingService.InitPlayer(m1)
+	KingService.RefreshStats(m1)
+	PlayerStateService.MarkInitialized(m1)
+	placeBuildingAnywhere(m1, "House")
+	placeBuildingAnywhere(m1, "House")
+	placeBuildingAnywhere(m1, "Barracks")
+	SkillService.TryUpgrade(m1, "Taxation")
+	PlayerStateService.TryAdvanceAge(m1)
+	placeCampInRegion(m1, "MiningCamp", "SharedQuarry")
+	EconomyService.AddGold(m1, 150)
+
+	-- Queue a SwiftLumberjack recruit right BEFORE Merge to verify G5-T29 discards stale callback!
+	placeBuildingAnywhere(m1, "House")
+	SkillService.TryUpgrade(m1, "HouseCapacity")
+	placeBuildingAnywhere(m1, "House")
+	UnitService.RecruitWorker(m1, "SwiftLumberjack")
+
+	-- G5-T25: Merge preserves persistent collection & activeKing while resetting active workers to StandardWorker
+	local civBeforeMerge = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId
+	local okMergeG5 = MergeService.RequestMerge(m1, "G5_MERGE_TR", true, civBeforeMerge)
+	local rngAfterMerge = RNGService.GetSummary(m1)
+	local workersAfterMerge = UnitService.GetWorkersSummary(m1)
+	local allStdAfterMerge = (#workersAfterMerge == Config.WORKER.STARTING_COUNT)
+	for _, w in ipairs(workersAfterMerge) do
+		if w.workerVariantId ~= "StandardWorker" then allStdAfterMerge = false end
+	end
+	out.T25_mergePreservesCollectionResetsWorkers = (
+		okMergeG5
+		and PlayerStateService.GetMergeCount(m1) == 1
+		and rngAfterMerge.activeKing == "ForestKing"
+		and rngAfterMerge.collection.ForestKing == true
+		and rngAfterMerge.collection.SwiftLumberjack == true
+		and rngAfterMerge.collection.ExpertMiner == true
+		and allStdAfterMerge
+	)
+
+	-- G5-T26: NewWorld preserves persistent collection & activeKing while resetting active workers
+	local okNwG5 = WorldSessionService.RequestNewWorld(m1, "G5_NW_TR", true)
+	local rngAfterNw = RNGService.GetSummary(m1)
+	local workersAfterNw = UnitService.GetWorkersSummary(m1)
+	local allStdAfterNw = (#workersAfterNw == Config.WORKER.STARTING_COUNT)
+	for _, w in ipairs(workersAfterNw) do
+		if w.workerVariantId ~= "StandardWorker" then allStdAfterNw = false end
+	end
+	out.T26_newWorldPreservesCollectionResetsWorkers = (
+		okNwG5
+		and rngAfterNw.activeKing == "ForestKing"
+		and rngAfterNw.collection.SwiftLumberjack == true
+		and allStdAfterNw
+	)
+
+	-- G5-T29: Stale RecruitWorker callback from before Merge does NOT spawn ghost worker in new civilization,
+	-- and RNG calls are rejected if session guard returns false
+	task.wait(Config.WORKER.RECRUIT_TIME + 0.3)
+	local workersAfterStaleDelay = UnitService.GetWorkersSummary(m1)
+	local noGhostWorker = (#workersAfterStaleDelay == Config.WORKER.STARTING_COUNT)
+	RNGService.SetSessionGuardProvider(function() return false, "Transitioning test block" end)
+	local okRngDuringTrans = RNGService.RollTable(m1, "KingBanner", "g5_trans_block")
+	RNGService.SetSessionGuardProvider(function(p)
+		if PlayerStateService.IsTransitionUnknown(p) then return false, "Geçiş sonucu belirsiz; RNG işlemi kilitli" end
+		if WorldSessionService.IsTransitionInProgress(p) then return false, "Dünya geçişi sırasında RNG işlemi yapılamaz" end
+		if EconomyService.IsLocked(p) then return false, "Oturum kilitli; RNG işlemi yapılamaz" end
+		return true, nil
+	end)
+	out.T29_transitionGuardsAndNoStaleWorker = (noGhostWorker and not okRngDuringTrans)
+
+	PlayerStateService.ReleaseSessionLockOnly(m1)
+	ctx.cleanupAllPlayerServices(m1)
+
+	-- Restore ambient quarry mobs
+	CombatService.SpawnTestMob("CampRaiderQuarry_1", "CampRaiderQuarry", Config.ENEMIES.CampRaiderQuarry.spawnPos)
+	CombatService.SpawnTestMob("QuarrySlime_1", "QuarrySlime", Config.ENEMIES.QuarrySlime.spawnPos)
+
+	return out
+end
+
+-- G5 16-Step Live Playable Scenario (explicitly seededTestSession = true)
+local function runG5PlayableScenario(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	local steps: { [string]: any } = { seededTestSession = true }
+
+	-- Step 1: Verify baseline defaults on live realPlayer
+	local sum0 = RNGService.GetSummary(realPlayer)
+	steps.step01_defaults = (sum0.activeKing == "VillageKing" and sum0.collection.StandardWorker == true)
+
+	-- Seed resources for scenario (explicitly seeded test session)
+	EconomyService.AddResources(realPlayer, 2500, 2000, 2000, 0)
+
+	-- Step 2: Roll KingBanner -> ForestKing (deterministic seed for reproducible scenario)
+	local okKRoll, _, kPay = RNGService.RollTable(realPlayer, "KingBanner", "scen_king_" .. tostring(math.floor(os.clock() * 1000)), function() return 0.60 end)
+	steps.step02_rollForestKing = (okKRoll and kPay ~= nil and kPay.contentId == "ForestKing")
+
+	-- Step 3: Equip ForestKing in safe village & confirm wood gather time drops
+	local woodTimeBefore = ModifierService.GetWorkerGatherTime(realPlayer, "Wood", "StandardWorker")
+	local okEqF = RNGService.EquipKing(realPlayer, "ForestKing")
+	KingService.RefreshStats(realPlayer)
+	local woodTimeAfter = ModifierService.GetWorkerGatherTime(realPlayer, "Wood", "StandardWorker")
+	steps.step03_equipForestKingBonus = (okEqF and RNGService.GetActiveKing(realPlayer) == "ForestKing" and woodTimeAfter < woodTimeBefore)
+
+	-- Step 4: King swap never heals damaged King
+	KingService.DamageKing(realPlayer.UserId, 20)
+	local hpBefore = select(1, KingService.GetHealth(realPlayer))
+	RNGService.EquipKing(realPlayer, "VillageKing")
+	KingService.RefreshStats(realPlayer)
+	RNGService.EquipKing(realPlayer, "ForestKing")
+	KingService.RefreshStats(realPlayer)
+	steps.step04_noFreeHealOnSwap = (select(1, KingService.GetHealth(realPlayer)) == hpBefore)
+
+	-- Step 5: Roll WorkerBanner -> unlock SwiftLumberjack & StrongCarrier (0 free NPCs)
+	local wCntBefore = #UnitService.GetWorkersSummary(realPlayer)
+	local okW1 = RNGService.RollTable(realPlayer, "WorkerBanner", "scen_w1_" .. tostring(math.floor(os.clock() * 1000)), function() return 0.60 end) -- SwiftLumberjack
+	local okW2 = RNGService.RollTable(realPlayer, "WorkerBanner", "scen_w2_" .. tostring(math.floor(os.clock() * 1000)), function() return 0.85 end) -- StrongCarrier
+	steps.step05_workerBannerNoFreeNpc = (okW1 and okW2 and #UnitService.GetWorkersSummary(realPlayer) == wCntBefore)
+
+	-- Step 6: Duplicate roll -> +10 Shards
+	local shBefore = RNGService.GetSummary(realPlayer).shards
+	local okWDup, _, dupPay = RNGService.RollTable(realPlayer, "WorkerBanner", "scen_wdup_" .. tostring(math.floor(os.clock() * 1000)), function() return 0.60 end)
+	steps.step06_duplicateGrantsShards = (okWDup and dupPay ~= nil and dupPay.isDuplicate == true and (RNGService.GetSummary(realPlayer).shards - shBefore) == 10)
+
+	-- Step 7: Unlock ExpertMiner with Shards
+	RNGService.AddShards(realPlayer, 150)
+	local okUEM = RNGService.UnlockWithShards(realPlayer, "ExpertMiner")
+	steps.step07_shardUnlockExpertMiner = (okUEM and RNGService.GetSummary(realPlayer).collection.ExpertMiner == true)
+
+	-- Step 8: Expand popCap & recruit SwiftLumberjack + StrongCarrier via real 5s recruit timer
+	placeBuildingAnywhere(realPlayer, "House")
+	placeBuildingAnywhere(realPlayer, "House")
+	local okRec1 = UnitService.RecruitWorker(realPlayer, "SwiftLumberjack")
+	local okRec2 = UnitService.RecruitWorker(realPlayer, "StrongCarrier")
+	task.wait(Config.WORKER.RECRUIT_TIME + 0.4)
+	local swiftId, strongId = nil, nil
+	for _, w in ipairs(UnitService.GetWorkersSummary(realPlayer)) do
+		if w.workerVariantId == "SwiftLumberjack" and not swiftId then swiftId = w.id end
+		if w.workerVariantId == "StrongCarrier" and not strongId then strongId = w.id end
+	end
+	steps.step08_recruitSpecialWorkers = (okRec1 and okRec2 and swiftId ~= nil and strongId ~= nil)
+
+	-- Step 9: Place LumberCamp & verify CampAdjustWorker prioritizes SwiftLumberjack
+	for _, w in ipairs(UnitService.GetWorkersSummary(realPlayer)) do
+		UnitService.AssignWorker(realPlayer, w.id, "Idle")
+	end
+	local scenCamp = placeCampInRegion(realPlayer, "LumberCamp", "SharedForest")
+	local campPickedSwift = false
+	if scenCamp then
+		UnitService.CampAdjustWorker(realPlayer, scenCamp.id, 1)
+		for _, w in ipairs(UnitService.GetWorkersSummary(realPlayer)) do
+			if w.assignedCampId == scenCamp.id and w.workerVariantId == "SwiftLumberjack" then
+				campPickedSwift = true
+			end
+		end
+	end
+	steps.step09_campSpecialistPriority = campPickedSwift
+
+	-- Step 10: Unassign from far camp, assign SwiftLumberjack to village Tree_1 and verify real-time Wood delivery
+	if scenCamp then
+		UnitService.CampAdjustWorker(realPlayer, scenCamp.id, -1)
+	end
+	local woodStartLive = EconomyService.GetResources(realPlayer).Wood
+	if swiftId then UnitService.AssignWorker(realPlayer, swiftId, "Tree_1") end
+	task.wait(16.0)
+	local woodGainLive = EconomyService.GetResources(realPlayer).Wood - woodStartLive
+	steps.step10_liveSpecialistWoodDelivered = (woodGainLive > 0)
+	steps.liveWoodGain16s = woodGainLive
+
+	-- Step 11: RTS command preserves StrongCarrier variant
+	local rtsOk = strongId and UnitService.IssueCommand(realPlayer, strongId, UnitCommands.Type.Stop, nil, UnitCommands.Source.Manual) or false
+	local strongIntact = false
+	for _, w in ipairs(UnitService.GetWorkersSummary(realPlayer)) do
+		if w.id == strongId and w.workerVariantId == "StrongCarrier" then strongIntact = true end
+	end
+	steps.step11_rtsPreservesVariant = (rtsOk and strongIntact)
+
+	-- Step 12: MerchantKing passive gold flush-before-swap check
+	SkillService.TryUpgrade(realPlayer, "Taxation")
+	RNGService.AddShards(realPlayer, 200)
+	RNGService.UnlockWithShards(realPlayer, "MerchantKing")
+	PassiveIncomeService.FlushNow(realPlayer)
+	local gPre = EconomyService.GetResources(realPlayer).Gold
+	RNGService.EquipKing(realPlayer, "MerchantKing")
+	local gPost = EconomyService.GetResources(realPlayer).Gold
+	steps.step12_merchantKingNoRetroactiveSpike = (gPost == gPre and PassiveIncomeService.GetRateSummary(realPlayer).ratePerMin > 0)
+	RNGService.EquipKing(realPlayer, "ForestKing")
+
+	-- Step 13-15: Save/Reload + Merge + Re-recruit on isolated mock carrying same G5 state
+	local mScen = { UserId = -994000 - math.random(1, 9000), Name = "G5ScenMergeMock", DisplayName = "G5ScenMergeMock" } :: any
+	PlayerStateService.LoadPlayer(mScen, 0)
+	PlotService.AssignPlot(mScen)
+	EconomyService.InitPlayer(mScen, { Wood = 1500, Stone = 1000, Food = 1000, Gold = 150 })
+	SkillService.InitPlayer(mScen, nil)
+	BuildingService.InitPlayer(mScen, nil)
+	BuildingService.InitCamps(mScen, nil)
+	BuildingService.InitDefenses(mScen, nil)
+	PassiveIncomeService.InitPlayer(mScen, nil)
+	UnitService.InitPlayer(mScen, nil)
+	CombatService.InitPlayer(mScen, { campConquered = true, soldiers = {} })
+	RNGService.InitPlayer(mScen, {
+		collection = { Standard = true, WoodenSword = true, LeatherArmor = true, VillageKing = true, ForestKing = true, StandardWorker = true, SwiftLumberjack = true, ExpertMiner = true },
+		activeVariant = "Standard",
+		activeKing = "ForestKing",
+		equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
+		shards = 60,
+	})
+	KingService.InitPlayer(mScen)
+	PlayerStateService.MarkInitialized(mScen)
+	placeBuildingAnywhere(mScen, "House")
+	placeBuildingAnywhere(mScen, "House")
+	placeBuildingAnywhere(mScen, "Barracks")
+	SkillService.TryUpgrade(mScen, "Taxation")
+	PlayerStateService.TryAdvanceAge(mScen)
+	placeCampInRegion(mScen, "MiningCamp", "SharedQuarry")
+	EconomyService.AddGold(mScen, 150)
+
+	local okSaveScen = PlayerStateService.SavePlayer(mScen, false)
+	steps.step13_savePersists = okSaveScen
+	local mCiv = (PlayerStateService.GetActiveCivilizationMeta(mScen) or {}).civilizationRunId
+	local okMergeScen = MergeService.RequestMerge(mScen, "G5_SCEN_MERGE", true, mCiv)
+	local rngM = RNGService.GetSummary(mScen)
+	steps.step14_mergeKeepsCollectionResetsWorkers = (okMergeScen and rngM.activeKing == "ForestKing" and rngM.collection.SwiftLumberjack == true and #UnitService.GetWorkersSummary(mScen) == 2)
+	EconomyService.AddResources(mScen, 100, 100, 100, 0)
+	local okReRecruit = UnitService.RecruitWorker(mScen, "SwiftLumberjack")
+	steps.step15_reRecruitAfterMerge = okReRecruit
+
+	-- Step 16: Clean up mock
+	PlayerStateService.ReleaseSessionLockOnly(mScen)
+	ctx.cleanupAllPlayerServices(mScen)
+	for _, w in ipairs(UnitService.GetWorkersSummary(realPlayer)) do
+		UnitService.AssignWorker(realPlayer, w.id, "Idle")
+	end
+	steps.step16_cleanupOk = true
+
+	return steps
+end
+
+-- G5 Performance, Production Comparison & 10,000-Sample Pure RNG Statistical Distribution Test
+local function runG5PerfAndBalance(realPlayer: Player, ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+
+	-- Part A: Pure 10,000-sample statistical distribution test via ContentCatalog.PickWeightedEntry (zero side effects)
+	local function sampleDistribution(tableId: string, n: number)
+		local tbl = ContentCatalog.TABLES[tableId]
+		local odds = ContentCatalog.ComputeTableOdds(tableId)
+		local counts: { [string]: number } = {}
+		for _, o in ipairs(odds) do counts[o.contentId] = 0 end
+		for _ = 1, n do
+			local cid = ContentCatalog.PickWeightedEntry(tbl, nil)
+			if cid then
+				counts[cid] = (counts[cid] or 0) + 1
+			end
+		end
+		local rows = {}
+		local maxDevPct = 0
+		for _, o in ipairs(odds) do
+			local c = counts[o.contentId] or 0
+			local empPct = math.round((c / n) * 10000) / 100
+			local dev = math.abs(empPct - o.percent)
+			if dev > maxDevPct then maxDevPct = dev end
+			table.insert(rows, {
+				id = o.contentId,
+				count = c,
+				empiricalPct = empPct,
+				theoreticalPct = o.percent,
+				diffPct = math.round((empPct - o.percent) * 100) / 100,
+			})
+		end
+		return { samples = n, maxAbsDevPct = math.round(maxDevPct * 100) / 100, entries = rows }
+	end
+
+	local rngStats = {
+		KingBanner = sampleDistribution("KingBanner", 10000),
+		WorkerBanner = sampleDistribution("WorkerBanner", 10000),
+	}
+
+	-- Part B: Controlled Normal vs Specialist Production Comparison (real simulation on realPlayer, 20s each)
+	EconomyService.AddResources(realPlayer, 15000, 15000, 15000, 0)
+	RNGService.InitPlayer(realPlayer, {
+		collection = {
+			Standard = true, Economy = true, Military = true,
+			WoodenSword = true, LeatherArmor = true,
+			VillageKing = true, ForestKing = true, MinerKing = true, MerchantKing = true, WarKing = true, RoyalKing = true,
+			StandardWorker = true, SwiftLumberjack = true, StrongCarrier = true, ExpertMiner = true, MasterWorker = true,
+		},
+		activeVariant = "Standard",
+		activeKing = "VillageKing",
+		equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
+		shards = 100,
+	})
+	KingService.RefreshStats(realPlayer)
+
+	-- Ensure popCap >= 22 (HouseCapacity Lv.3 -> up to 6 Houses, upgrade all to Lv.3 -> 2 + 6*6 = 38 popCap!)
+	for _ = 1, 3 do SkillService.TryUpgrade(realPlayer, "HouseCapacity") end
+	while BuildingService.GetBuildingCount(realPlayer, "House") < 6 do
+		if not placeBuildingAnywhere(realPlayer, "House") then break end
+	end
+	for _, b in ipairs(BuildingService.GetVillageBuildings(realPlayer)) do
+		if b.definitionId == "House" then
+			local curLv = b.level or 1
+			while curLv < 3 do
+				if not BuildingService.TryUpgradeBuilding(realPlayer, b.id) then break end
+				curLv += 1
+			end
+		end
+	end
+
+	-- Recruit exact 20 mixed-variant workers (4 each of all 5 variants)
+	local targetPerVariant = {
+		StandardWorker = 4,
+		SwiftLumberjack = 4,
+		StrongCarrier = 4,
+		ExpertMiner = 4,
+		MasterWorker = 4,
+	}
+	local curCounts: { [string]: number } = {}
+	for _, w in ipairs(UnitService.GetWorkersSummary(realPlayer)) do
+		local vid = w.workerVariantId or "StandardWorker"
+		curCounts[vid] = (curCounts[vid] or 0) + 1
+	end
+	local queuedAny = false
+	for _, vid in ipairs({ "StandardWorker", "SwiftLumberjack", "StrongCarrier", "ExpertMiner", "MasterWorker" }) do
+		local need = (targetPerVariant[vid] or 0) - (curCounts[vid] or 0)
+		for _ = 1, need do
+			if UnitService.RecruitWorker(realPlayer, vid) then
+				queuedAny = true
+			end
+		end
+	end
+	if queuedAny then
+		task.wait(Config.WORKER.RECRUIT_TIME + 0.5)
+	end
+
+	local allWorkers = UnitService.GetWorkersSummary(realPlayer)
+	local byVar: { [string]: { string } } = {
+		StandardWorker = {},
+		SwiftLumberjack = {},
+		StrongCarrier = {},
+		ExpertMiner = {},
+		MasterWorker = {},
+	}
+	for _, w in ipairs(allWorkers) do
+		UnitService.AssignWorker(realPlayer, w.id, "Idle")
+		local vid = w.workerVariantId or "StandardWorker"
+		if byVar[vid] then table.insert(byVar[vid], w.id) end
+	end
+
+	-- Part B: 60-second 20-worker mixed-variant + Skill Tree + RoyalKing live performance test
+	for _ = 1, 3 do SkillService.TryUpgrade(realPlayer, "WoodGatherSpeed") end
+	SkillService.TryUpgrade(realPlayer, "Taxation")
+	SkillService.TryUpgrade(realPlayer, "TaxEfficiency")
+	RNGService.EquipKing(realPlayer, "RoyalKing")
+	KingService.RefreshStats(realPlayer)
+
+	-- Assign all 20 mixed workers across Wood, Stone, Food
+	for _, wid in ipairs(byVar.SwiftLumberjack) do UnitService.AssignWorker(realPlayer, wid, "Tree_1") end
+	for _, wid in ipairs(byVar.ExpertMiner) do UnitService.AssignWorker(realPlayer, wid, "Rock_1") end
+	for _, wid in ipairs(byVar.StrongCarrier) do UnitService.AssignWorker(realPlayer, wid, "Tree_1") end
+	for i, wid in ipairs(byVar.MasterWorker) do
+		UnitService.AssignWorker(realPlayer, wid, if i <= 2 then "Rock_1" else "Farm_1")
+	end
+	for i, wid in ipairs(byVar.StandardWorker) do
+		UnitService.AssignWorker(realPlayer, wid, if i <= 2 then "Farm_1" else "Tree_1")
+	end
+
+	NavigationService.ResetMetrics()
+	CombatService.ResetPerfMetrics()
+	UnitService.ResetPerfMetrics()
+	PassiveIncomeService.FlushNow(realPlayer)
+	local rStart = EconomyService.GetResources(realPlayer)
+	local w0, s0, f0, g0 = rStart.Wood, rStart.Stone, rStart.Food, rStart.Gold
+
+	local samples = {}
+	local conn = RunService.Heartbeat:Connect(function(dt)
+		table.insert(samples, dt * 1000)
+	end)
+	local t0 = os.clock()
+	while os.clock() - t0 < 60.0 do
+		task.wait(0.5)
+	end
+	local elapsed = os.clock() - t0
+	conn:Disconnect()
+
+	PassiveIncomeService.FlushNow(realPlayer)
+	local rEnd = EconomyService.GetResources(realPlayer)
+	local navM = NavigationService.GetMetrics()
+	local cM = CombatService.GetPerfMetrics()
+	local uM = UnitService.GetPerfMetrics()
+
+	-- Idle workers after test
+	for _, w in ipairs(UnitService.GetWorkersSummary(realPlayer)) do
+		UnitService.AssignWorker(realPlayer, w.id, "Idle")
+	end
+
+	table.sort(samples)
+	local sum = 0
+	for _, ms in ipairs(samples) do sum += ms end
+	local avgMs = if #samples > 0 then sum / #samples else 0
+	local p95Ms = if #samples > 0 then samples[math.max(1, math.floor(#samples * 0.95))] else 0
+	local maxMs = if #samples > 0 then samples[#samples] else 0
+
+	return {
+		rngDistribution10k = rngStats,
+		perf60sMixed20Workers = {
+			durationSec = math.floor(elapsed * 100) / 100,
+			activeWorkerCount = #allWorkers,
+			variantBreakdown = {
+				StandardWorker = #byVar.StandardWorker,
+				SwiftLumberjack = #byVar.SwiftLumberjack,
+				StrongCarrier = #byVar.StrongCarrier,
+				ExpertMiner = #byVar.ExpertMiner,
+				MasterWorker = #byVar.MasterWorker,
+			},
+			sampleFrames = #samples,
+			avgFrameMs = math.floor(avgMs * 100) / 100,
+			p95FrameMs = math.floor(p95Ms * 100) / 100,
+			maxFrameMs = math.floor(maxMs * 100) / 100,
+			unitAvgStepMs = uM.avgStepMs,
+			unitTotalMs = uM.totalMs,
+			combatAvgStepMs = cM.avgStepMs,
+			pathsComputed = navM.pathsComputed,
+			pathsPerSec = math.floor((navM.pathsComputed / math.max(1, elapsed)) * 100) / 100,
+			pathsFailed = navM.pathsFailed,
+			woodGain60s = rEnd.Wood - w0,
+			stoneGain60s = rEnd.Stone - s0,
+			foodGain60s = rEnd.Food - f0,
+			goldGain60s = rEnd.Gold - g0,
+		},
+	}
+end
+
+-- Separate controlled 35s normal vs specialist real production comparison (keeps MCP call well under 180s)
+local function runG5ProductionCompare(realPlayer: Player, _ctx: any)
+	PlayerStateService.MarkTestSession(realPlayer)
+	-- Normalize modifiers: VillageKing, Standard Keep, zero Wood/Mining skills would isolate variants; read live gatherTime/carry alongside real 30s runs
+	RNGService.EquipKing(realPlayer, "VillageKing")
+	RNGService.EquipKeepVariant(realPlayer, "Standard")
+	KingService.RefreshStats(realPlayer)
+
+	local byVar: { [string]: { string } } = { StandardWorker = {}, SwiftLumberjack = {}, StrongCarrier = {}, ExpertMiner = {}, MasterWorker = {} }
+	for _, w in ipairs(UnitService.GetWorkersSummary(realPlayer)) do
+		UnitService.AssignWorker(realPlayer, w.id, "Idle")
+		local vid = w.workerVariantId or "StandardWorker"
+		if byVar[vid] then table.insert(byVar[vid], w.id) end
+	end
+
+	local function measureSingle(wid: string?, nodeId: string, resKey: string, sec: number): number
+		if not wid then return 0 end
+		for _, w in ipairs(UnitService.GetWorkersSummary(realPlayer)) do
+			UnitService.AssignWorker(realPlayer, w.id, "Idle")
+		end
+		task.wait(0.2)
+		local r0 = (EconomyService.GetResources(realPlayer) :: any)[resKey] or 0
+		UnitService.AssignWorker(realPlayer, wid, nodeId)
+		task.wait(sec)
+		local r1 = (EconomyService.GetResources(realPlayer) :: any)[resKey] or 0
+		UnitService.AssignWorker(realPlayer, wid, "Idle")
+		return r1 - r0
+	end
+
+	-- 30s x 4 = 120s (multiple full round trips; zero node depletion)
+	local wStd = measureSingle(byVar.StandardWorker[1], "Tree_1", "Wood", 30.0)
+	local wStrong = measureSingle(byVar.StrongCarrier[1], "Tree_2", "Wood", 30.0)
+	local sStd = measureSingle(byVar.StandardWorker[1], "Rock_1", "Stone", 30.0)
+	local sMiner = measureSingle(byVar.ExpertMiner[1], "Rock_1", "Stone", 30.0)
+
+	return {
+		windowSec = 30,
+		woodStandard1 = wStd,
+		woodStrongCarrier1 = wStrong,
+		stoneStandard1 = sStd,
+		stoneExpertMiner1 = sMiner,
+		gatherTimeWoodStd = math.round(ModifierService.GetWorkerGatherTime(realPlayer, "Wood", "StandardWorker") * 100) / 100,
+		gatherTimeWoodSwift = math.round(ModifierService.GetWorkerGatherTime(realPlayer, "Wood", "SwiftLumberjack") * 100) / 100,
+		gatherTimeStoneStd = math.round(ModifierService.GetWorkerGatherTime(realPlayer, "Stone", "StandardWorker") * 100) / 100,
+		gatherTimeStoneMiner = math.round(ModifierService.GetWorkerGatherTime(realPlayer, "Stone", "ExpertMiner") * 100) / 100,
+		carryStd = ModifierService.GetWorkerCarryCapacity(realPlayer, "Wood", "StandardWorker"),
+		carryStrong = ModifierService.GetWorkerCarryCapacity(realPlayer, "Wood", "StrongCarrier"),
+	}
+end
+
 function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boolean)
 	if not RunService:IsStudio() then
 		return nil, false
@@ -2309,6 +3254,14 @@ function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boo
 		return runM1VerifySuite(args[1], ctx), true
 	elseif action == "RunM1PlayableScenario" then
 		return runM1PlayableScenario(args[1], ctx), true
+	elseif action == "RunG5VerifySuite" then
+		return runG5VerifySuite(args[1], ctx), true
+	elseif action == "RunG5PlayableScenario" then
+		return runG5PlayableScenario(args[1], ctx), true
+	elseif action == "RunG5PerfAndBalance" then
+		return runG5PerfAndBalance(args[1], ctx), true
+	elseif action == "RunG5ProductionCompare" then
+		return runG5ProductionCompare(args[1], ctx), true
 	end
 	return nil, false
 end

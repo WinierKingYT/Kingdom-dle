@@ -148,7 +148,7 @@ local function buildFreshCivilizationPayload(plotId: number?, targetWorldRunId: 
 	local newCivId = "Civ_" .. HttpService:GenerateGUID(false)
 	local startWorkers = {}
 	for _ = 1, (Config.WORKER.STARTING_COUNT or 2) do
-		table.insert(startWorkers, { assignedResourceType = nil })
+		table.insert(startWorkers, { workerVariantId = "StandardWorker", assignedResourceType = nil })
 	end
 	return {
 		worldRunId = targetWorldRunId,

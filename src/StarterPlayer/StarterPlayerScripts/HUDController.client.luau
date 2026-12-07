@@ -9,6 +9,7 @@ local playerGui = localPlayer:WaitForChild("PlayerGui")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ContentCatalog = require(Shared:WaitForChild("ContentCatalog"))
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local plotAssignedEvent = Remotes:WaitForChild("PlotAssigned") :: RemoteEvent
 local stateUpdatedEvent = Remotes:WaitForChild("StateUpdated") :: RemoteEvent
@@ -28,6 +29,9 @@ local equipKeepVariantFunc = Remotes:WaitForChild("EquipKeepVariant") :: RemoteF
 local unlockVariantWithShardsFunc = Remotes:WaitForChild("UnlockVariantWithShards") :: RemoteFunction
 local rollEquipmentFunc = Remotes:WaitForChild("RollEquipment") :: RemoteFunction
 local equipItemFunc = Remotes:WaitForChild("EquipItem") :: RemoteFunction
+local rollTableFunc = Remotes:WaitForChild("RollTable") :: RemoteFunction
+local equipKingFunc = Remotes:WaitForChild("EquipKing") :: RemoteFunction
+local CollectionUI = require(script.Parent:WaitForChild("CollectionUI"))
 local kingGatherFunc = Remotes:WaitForChild("KingGather") :: RemoteFunction
 local kingAttackFunc = Remotes:WaitForChild("KingAttack") :: RemoteFunction
 local campAdjustWorkerFunc = Remotes:WaitForChild("CampAdjustWorker") :: RemoteFunction
@@ -101,8 +105,8 @@ addCorner(upgradeBtn, 8)
 -- Character Equipment panel (top-right toggle, G4)
 local equipBtn = Instance.new("TextButton")
 equipBtn.Name = "EquipmentToggleButton"
-equipBtn.Size = UDim2.new(0, 96, 0, 34)
-equipBtn.Position = UDim2.new(1, -586, 0, 64)
+equipBtn.Size = UDim2.new(0, 92, 0, 34)
+equipBtn.Position = UDim2.new(1, -718, 0, 64)
 equipBtn.BackgroundColor3 = Color3.fromRGB(64, 96, 138)
 equipBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 equipBtn.Font = Enum.Font.GothamBold
@@ -192,8 +196,8 @@ end)
 -- Playable King toggle button (independent of Simple/RTS mode)
 local kingBtn = Instance.new("TextButton")
 kingBtn.Name = "KingModeButton"
-kingBtn.Size = UDim2.new(0, 126, 0, 34)
-kingBtn.Position = UDim2.new(1, -482, 0, 64)
+kingBtn.Size = UDim2.new(0, 124, 0, 34)
+kingBtn.Position = UDim2.new(1, -618, 0, 64)
 kingBtn.BackgroundColor3 = Color3.fromRGB(98, 42, 152)
 kingBtn.TextColor3 = Color3.fromRGB(255, 244, 210)
 kingBtn.Font = Enum.Font.GothamBold
@@ -281,8 +285,8 @@ end)
 -- RNG & Collection panel (top-right toggle)
 local rngBtn = Instance.new("TextButton")
 rngBtn.Name = "RNGToggleButton"
-rngBtn.Size = UDim2.new(0, 88, 0, 34)
-rngBtn.Position = UDim2.new(1, -348, 0, 64)
+rngBtn.Size = UDim2.new(0, 64, 0, 34)
+rngBtn.Position = UDim2.new(1, -790, 0, 64)
 rngBtn.BackgroundColor3 = Color3.fromRGB(132, 62, 186)
 rngBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 rngBtn.Font = Enum.Font.GothamBold
@@ -400,8 +404,8 @@ end)
 -- Control Mode toggle button (Simple <-> RTS)
 local modeBtn = Instance.new("TextButton")
 modeBtn.Name = "ControlModeButton"
-modeBtn.Size = UDim2.new(0, 120, 0, 34)
-modeBtn.Position = UDim2.new(1, -252, 0, 64)
+modeBtn.Size = UDim2.new(0, 118, 0, 34)
+modeBtn.Position = UDim2.new(1, -250, 0, 64)
 modeBtn.BackgroundColor3 = Color3.fromRGB(44, 68, 96)
 modeBtn.TextColor3 = Color3.fromRGB(240, 244, 255)
 modeBtn.Font = Enum.Font.GothamBold
@@ -414,8 +418,8 @@ addCorner(modeBtn, 8)
 local skillTreeWidget = SkillTreeUI.Mount(screenGui, upgradeSkillFunc, feedbackEvent)
 local skillBtn = Instance.new("TextButton")
 skillBtn.Name = "SkillTreeButton"
-skillBtn.Size = UDim2.new(0, 118, 0, 34)
-skillBtn.Position = UDim2.new(1, -378, 0, 64)
+skillBtn.Size = UDim2.new(0, 116, 0, 34)
+skillBtn.Position = UDim2.new(1, -374, 0, 64)
 skillBtn.BackgroundColor3 = Color3.fromRGB(54, 118, 86)
 skillBtn.TextColor3 = Color3.fromRGB(245, 252, 245)
 skillBtn.Font = Enum.Font.GothamBold
@@ -425,6 +429,32 @@ skillBtn.Parent = screenGui
 addCorner(skillBtn, 8)
 skillBtn.Activated:Connect(function()
 	skillTreeWidget.Toggle()
+end)
+
+-- G5.2 Standalone Collection & RNG button & panel
+local collectionWidget = CollectionUI.Create(screenGui, {
+	rollTable = rollTableFunc,
+	equipKing = equipKingFunc,
+	equipKeep = equipKeepVariantFunc,
+	equipItem = equipItemFunc,
+	unlockWithShards = unlockVariantWithShardsFunc,
+}, feedbackEvent)
+local collectionBtn = Instance.new("TextButton")
+collectionBtn.Name = "CollectionToggleButton"
+collectionBtn.Size = UDim2.new(0, 104, 0, 34)
+collectionBtn.Position = UDim2.new(1, -486, 0, 64)
+collectionBtn.BackgroundColor3 = Color3.fromRGB(142, 66, 198)
+collectionBtn.TextColor3 = Color3.fromRGB(255, 246, 255)
+collectionBtn.Font = Enum.Font.GothamBold
+collectionBtn.TextSize = 13
+collectionBtn.Text = "Koleksiyon"
+collectionBtn.Parent = screenGui
+addCorner(collectionBtn, 8)
+collectionBtn.Activated:Connect(function()
+	compPanel.Visible = false
+	rngPanel.Visible = false
+	equipPanel.Visible = false
+	collectionWidget.Toggle()
 end)
 
 local currentControlMode = "Simple"
@@ -953,22 +983,37 @@ end)
 -- Worker panel (hidden until [İşçiler] clicked)
 local workerPanel = Instance.new("Frame")
 workerPanel.Name = "WorkerPanel"
-workerPanel.Size = UDim2.new(0, 290, 0, 260)
-workerPanel.Position = UDim2.new(1, -302, 1, -326)
+workerPanel.Size = UDim2.new(0, 304, 0, 294)
+workerPanel.Position = UDim2.new(1, -316, 1, -360)
 workerPanel.BackgroundColor3 = Color3.fromRGB(22, 28, 38)
 workerPanel.BackgroundTransparency = 0.12
 workerPanel.Visible = false
 workerPanel.Parent = screenGui
 addCorner(workerPanel, 10)
 
+local WORKER_VARIANT_ORDER = { "StandardWorker", "SwiftLumberjack", "StrongCarrier", "ExpertMiner", "MasterWorker" }
+local selectedWorkerVariantId = "StandardWorker"
+
+local workerVariantBtn = Instance.new("TextButton")
+workerVariantBtn.Name = "WorkerVariantSelectButton"
+workerVariantBtn.Size = UDim2.new(1, -16, 0, 28)
+workerVariantBtn.Position = UDim2.new(0, 8, 0, 8)
+workerVariantBtn.BackgroundColor3 = Color3.fromRGB(48, 66, 98)
+workerVariantBtn.TextColor3 = Color3.fromRGB(238, 244, 255)
+workerVariantBtn.Font = Enum.Font.GothamBold
+workerVariantBtn.TextSize = 11
+workerVariantBtn.Text = "İşçi Türü: Standart İşçi (Değiştir)"
+workerVariantBtn.Parent = workerPanel
+addCorner(workerVariantBtn, 6)
+
 local recruitBtn = Instance.new("TextButton")
 recruitBtn.Name = "RecruitWorkerButton"
 recruitBtn.Size = UDim2.new(1, -16, 0, 36)
-recruitBtn.Position = UDim2.new(0, 8, 0, 8)
+recruitBtn.Position = UDim2.new(0, 8, 0, 42)
 recruitBtn.BackgroundColor3 = Color3.fromRGB(214, 146, 42)
 recruitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 recruitBtn.Font = Enum.Font.GothamBold
-recruitBtn.TextSize = 13
+recruitBtn.TextSize = 12
 recruitBtn.Text = string.format("+ İşçi Yetiştir (%d Gıda · %dsn)", Config.WORKER.RECRUIT_COST.Food, Config.WORKER.RECRUIT_TIME)
 recruitBtn.Parent = workerPanel
 addCorner(recruitBtn, 8)
@@ -977,7 +1022,7 @@ addCorner(recruitBtn, 8)
 local autoBalBtn = Instance.new("TextButton")
 autoBalBtn.Name = "AutoBalanceButton"
 autoBalBtn.Size = UDim2.new(1, -16, 0, 30)
-autoBalBtn.Position = UDim2.new(0, 8, 0, 50)
+autoBalBtn.Position = UDim2.new(0, 8, 0, 84)
 autoBalBtn.BackgroundColor3 = Color3.fromRGB(54, 128, 214)
 autoBalBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 autoBalBtn.Font = Enum.Font.GothamBold
@@ -992,7 +1037,7 @@ end)
 
 local simpleCountsLabel = Instance.new("TextLabel")
 simpleCountsLabel.Size = UDim2.new(1, -16, 0, 20)
-simpleCountsLabel.Position = UDim2.new(0, 8, 0, 84)
+simpleCountsLabel.Position = UDim2.new(0, 8, 0, 118)
 simpleCountsLabel.BackgroundTransparency = 1
 simpleCountsLabel.Font = Enum.Font.GothamSemibold
 simpleCountsLabel.TextSize = 12
@@ -1002,7 +1047,7 @@ simpleCountsLabel.Parent = workerPanel
 
 local regionRow = Instance.new("Frame")
 regionRow.Size = UDim2.new(1, -16, 0, 26)
-regionRow.Position = UDim2.new(0, 8, 0, 108)
+regionRow.Position = UDim2.new(0, 8, 0, 142)
 regionRow.BackgroundTransparency = 1
 regionRow.Parent = workerPanel
 
@@ -1037,8 +1082,8 @@ end)
 
 local workerScroll = Instance.new("ScrollingFrame")
 workerScroll.Name = "WorkerList"
-workerScroll.Size = UDim2.new(1, -16, 1, -144)
-workerScroll.Position = UDim2.new(0, 8, 0, 138)
+workerScroll.Size = UDim2.new(1, -16, 1, -178)
+workerScroll.Position = UDim2.new(0, 8, 0, 172)
 workerScroll.BackgroundTransparency = 1
 workerScroll.BorderSizePixel = 0
 workerScroll.ScrollBarThickness = 5
@@ -1716,12 +1761,63 @@ ageBtn.Activated:Connect(function()
 	end
 end)
 
+local function getOwnedWorkerVariants(): { string }
+	local col = currentState.rng and currentState.rng.collection or {}
+	local owned = {}
+	for _, vid in ipairs(WORKER_VARIANT_ORDER) do
+		if vid == "StandardWorker" or col[vid] == true then
+			table.insert(owned, vid)
+		end
+	end
+	if #owned == 0 then
+		table.insert(owned, "StandardWorker")
+	end
+	return owned
+end
+
+local function refreshWorkerRecruitUI()
+	local owned = getOwnedWorkerVariants()
+	local found = false
+	for _, vid in ipairs(owned) do
+		if vid == selectedWorkerVariantId then
+			found = true
+			break
+		end
+	end
+	if not found then
+		selectedWorkerVariantId = "StandardWorker"
+	end
+	local def = ContentCatalog.WORKER_VARIANTS[selectedWorkerVariantId] or ContentCatalog.WORKER_VARIANTS.StandardWorker
+	workerVariantBtn.Text = string.format("Tür: %s (%d Sahip · Değiştir)", def.displayName or def.name, #owned)
+	local costStr = formatUpgradeCost(def.recruitCost or Config.WORKER.RECRUIT_COST)
+	recruitBtn.Text = string.format("+ %s Yetiştir (%s · %dsn)", def.shortName or def.name, costStr, Config.WORKER.RECRUIT_TIME)
+end
+
+workerVariantBtn.Activated:Connect(function()
+	local owned = getOwnedWorkerVariants()
+	if #owned <= 1 then
+		feedbackEvent:Fire({ ok = true, text = "Koleksiyon > İşçiler sekmesinden yeni işçi varyantı açabilirsin" })
+		return
+	end
+	local nextIdx = 1
+	for i, vid in ipairs(owned) do
+		if vid == selectedWorkerVariantId then
+			nextIdx = (i % #owned) + 1
+			break
+		end
+	end
+	selectedWorkerVariantId = owned[nextIdx]
+	refreshWorkerRecruitUI()
+end)
+
 recruitBtn.Activated:Connect(function()
+	local vid = selectedWorkerVariantId
+	local def = ContentCatalog.WORKER_VARIANTS[vid] or ContentCatalog.WORKER_VARIANTS.StandardWorker
 	local ok, res = pcall(function()
-		return recruitWorkerFunc:InvokeServer()
+		return recruitWorkerFunc:InvokeServer(vid)
 	end)
 	if ok and res and res.ok then
-		feedbackEvent:Fire({ ok = true, text = "Yeni işçi yetiştiriliyor (5 sn)..." })
+		feedbackEvent:Fire({ ok = true, text = string.format("%s yetiştiriliyor (%d sn)...", def.displayName or def.name, Config.WORKER.RECRUIT_TIME) })
 	else
 		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "İşçi yetiştirilemedi" })
 	end
@@ -1892,9 +1988,12 @@ local function refreshWorkerList()
 		lbl.BackgroundTransparency = 1
 		lbl.TextXAlignment = Enum.TextXAlignment.Left
 		lbl.Font = Enum.Font.GothamSemibold
-		lbl.TextSize = 12
+		lbl.TextSize = 11
 		lbl.TextColor3 = Color3.fromRGB(235, 240, 248)
-		lbl.Text = string.format("#%d · %s", w.index or 0, roleText)
+		local varTag = if w.workerVariantId and w.workerVariantId ~= "StandardWorker"
+			then ("[" .. tostring(w.workerVariantShort or w.workerVariantId) .. "] ")
+			else ""
+		lbl.Text = string.format("#%d %s· %s", w.index or 0, varTag, roleText)
 		lbl.Parent = row
 
 		local woodBtn = Instance.new("TextButton")
@@ -1968,7 +2067,9 @@ local function applyState(st: any)
 			currentPlotId = st.plotId
 		end
 		refreshTopBar()
+		refreshWorkerRecruitUI()
 		refreshWorkerList()
+		collectionWidget.Refresh(currentState)
 		if st.rng then
 			shardsLabel.Text = "Parça (Shard): " .. tostring(st.rng.shards or 0)
 			for vid, btn in pairs(variantButtons) do

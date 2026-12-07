@@ -94,7 +94,36 @@
   - **`MiningSpeed` (Madencilik Hızı — `Production` Skill):** Maks Lv.5, seviye başına `+%10` taş toplama hızı (`40 Odun + 20 Taş × lv`, `MinMerge = 1`); yeni medeniyette Lv.0 başlar, yalnızca köy/kamp taş toplamayı hızlandırır.
 - **Birleşik Sunucu Erişim Kontrolü:** Köy inşaatı (`Stable`), açık dünya inşaatı (`ArcherTower`), veri odaklı asker eğitimi (`TrainSoldier`) ve yetenek geliştirme (`SkillService`) tek yetkili `MergeCount` kuralını uygular. Normal oynanışta yeni `Archer` ve `ArcherTower` `Merge 2` kilidine bağlıdır (`ALLOW_ARCHER_TOWER = false`); eski kayıtlardaki mevcut okçu ve kuleler silinmez. Üretimde `ALLOW_NEW_WORLD_IN_PROD = false` ve `ALLOW_MERGE_IN_PROD = false` korunur.
 
-## 14. Onaylanan Geliştirme Sıralaması (M1 Sonrası)
-1. ~~**P1.1..P2.1, W4..W6.3 & M1 (First Merge Gameplay Loop):**~~ Tamamlandı ve Studio'da doğrulandı.
-2. **Ekonomi & Savunma Denge Geçişi (W5/M1 doğal oynanış süre & kamp tehdidi dengesi) / G5** *(kullanıcı onayıyla başlatılacak)*.
+## 14. G5 — Genişletilmiş RNG & Koleksiyon Sistemi (G5.0, G5.1, G5.2 Uygulandı)
+- **Birleşik Veri Odaklı Katalog (`ContentCatalog.luau`):** Tüm RNG içerikleri (`KeepVariant`, `King`, `WorkerVariant`, `Weapon`, `Armor`) tek katalogda tanımlanır. Nadirlik kademeleri (`Common`, `Uncommon`, `Rare`, `Epic`, `Legendary`, `Mythic`, `Secret`), renk kodları ve saf yardımcı fonksiyonlar (`GetContentDef`, `GetRarityDef`, `ComputeTableOdds`, `PickWeightedEntry`) paylaşımlı modülden okunur. Mevcut `KeepVariantBanner` (`60/25/15`) ve `EquipmentBanner` (`30/30/15/15/5/5`) ağırlıkları ile eski kayıt kimlikleri birebir korunur; bilinmeyen/devre dışı koleksiyon kimlikleri yükleme/kaydetmede silinmez.
+- **RNG Güvenliği (G5.0):** `RNGService.RollTable` kaynak kesmeden önce `ValidateTableDef` ile tablo bütünlüğünü (boş tablo, bilinmeyen/yanlış kategori içerik, `<=0`/`NaN`/`Inf` ağırlık, geçersiz para birimi, `LootOnly`, `enabled=false`) doğrular. `requestId` (`1..64` karakter) zorunludur ve `tableId:civGen:requestId` ile tekilleştirilir; geçiş (`Transitioning`/`Unknown`) veya kilitli oturumda tüm RNG işlemleri reddedilir. `UnlockWithShards` tüm katalog kategorilerinde çalışır. `MergeService.RequestMerge` için `expectedSourceCivId` zorunlu hale getirilmiştir.
+- **Kral Koleksiyonu (G5.1 — `KingBanner`, *geçici oranlar ve bonuslar*):** Maliyet `40 Odun + 25 Taş`, tekrar `+10 Parça`.
+  - `VillageKing` (Common `%50`, başlangıç ücretsiz): Standart Kral.
+  - `ForestKing` (Uncommon `%28`, `40 Parça`): `+%10` Odun toplama hızı.
+  - `MinerKing` (Rare `%15`, `80 Parça`): `+%15` Maden (Taş) toplama hızı.
+  - `MerchantKing` (Epic `%3`, `140 Parça`): Vergi Sistemi açıkken `+%15` pasif Altın geliri.
+  - `WarKing` (Epic `%3`, `140 Parça`): `+%15` NPC asker hasarı.
+  - `RoyalKing` (Legendary `%1`, `240 Parça`): `+%10` tüm toplama hızı ve `+%10` asker hasarı.
+  - **Güvenlik Kuralları:** Kral değişimi yalnızca güvenli köy alanında (`IsKingInSafeVillage`) yapılır, mevcut silah/zırh kuşanımını korur, hasarlı Kralı asla iyileştirmez (`hp = min(hp, maxHp)`), `MerchantKing` değişiminden hemen önce `PassiveIncomeService.FlushNow` ile geriye dönük Altın sıçramasını engeller ve `CombatService.RefreshSoldierStats` yaşayan askerleri istiflemeden günceller.
+- **İşçi Koleksiyonu (G5.2 — `WorkerBanner`, *geçici oranlar, maliyetler ve bonuslar*):** Maliyet `35 Odun + 20 Taş`, tekrar `+10 Parça`. İşçi varyantı açmak **ücretsiz NPC üretmez**; oyuncu açtığı varyantı mevcut nüfus kapasitesi (`popCap`) ve veri odaklı `recruitCost` ile `İşçiler` panelinden yetiştirir.
+  - `StandardWorker` (Common `%50`, başlangıç ücretsiz, yetiştirme `20 Gıda`): Standart işçi.
+  - `SwiftLumberjack` (Uncommon `%28`, `40 Parça`, yetiştirme `15 Odun + 25 Gıda`): Yalnızca odunda `+%15` toplama hızı.
+  - `StrongCarrier` (Rare `%15`, `75 Parça`, yetiştirme `20 Odun + 10 Taş + 30 Gıda`): `+2` taşıma kapasitesi.
+  - `ExpertMiner` (Epic `%6`, `120 Parça`, yetiştirme `25 Odun + 20 Taş + 35 Gıda`): Yalnızca taşta `+%35` toplama hızı (odunda `+0`).
+  - `MasterWorker` (Legendary `%1`, `200 Parça`, yetiştirme `40 Odun + 30 Taş + 45 Gıda`): `+%20` tüm toplama hızı ve `+2` taşıma kapasitesi.
+  - **Birleştirme & İzolasyon:** `gatherTime = max(floor, base / (1 + Skill + King + WorkerVariant))` (toplamsal ve üst sınırlı `[0, 2.5]`; fiziksel tabanlar: Odun `0.6 sn`, Taş `0.8 sn`, Gıda `0.8 sn`). Her işçi yalnızca kendi `workerVariantId` bonusunu alır; `CampAdjustWorker` eşleşen boşta uzmanı önceliklendirir (manuel RTS emirlerini bozmaz). Merge ve Yeni Dünya sonrasında kalıcı koleksiyon ve `activeKing` korunur; aktif medeniyet işçileri başlangıç `StandardWorker` olarak sıfırlanır ve açılmış özel işçiler yeni medeniyette yeniden yetiştirilebilir.
+- **Bağımsız Arayüz (`CollectionUI.luau` + `WorkerPanel`):** 4 gerçek sekme (`Krallar`, `Ana Bina`, `İşçiler`, `Ekipman`), `ComputeTableOdds` kaynaklı şeffaf oranlar, `RollTable` GUID isteği, Parça ile açma ve kuşanma; `WorkerPanel` içinde sahip olunan işçi varyantı seçici ve satır etiketleri.
+
+## 15. G5.3 & G5.4 Mimari Hazırlık Notları (Henüz Uygulanmadı)
+- **G5.3 — Asker Varyantları (`SoldierVariant`):**
+  - `ContentCatalog.SOLDIER_VARIANTS` altında `baseType` (`Infantry`, `Cavalry`, `Archer`), `variantId`, `rarity`, `modifiers` (`maxHpBonus`, `damageBonus`, `attackSpeedBonus`, `moveSpeedBonus`), `trainCost`, `unlockRequirements` (ör. `Cavalry` varyantları için `minMerge = 1` + `Stable`, `Archer` için `minMerge = 2`) ve `visualRef` tanımlanmalıdır.
+  - `CombatService` `SoldierRecord` yapısına `soldierVariantId` eklenmeli; `TrainSoldier(player, soldierType, variantId?)` ile sahiplik + `MergeCount` + bina + ordu kapasitesi doğrulanmalı; `ModifierService.GetSoldierStats(player, soldierType, variantId)` tek noktadan `Skill + King + SoldierVariant` hesabını yapmalıdır.
+  - `PlayerStateService` `combat.soldiers[i].soldierVariantId` alanını Schema v7 içinde geriye uyumlu saklamalıdır (eksik alan varsayılan standart asker varyantına düşer). `CollectionUI` yalnızca G5.3 uygulandığında `Askerler` sekmesini açmalıdır.
+- **G5.4 — Bina Varyantları (`BuildingVariant`):**
+  - `ContentCatalog.BUILDING_VARIANTS` altında `baseType` (`House`, `Barracks`, `Stable`, `LumberCamp`, `MiningCamp`, `ArcherTower`), `variantId`, `rarity`, `modifiers` (`populationBonus`, `passiveGoldBonus`, `campRadiusBonus`, `towerDamageBonus`), `unlockRequirements` ve `visualRef` tanımlanmalıdır.
+  - `BuildingRecord`, `CampRecord`, `DefenseRecord` üzerine isteğe bağlı `variantId` alanı eklenmeli; görsel/kaplama seçimi ile oynanış modifier'ı `PassiveIncomeService` (`FlushNow` önce!) ve `BuildingService.GetPopulationCapacity` üzerinden okunmalıdır. Mevcut kayıtlı binalar varsayılan standart varyantı korur.
+
+## 16. Onaylanan Geliştirme Sıralaması (G5.2 Sonrası)
+1. ~~**P1.1..P2.1, W4..W6.3, M1 & G5 (G5.0, G5.1, G5.2):**~~ Tamamlandı ve Studio'da doğrulandı.
+2. **G5.3 (`SoldierVariant`) & G5.4 (`BuildingVariant`) veya Ekonomi/Denge Geçişi** *(kullanıcı onayıyla başlatılacak)*.
 3. **Merge 2 (`ArcheryRange`, `Archer`, `ArcherTower` tam akışı) & Yayımlanmış Çok Sunuculu Teleport Doğrulaması.**

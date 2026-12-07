@@ -599,10 +599,10 @@ assignWorkerFunc.OnServerInvoke = function(player: Player, workerId: any, resour
 	return { ok = ok, reason = reason, state = state }
 end
 
-recruitWorkerFunc.OnServerInvoke = function(player: Player)
+recruitWorkerFunc.OnServerInvoke = function(player: Player, variantId: any?)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
-	local ok, reason = UnitService.RecruitWorker(player)
+	local ok, reason = UnitService.RecruitWorker(player, variantId)
 	local state = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, state)

@@ -2,9 +2,9 @@
 
 RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2.5D çok oyunculu köy kurma, açık dünya kaynak/kamp yönetimi, askeri otomasyon ve medeniyet geliştirme oyunu prototipi.
 
-- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-027`)
-- **Güncel Aşama:** **W6.3 (Geçiş Güvenliği) & M1 (First Merge Gameplay Loop: `0 → 1`, `Stable`, `Cavalry`, `MiningSpeed`)** tamamlandı ve canlı Studio Play'de doğrulandı.
-- **Sıradaki Aşama:** **Denge Geçişi / G5 / Merge 2** *(kullanıcı onayıyla başlatılacak)*.
+- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-030`)
+- **Güncel Aşama:** **G5 (Genişletilmiş RNG & Koleksiyon Sistemi: G5.0 `ContentCatalog` & RNG Güvenliği, G5.1 Kral Koleksiyonu, G5.2 İşçi Koleksiyonu & Bağımsız `CollectionUI`)** tamamlandı ve canlı Studio Play'de doğrulandı.
+- **Sıradaki Aşama:** **G5.3/G5.4 (Asker & Bina Varyantları) / Denge Geçişi / Merge 2** *(kullanıcı onayıyla başlatılacak)*.
 
 ## Temel Sistemler
 
@@ -14,7 +14,7 @@ RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2
 - **Civilization Skill Tree & Ortak Modifier (P1–P2):** Veri odaklı `SkillService` + `ModifierService` + `SkillTreeUI` (`WoodGatherSpeed`, `WorkerCarryCapacity`, `HouseCapacity`, `Taxation`, `TaxEfficiency`) ve veri odaklı bina sınırları.
 - **Askeri Otomasyon & Kamp Muhafızları (W4 / W4.1):** Üretim kamplarına muhafız atama (`maks 5/kamp`, `24 stud` savunma yarıçapı, `36 stud` takip sınırı), kontrollü rota geri çekilmesi & sticky hedef taraması, güvenli köy plot kaçınmalı A\* ve RTS sağ tık kamp muhafızlığı.
 - **Dünya Tehditleri & Savunma Yapıları (W5):** Bölge yağmacıları (`CampRaiderForest`, `CampRaiderQuarry`), kamp tehdit durum makinesi (`Safe/Threatened/UnderAttack/Recovering`, işçi yükü korunarak üretim kesintisi & otomatik toparlanma), ilk savunma kulesi `ArcherTower` (`1×1`, `80W+60S`, `12` hasar, `1.5 sn`, `24 stud` menzil, maks `2`, merkezi PvE-only kule döngüsü), `24 stud` menzil önizlemesi ve `TowerPanel`.
-- **RNG & Koleksiyon:** Ana Kale varyantları (`KeepVariantBanner`) + Kral silah/zırh ekipmanları (`EquipmentBanner`), Shard ile doğrudan açma ve Slime ganimeti.
+- **RNG & Koleksiyon (G5.0–G5.2):** Birleşik veri odaklı `ContentCatalog` (7 nadirlik kademesi), `KeepVariantBanner`, `EquipmentBanner`, `KingBanner` (`6` Kral), `WorkerBanner` (`5` İşçi Varyantı), evrensel Parça (Shard) açma, bağımsız 4 sekmeli `CollectionUI` ve `WorkerPanel` varyant yetiştirme seçicisi.
 - **Çift Kontrol & Playable King:** Basit + RTS kutu seçimi/sağ tık emir hattı (`UnitCommands`), 2.5D Playable King (`WASD`, `E`, `F`, `K`), Piyade & Okçu, Haydut Kampı PvE.
 - **Kalıcı Profil, Geçiş Güvenliği & İlk Merge (W6 / W6.3 / M1):** Schema v7 DataStore (`persistentProfile` vs `activeCivilization`), `Committed | DefinitiveFailure | Unknown` atomik geçiş & önbelleksiz `UpdateAsync` doğrulama, oyuncu bazlı döngü dondurma, atomik offline Food damgası, `Merge 0 → 1` (`MergeService`, `MergePanel`), Merge 1 açılımları (`Stable` 2×2, `Cavalry`, `MiningSpeed`) ve birleşik sunucu erişim kontrolleri (üretim sıfırlama/bypass bayrakları kapalı).
 
@@ -29,15 +29,16 @@ RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2
 2. **Tek oyuncu testi (`Play / F5`):**
    - **Kamera:** Sağ/orta tık sürükleme veya `WASD` pan, fare tekerleği zoom, `H` / `[Köye Dön]`.
    - **Kral Kontrolü:** `K` ile aç/kapat, `WASD` yürü, `E` kaynak topla, `F` saldır.
-   - **Mod & Paneller:** `Mod: Basit / RTS`, `[İnşa]`, `[İşçiler]`, `[Ordu]`, `[Yetenekler]`, `[RNG]`, `[Ekipman]`, `[Rekabet]`, kamp tıklayınca `CampPanel` (`+1/-1 İşçi`, `+1/-1 Muhafız`).
+   - **Mod & Paneller:** `Mod: Basit / RTS`, `[İnşa]`, `[İşçiler]` (varyant seçici dahil), `[Ordu]`, `[Yetenekler]`, `[Koleksiyon]`, `[RNG]`, `[Ekipman]`, `[Rekabet]`, `[Dünya]`, `[Merge]`, kamp tıklayınca `CampPanel`.
 3. **İki oyunculu & Mobil Test:** `Test → Clients and Servers → 2 Players` ve `Test → Device`.
 
-## Proje Yapısı (`src/` — 24 Script)
+## Proje Yapısı (`src/` — 26 Script)
 
 ```text
 src/
   ReplicatedStorage/Shared/
-    Config.luau                # Dünya, bina, kaynak, ekonomi, RNG, Skill Tree & W4 Camp Guard tanımları
+    ContentCatalog.luau        # G5 birleşik RNG & Koleksiyon kataloğu, nadirlikler ve oran/çekiliş yardımcıları
+    Config.luau                # Dünya, bina, kaynak, ekonomi, RNG köprüsü, Skill Tree, W4-M1 tanımları
     GridMath.luau              # 12x12 yerel grid <-> dünya koordinat dönüşümleri
     UnitCommands.luau          # Ortak birim emir sözleşmesi ve doğrulama
   ServerScriptService/
@@ -58,18 +59,19 @@ src/
       PlayerStateService.luau  # Schema v7 DataStore (PersistentProfile + ActiveCivilization), migration & Studio izolasyonu
       WorldSessionService.luau # Mantıksal WorldRunId/CivilizationRunId, oyuncu bazlı dondurma & atomik geçiş hattı
       MergeService.luau        # M1 Merge 0->1 hedef değerlendirme, açılımlar & güvenli Merge koordinasyonu
-      StudioTestSuite.luau     # Studio-only izole P2.1..W6/M1 kabul & hata enjeksiyonu test modülü
+      StudioTestSuite.luau     # Studio-only izole P2.1..W6/M1/G5 kabul, performans & RNG dağılım test modülü
   StarterPlayer/StarterPlayerScripts/
     CameraController.client.luau
     InputController.client.luau
     HUDController.client.luau
     SkillTreeUI.luau
+    CollectionUI.luau
 ```
 
 ## Dokümanlar
 
-- [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) — V0.3 Dünya, Kaynak, Skill Tree, Pasif Altın, W4, W5, W6 & M1 tasarımı
+- [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) — V0.3 Dünya, Kaynak, Skill Tree, Pasif Altın, W4, W5, W6, M1 & G5 tasarımı
 - [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) — W6.0/W6.3 mimari analiz, dünya oturumu politikası & Roblox API araştırması
-- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-027`)
+- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-030`)
 - [PROJECT_STATUS.md](docs/PROJECT_STATUS.md) — Aşama durumu ve doğrulama kanıtları
 - [next.md](next.md) — Güncel dosya envanteri ve sıradaki aşamalar

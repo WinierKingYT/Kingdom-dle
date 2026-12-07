@@ -24,6 +24,8 @@ type WorkerRecord = {
 	id: string,
 	index: number,
 	ownerUserId: number,
+	workerBaseType: string,
+	workerVariantId: string,
 	plotId: number,
 	plotOrigin: Vector3,
 	state: string, -- "Idle" | "MovingToResource" | "Gathering" | "Returning" | "WaitingForDropoff" | "WaitingForResource" | "MovingToPoint" | "ReturningHome" | "Holding"
@@ -97,6 +99,7 @@ local function makePart(props: { [string]: any }): Part
 end
 
 local function updateWorkerVisual(w: WorkerRecord)
+	local varDef = Config.RNG.WORKER_VARIANTS[w.workerVariantId]
 	if w.resourceType == "Wood" then
 		w.bodyPart.Color = Color3.fromRGB(62, 168, 86)
 	elseif w.resourceType == "Stone" then
@@ -104,7 +107,7 @@ local function updateWorkerVisual(w: WorkerRecord)
 	elseif w.resourceType == "Food" then
 		w.bodyPart.Color = Color3.fromRGB(224, 186, 56)
 	else
-		w.bodyPart.Color = Color3.fromRGB(224, 178, 72)
+		w.bodyPart.Color = (varDef and varDef.visualRef and varDef.visualRef.accentColor) or Color3.fromRGB(224, 178, 72)
 	end
 
 	local statusText = "Boşta"
@@ -197,7 +200,7 @@ local function spawnWorkerModel(plotModel: Model, workerId: string, ownerUserId:
 	return model, body, label
 end
 
-local function spawnOneWorker(player: Player)
+local function spawnOneWorker(player: Player, forcedVariantId: string?)
 	local plot = PlotService.GetPlotForPlayer(player)
 	if not plot then
 		return nil
@@ -218,6 +221,9 @@ local function spawnOneWorker(player: Player)
 	nextWorkerSeq += 1
 	local workerId = "Worker_" .. tostring(nextWorkerSeq)
 	local idx = #list + 1
+	local variantId = if type(forcedVariantId) == "string" and Config.RNG.WORKER_VARIANTS[forcedVariantId]
+		then forcedVariantId
+		else "StandardWorker"
 
 	-- Spawn slightly in front of Keep so workers don't stack on top of each other
 	local angle = (idx - 1) * 0.9
@@ -225,10 +231,13 @@ local function spawnOneWorker(player: Player)
 	local spawnPos = dropoff + Vector3.new(math.cos(angle) * 3.5, 0, math.sin(angle) * 2.5)
 
 	local model, bodyPart, badgeLabel = spawnWorkerModel(plotModel, workerId, player.UserId, spawnPos)
+	model:SetAttribute("WorkerVariantId", variantId)
 	local record: WorkerRecord = {
 		id = workerId,
 		index = idx,
 		ownerUserId = player.UserId,
+		workerBaseType = "Worker",
+		workerVariantId = variantId,
 		plotId = plot.plotId,
 		plotOrigin = plot.origin,
 		state = "Idle",
@@ -312,12 +321,12 @@ local function getWorkerMoveSpeed(player: Player): number
 	return ModifierService.GetWorkerMoveSpeed(player)
 end
 
-local function getWorkerGatherTime(player: Player, resType: string?): number
-	return ModifierService.GetWorkerGatherTime(player, resType)
+local function getWorkerGatherTime(player: Player, resType: string?, workerVariantId: string?): number
+	return ModifierService.GetWorkerGatherTime(player, resType, workerVariantId)
 end
 
-local function getWorkerCarryCapacity(player: Player, resType: string?): number
-	return ModifierService.GetWorkerCarryCapacity(player, resType)
+local function getWorkerCarryCapacity(player: Player, resType: string?, workerVariantId: string?): number
+	return ModifierService.GetWorkerCarryCapacity(player, resType, workerVariantId)
 end
 
 local function retargetOrWait(w: WorkerRecord)
@@ -421,7 +430,7 @@ local function stepSimulation(dt: number)
 				elseif arrived then
 					w.path = nil
 					w.state = "Gathering"
-					w.gatherTimer = getWorkerGatherTime(player, w.resourceType)
+					w.gatherTimer = getWorkerGatherTime(player, w.resourceType, w.workerVariantId)
 					updateWorkerVisual(w)
 					stateDirty = true
 				end
@@ -436,7 +445,7 @@ local function stepSimulation(dt: number)
 				end
 				w.gatherTimer -= dt
 				if w.gatherTimer <= 0 then
-					local baseAmt = getWorkerCarryCapacity(player, w.resourceType)
+					local baseAmt = getWorkerCarryCapacity(player, w.resourceType, w.workerVariantId)
 					local node = w.targetResourceId and ResourceService.GetNode(w.targetResourceId)
 					local inRange = node ~= nil and (node.worldPos - w.pos).Magnitude <= 12
 					local actual = if node and inRange and ResourceService.CanPlayerAccess(player, node)
@@ -622,7 +631,10 @@ function UnitService.InitPlayer(player: Player, savedWorkers: { any }?)
 	pendingRecruits[player.UserId] = 0
 	if savedWorkers and #savedWorkers > 0 then
 		for _, sw in ipairs(savedWorkers) do
-			local rec = spawnOneWorker(player)
+			local vId = if type(sw.workerVariantId) == "string" and Config.RNG.WORKER_VARIANTS[sw.workerVariantId]
+				then sw.workerVariantId
+				else "StandardWorker"
+			local rec = spawnOneWorker(player, vId)
 			if rec then
 				-- Restore camp assignment first if saved camp exists, including pendingPlacement camps (W3-T21 / P1.1)
 				if type(sw.assignedCampId) == "string" and BuildingService.GetCamp(sw.assignedCampId) then
@@ -685,9 +697,14 @@ function UnitService.GetWorkersSummary(player: Player)
 	local list = playerWorkers[player.UserId] or {}
 	local out = {}
 	for _, w in ipairs(list) do
+		local vDef = Config.RNG.WORKER_VARIANTS[w.workerVariantId] or Config.RNG.WORKER_VARIANTS.StandardWorker
 		table.insert(out, {
 			id = w.id,
 			index = w.index,
+			workerBaseType = w.workerBaseType or "Worker",
+			workerVariantId = w.workerVariantId or "StandardWorker",
+			workerVariantName = vDef and (vDef.displayName or vDef.name) or "Standart İşçi",
+			workerVariantShort = vDef and (vDef.shortName or vDef.name) or "Standart",
 			state = w.state,
 			activeOrder = w.activeOrder,
 			orderSource = w.orderSource,
@@ -874,6 +891,19 @@ function UnitService.AssignWorker(player: Player, workerId: any, resourceId: any
 	if resourceId == nil or resourceId == "Idle" then
 		return UnitService.IssueCommand(player, workerId, UnitCommands.Type.Stop, nil, UnitCommands.Source.Manual)
 	end
+	-- Explicit village resource assignment detaches worker from any far-away world camp so dropoff returns to Keep
+	if type(resourceId) == "string" and Config.RESOURCE_NODES[resourceId] then
+		local list = playerWorkers[player.UserId]
+		if list then
+			for _, w in ipairs(list) do
+				if w.id == workerId and w.assignedCampId ~= nil then
+					w.assignedCampId = nil
+					w.dropoffWorldPos = w.homePosition
+					break
+				end
+			end
+		end
+	end
 	return UnitService.IssueCommand(player, workerId, UnitCommands.Type.Gather, { resourceId = resourceId }, UnitCommands.Source.Manual)
 end
 
@@ -930,18 +960,42 @@ function UnitService.SimpleAutoBalance(player: Player): (boolean, string?)
 	return assigned > 0, if assigned > 0 then nil else "Dengelenebilir işçi yok"
 end
 
-function UnitService.RecruitWorker(player: Player): (boolean, string?)
+-- G5.2 Data-driven Worker recruitment with strict variant ownership/unlock validation & civGeneration queue guard
+function UnitService.RecruitWorker(player: Player, variantId: any?): (boolean, string?)
 	if frozenUsers[player.UserId] then
 		return false, "Dünya geçişi sırasında işçi eğitilemez"
 	end
+
+	local chosenVariantId = "StandardWorker"
+	if variantId ~= nil then
+		if type(variantId) ~= "string" or variantId == "" then
+			return false, "Geçersiz işçi varyantı"
+		end
+		local vDefCheck = Config.RNG.WORKER_VARIANTS[variantId]
+		if not vDefCheck or vDefCheck.enabled == false then
+			return false, "Bilinmeyen veya devre dışı işçi varyantı"
+		end
+		if not RNGService.HasContent(player, variantId) then
+			return false, "Bu işçi varyantına sahip değilsin"
+		end
+		local unlockOk, unlockErr = BuildingService.CheckUnlockAccess(player, vDefCheck)
+		if not unlockOk then
+			return false, unlockErr
+		end
+		chosenVariantId = variantId
+	end
+
+	local vDef = Config.RNG.WORKER_VARIANTS[chosenVariantId] or Config.RNG.WORKER_VARIANTS.StandardWorker
+	local recruitCost = (vDef and vDef.recruitCost) or Config.WORKER.RECRUIT_COST
+
 	local popUsed = UnitService.GetPopulationUsed(player)
 	local popCap = BuildingService.GetPopulationCapacity(player)
 	if popUsed >= popCap then
 		return false, "Nüfus kapasitesi dolu (Yeni ev inşa et)"
 	end
 
-	if not EconomyService.TrySpend(player, Config.WORKER.RECRUIT_COST) then
-		return false, "Yetersiz gıda (20 Gıda gerekli)"
+	if not EconomyService.TrySpend(player, recruitCost) then
+		return false, "İşçi yetiştirmek için yetersiz kaynak"
 	end
 
 	-- Reserve capacity immediately (no yield between check and reservation)
@@ -950,24 +1004,22 @@ function UnitService.RecruitWorker(player: Player): (boolean, string?)
 	local scheduledGen = if civGenProvider then civGenProvider(player) else 0
 
 	task.delay(Config.WORKER.RECRUIT_TIME, function()
-		if not pendingRecruits[userId] then
+		if not pendingRecruits[userId] or not playerWorkers[userId] then
 			return -- Player left or civilization reset before training completed
 		end
 		if frozenUsers[userId] then
 			pendingRecruits[userId] = math.max(0, pendingRecruits[userId] - 1)
 			return
 		end
-		local p = Players:GetPlayerByUserId(userId)
-		if p and civGenProvider and civGenProvider(p) ~= scheduledGen then
-			-- Stale callback from previous civilization: drop silently (W6.3 / M1-T14)
+		local p: any = Players:GetPlayerByUserId(userId) or player
+		if civGenProvider and civGenProvider(p) ~= scheduledGen then
+			-- Stale callback from previous civilization: drop silently (W6.3 / M1-T14 / G5-T29)
 			return
 		end
 		pendingRecruits[userId] = math.max(0, pendingRecruits[userId] - 1)
-		if p then
-			spawnOneWorker(p)
-			if onStateChangedCallback then
-				onStateChangedCallback(p)
-			end
+		spawnOneWorker(p, chosenVariantId)
+		if onStateChangedCallback and typeof(p) == "Instance" and p:IsA("Player") then
+			onStateChangedCallback(p)
 		end
 	end)
 
@@ -1083,7 +1135,13 @@ function UnitService.CampAdjustWorker(player: Player, campId: any, delta: any): 
 	end
 	local list = playerWorkers[player.UserId] or {}
 	if delta > 0 then
-		-- Prefer Idle unassigned worker, then any unassigned worker with autoEnabled
+		-- G5.2 Section 20: Prefer Idle matching specialist (e.g., ExpertMiner for MiningCamp) -> Idle any -> Auto any (never overrides manual RTS orders)
+		for _, w in ipairs(list) do
+			local vDef = Config.RNG.WORKER_VARIANTS[w.workerVariantId]
+			if w.assignedCampId == nil and w.state == "Idle" and vDef and vDef.preferredResource == camp.resourceType then
+				return UnitService.AssignWorkerToCamp(player, w.id, campId)
+			end
+		end
 		for _, w in ipairs(list) do
 			if w.assignedCampId == nil and w.state == "Idle" then
 				return UnitService.AssignWorkerToCamp(player, w.id, campId)

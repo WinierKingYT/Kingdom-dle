@@ -24,6 +24,11 @@ local rollLocks: { [number]: boolean } = {}
 local recentRequestIds: { [number]: { map: { [string]: boolean }, queue: { string } } } = {}
 local MAX_DEDUP_IDS = 64
 
+local VALID_CURRENCIES: { [string]: boolean } = {}
+for _, cur in ipairs(Config.CURRENCIES) do
+	VALID_CURRENCIES[cur] = true
+end
+
 local mergeCountProvider: ((Player) -> number)? = nil
 local sessionGuardProvider: ((Player) -> (boolean, string?))? = nil
 local civGenProvider: ((Player) -> number)? = nil
@@ -108,7 +113,7 @@ function RNGService.ValidateTableDef(tbl: any, isPlayerRoll: boolean?): (boolean
 		end
 		local hasAnyCost = false
 		for k, amt in pairs(tbl.cost) do
-			if not Config.CURRENCIES[k] or not isValidNumber(amt) or amt < 0 then
+			if not VALID_CURRENCIES[k] or not isValidNumber(amt) or amt < 0 then
 				return false, "Geçersiz maliyet para birimi veya tutar", 0
 			end
 			if amt > 0 then

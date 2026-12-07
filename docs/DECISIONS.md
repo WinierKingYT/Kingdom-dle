@@ -193,3 +193,26 @@
   1. **Atomik Merge Koordinasyonu (`MergeService`):** Ayrı kayıt motoru yazılmadı; `MergeService`, `Config.MERGE_TIERS[1]` gereksinimlerini sunucuda değerlendirip `WorldSessionService.ExecuteMergeTransition` üzerinden tek `UpdateAsync` ile `MergeCount + 1`, `permanentUnlocks` ve yeni `ActiveCivilization` yazar. Commit sonrası yerel başlatma hatasında DataStore geri alınmaz; kaydedilmiş yeni medeniyetten kurtarılır.
   2. **Birleşik Sunucu Erişim Kontrolü & Üretim Güvenliği:** Köy (`Stable`), açık dünya (`ArcherTower`), veri odaklı `TrainSoldier` (geçersiz asker türünü sessizce `Infantry` yapmaz) ve `SkillService` (`MiningSpeed`) tek yetkili `MergeCount` kontrolünden geçer. `ALLOW_ARCHER_TOWER = false`, `ALLOW_NEW_WORLD_IN_PROD = false`, `ALLOW_MERGE_IN_PROD = false` üretimde kapalı tutulur; Studio regresyonları için yalnızca `RunService:IsStudio()` altında çalışan izole `STUDIO_TEST_UNLOCK_BYPASS` kullanılır.
   3. **Eski Kayıt Koruması:** Normal oynanışta yeni `Archer` ve `ArcherTower` `Merge 2` gerektirir; ancak mevcut medeniyetlerde kayıtlı eski okçu ve kuleler migration veya reload sırasında asla silinmez.
+
+## DEC-028: G5.0 Birleşik `ContentCatalog`, Sıkı RNG Güvenliği & Zorunlu `expectedSourceCivId`
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **Tek Katalog Kaynağı (`ContentCatalog.luau`):** `KeepVariant`, `King`, `WorkerVariant`, `Weapon`, `Armor`, 7 nadirlik kademesi (`Common..Secret`), RNG tabloları (`TABLES`) ve saf `ComputeTableOdds`/`PickWeightedEntry` fonksiyonları `ReplicatedStorage/Shared/ContentCatalog.luau` altında birleştirildi; `Config.RNG` geriye uyumlu köprü olarak korundu.
+  2. **Ön Harcama Tablo Doğrulaması & Sıkı `requestId`:** `RNGService.ValidateTableDef` harcama öncesi boş/hatalı/wrong-category/`NaN`/`Inf`/`LootOnly`/devre dışı tabloları ve geçersiz para birimlerini (`Config.CURRENCIES` dizisinden üretilen `VALID_CURRENCIES` kümesiyle) reddeder. `RollTable` `1..64` karakterlik benzersiz `requestId` zorunlu kılar, `tableId:civGen:requestId` ile tekilleştirir ve `rollLocks` kilidini `pcall` garantisiyle serbest bırakır.
+  3. **Bilinmeyen Koleksiyon Koruması & Evrensel Shard Açma:** Kaydedilmiş bilinmeyen veya devre dışı koleksiyon kimlikleri yükleme/kaydetmede korunur; `UnlockWithShards` tüm katalog kategorilerinde çalışır.
+  4. **M1 Regresyon Düzeltmesi:** `MergeService.RequestMerge` için `expectedSourceCivId` zorunlu hale getirildi; boş veya eski medeniyet kimliği reddedilir.
+
+## DEC-029: G5.1 Kral Koleksiyonu, Güvenli Köy Değişimi & Pasif Altın Ön-Temizleme
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **Kalıcı `activeKing` & Ekipman Bağımsızlığı:** `persistentProfile.rng.activeKing` (varsayılan `"VillageKing"`) kalıcı profilde saklanır. Kral değişimi mevcut silah/zırh ekipmanını sıfırlamaz ve hasarlı Kralı asla iyileştirmez (`hp = math.min(hp, maxHp)`).
+  2. **Güvenli Köy & `FlushNow` Sıralaması:** `EquipKing` Remote'u `requireSession` ve `KingService.IsKingInSafeVillage` kontrollerinden sonra, yeni Kralı atamadan hemen önce `PassiveIncomeService.FlushNow(player)` çağırır; böylece `MerchantKing` (`+%15` pasif Altın) geriye dönük Altın sıçraması yaratmaz.
+  3. **İstiflenmeyen Asker Hasar Güncellemesi:** `CombatService.RefreshSoldierStats(player)` yaşayan askerlerin hasarını `ModifierService.GetSoldierDamage` üzerinden yeniden hesaplar; tekrarlı Kral değişimlerinde bonuslar istiflenmez.
+
+## DEC-030: G5.2 İşçi Koleksiyonu, İşçi-Bazlı Modifier İzolasyonu & Bağımsız `CollectionUI`
+- **Tarih:** 2026-12-07
+- **Kararlar:**
+  1. **Ücretsiz NPC Yok & Veri Odaklı Yetiştirme:** `WorkerBanner` veya Shard açımı yalnızca kalıcı koleksiyon kilidini açar; ücretsiz NPC doğurmaz. `UnitService.RecruitWorker(player, variantId?)` sahiplik, `MergeCount`, `popCap` ve `recruitCost` doğrular; gecikmeli eğitim callback'i `civGeneration` kontrolüyle eski medeniyetten kalan eğitimleri engeller.
+  2. **İşçi-Bazlı Toplamsal Modifier & Fiziksel Tavan:** `ModifierService.GetWorkerGatherTime(player, resType, workerVariantId?)` ve `GetWorkerCarryCapacity` her işçiyi kendi `workerVariantId` değerine göre hesaplar (`Skill + King + WorkerVariant`, `[0, 2.5]` tavanı, Odun `>=0.6 sn`, Taş/Gıda `>=0.8 sn`); `ExpertMiner` odunda `+0` verir.
+  3. **Kamp Uzman Önceliği & Köy Atama Temizliği:** `CampAdjustWorker` boşta eşleşen uzmanı önceliklendirir (manuel RTS emirlerine dokunmaz). `UnitService.AssignWorker` ile açık köy kaynağı (`Tree_1`/`Rock_1`/`Farm_1`) atandığında uzak kamp bağlantısı (`assignedCampId`/`dropoffWorldPos`) temizlenerek teslimatın Ana Kale'ye dönmesi garanti edilir.
+  4. **Bağımsız Arayüz (`CollectionUI.luau`):** Sahte sekme eklenmeden yalnızca 4 gerçek sekme (`Krallar`, `Ana Bina`, `İşçiler`, `Ekipman`) ve `WorkerPanel` varyant seçicisi eklendi.

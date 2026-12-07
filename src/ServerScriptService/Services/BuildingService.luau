@@ -358,6 +358,40 @@ local function spawnMarketModel(parentFolder: Instance, worldPos: Vector3, build
 	return model
 end
 
+local function spawnIronSmelterModel(parentFolder: Instance, worldPos: Vector3, buildingId: string): Model
+	local model = Instance.new("Model")
+	model.Name = buildingId
+
+	local base = makePart({
+		Name = "FurnaceBase",
+		Size = Vector3.new(9.6, 4.0, 9.6),
+		Position = worldPos + Vector3.new(0, 2.0, 0),
+		Color = Color3.fromRGB(78, 76, 82),
+		Material = Enum.Material.Slate,
+		Parent = model,
+	})
+	makePart({
+		Name = "Chimney",
+		Size = Vector3.new(2.8, 4.6, 2.8),
+		Position = base.Position + Vector3.new(-2.2, 3.8, -2.2),
+		Color = Color3.fromRGB(62, 60, 66),
+		Material = Enum.Material.Brick,
+		Parent = model,
+	})
+	makePart({
+		Name = "ForgeGlow",
+		Size = Vector3.new(3.2, 1.8, 0.5),
+		Position = base.Position + Vector3.new(0, -0.5, 4.7),
+		Color = Color3.fromRGB(242, 116, 38),
+		Material = Enum.Material.Neon,
+		Parent = model,
+	})
+
+	model.PrimaryPart = base
+	model.Parent = parentFolder
+	return model
+end
+
 local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3, def: any, gx: number, gz: number, level: number?, buildingVariantId: string?): boolean
 	nextBuildingSeq += 1
 	local buildingId = def.id .. "_" .. tostring(nextBuildingSeq)
@@ -389,6 +423,8 @@ local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3
 			spawnedModel = spawnMageAcademyModel(buildingsFolder, worldPos, buildingId)
 		elseif def.id == "Market" then
 			spawnedModel = spawnMarketModel(buildingsFolder, worldPos, buildingId)
+		elseif def.id == "IronSmelter" then
+			spawnedModel = spawnIronSmelterModel(buildingsFolder, worldPos, buildingId)
 		else
 			spawnedModel = spawnHouseModel(buildingsFolder, worldPos, buildingId)
 			applyHouseLevelVisual(spawnedModel, lv)
@@ -938,6 +974,25 @@ function BuildingService.GetBuildingCountAtMinLevel(player: Player, definitionId
 		end
 	end
 	return count
+end
+
+function BuildingService.GetPlayerBuildingsByDef(player: Player, definitionId: string): { { id: string, definitionId: string, level: number, gx: number, gz: number } }
+	local out = {}
+	for _, b in ipairs(playerBuildings[player.UserId] or {}) do
+		if b.definitionId == definitionId then
+			table.insert(out, { id = b.id, definitionId = b.definitionId, level = b.level or 1, gx = b.gx, gz = b.gz })
+		end
+	end
+	return out
+end
+
+function BuildingService.GetPlayerBuildingById(player: Player, buildingId: string): { id: string, definitionId: string, level: number }?
+	for _, b in ipairs(playerBuildings[player.UserId] or {}) do
+		if b.id == buildingId then
+			return { id = b.id, definitionId = b.definitionId, level = b.level or 1 }
+		end
+	end
+	return nil
 end
 
 -- W5 / W6.1 / M1 / G7.0 Unified server-side unlock check (enforces BOTH MinAge AND MinMerge when defined)

@@ -65,7 +65,7 @@ local KING_SPEED = 18
 local INPUT_TIMEOUT = 1.5
 local GATHER_RANGE = 11
 local GATHER_COOLDOWN = 1.5
-local GATHER_AMOUNTS = { Wood = 5, Stone = 4, Food = 5 }
+local GATHER_AMOUNTS = { Wood = 5, Stone = 4, Food = 5, IronOre = 3 }
 
 function KingService.SetSessionValidator(fn: ((number) -> boolean)?)
 	sessionValidator = fn
@@ -917,13 +917,7 @@ function KingService.TryGatherNearest(player: Player): (boolean, string?, { reso
 	local mult = RNGService.GetModifiers(player).productionMult
 	local finalAmt = math.max(1, math.round(actual * mult))
 
-	if nearestNode.resourceType == "Wood" then
-		EconomyService.AddResources(player, finalAmt, 0, 0)
-	elseif nearestNode.resourceType == "Stone" then
-		EconomyService.AddResources(player, 0, finalAmt, 0)
-	elseif nearestNode.resourceType == "Food" then
-		EconomyService.AddResources(player, 0, 0, finalAmt)
-	end
+	EconomyService.AddResources(player, { [nearestNode.resourceType] = finalAmt })
 
 	if onStateChangedCallback then
 		onStateChangedCallback(player)

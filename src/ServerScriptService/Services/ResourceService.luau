@@ -115,6 +115,10 @@ local function buildResourceModel(defId: string, pos: Vector3, nodeId: string, m
 	elseif defId == "Rock" then
 		local rock = makePart({ Name = "RockMain", Size = Vector3.new(3.8, 2.6, 3.4), Position = pos + Vector3.new(0, 1.3, 0), Color = Color3.fromRGB(134, 140, 148), Material = Enum.Material.SmoothPlastic, Parent = model })
 		lbl = attachCapacityLabel(rock, string.format("Kaya · %d/%d", maxCap, maxCap))
+	elseif defId == "IronVein" then
+		local rock = makePart({ Name = "IronRock", Size = Vector3.new(4.0, 2.8, 3.6), Position = pos + Vector3.new(0, 1.4, 0), Color = Color3.fromRGB(88, 84, 86), Material = Enum.Material.Slate, Parent = model })
+		makePart({ Name = "OreStreak", Size = Vector3.new(2.2, 1.2, 3.8), Position = rock.Position + Vector3.new(0, 0.3, 0), Color = Color3.fromRGB(184, 108, 62), Material = Enum.Material.Metal, Parent = model })
+		lbl = attachCapacityLabel(rock, string.format("Demir · %d/%d", maxCap, maxCap))
 	else
 		makePart({ Name = "Soil", Size = Vector3.new(Config.CELL_SIZE * 0.88, 0.35, Config.CELL_SIZE * 0.88), Position = pos + Vector3.new(0, 0.18, 0), Color = Color3.fromRGB(132, 92, 54), Material = Enum.Material.SmoothPlastic, Parent = model })
 		makePart({ Name = "Wheat", Size = Vector3.new(Config.CELL_SIZE * 0.76, 1.1, Config.CELL_SIZE * 0.76), Position = pos + Vector3.new(0, 0.85, 0), Color = Color3.fromRGB(224, 194, 72), Material = Enum.Material.SmoothPlastic, Parent = model })

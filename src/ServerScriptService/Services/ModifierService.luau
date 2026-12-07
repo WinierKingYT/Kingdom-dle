@@ -27,6 +27,18 @@ function ModifierService.GetMiningSpeedBonus(player: Player): number
 	return math.clamp(lv * (def and def.bonusPerLevel or 0.10), 0, 2.0)
 end
 
+function ModifierService.GetIronExtractionBonus(player: Player): number
+	local def = Config.SKILLS.IronExtraction
+	local lv = SkillService.GetLevel(player, "IronExtraction")
+	return math.clamp(lv * (def and def.bonusPerLevel or 0.10), 0, 2.0)
+end
+
+function ModifierService.GetSmeltingSpeedBonus(player: Player): number
+	local def = Config.SKILLS.SmeltingEfficiency
+	local lv = SkillService.GetLevel(player, "SmeltingEfficiency")
+	return math.clamp(lv * (def and def.bonusPerLevel or 0.10), 0, 2.0)
+end
+
 local function getActiveKingModifiers(player: Player): { [string]: number }
 	local kingId = RNGService.GetActiveKing(player)
 	local def = Config.RNG.KINGS[kingId]
@@ -71,7 +83,8 @@ function ModifierService.GetWorkerVariantGatherBonus(workerVariantId: string?, r
 	local allB = m.allGatherSpeed or 0
 	if resType == "Wood" then
 		return math.clamp((m.woodGatherSpeed or 0) + allB, 0, 1.5)
-	elseif resType == "Stone" then
+	elseif resType == "Stone" or resType == "IronOre" then
+		-- G7.2 Section 12: Mining specializations (ExpertMiner) apply to both Stone and IronOre; Woodcutting bonuses NEVER apply to IronOre
 		return math.clamp((m.miningSpeed or 0) + allB, 0, 1.5)
 	end
 	return math.clamp(allB, 0, 1.5)
@@ -172,6 +185,18 @@ function ModifierService.GetWorkerGatherTime(
 			2.5
 		)
 		return math.max(0.8, base / (1 + bonus))
+	elseif resType == "IronOre" then
+		-- G7.2 / G7.3: MiningSpeed + IronExtraction + MinerKing/RoyalKing + ExpertMiner/MasterWorker (NEVER woodcutting bonuses)
+		local base = Config.WORKER.IRON_ORE_GATHER_TIME or 5.0
+		local bonus = math.clamp(
+			ModifierService.GetMiningSpeedBonus(player)
+				+ ModifierService.GetIronExtractionBonus(player)
+				+ ModifierService.GetKingMiningGatherBonus(player)
+				+ varBonus,
+			0,
+			2.5
+		)
+		return math.max(1.0, base / (1 + bonus))
 	else
 		local base = Config.WORKER.FOOD_GATHER_TIME
 		local bonus = math.clamp(ModifierService.GetKingFoodGatherBonus(player) + varBonus, 0, 2.5)
@@ -184,6 +209,7 @@ function ModifierService.GetWorkerCarryCapacity(player: Player, resType: string?
 	local base = if resType == "Wood"
 		then Config.WORKER.WOOD_CARRY_AMOUNT
 		elseif resType == "Stone" then Config.WORKER.STONE_CARRY_AMOUNT
+		elseif resType == "IronOre" then (Config.WORKER.IRON_ORE_CARRY_AMOUNT or 3)
 		else Config.WORKER.FOOD_CARRY_AMOUNT
 	local def = Config.SKILLS.WorkerCarryCapacity
 	local skillBonus = SkillService.GetLevel(player, "WorkerCarryCapacity") * (def and def.bonusPerLevel or 1)
@@ -204,6 +230,12 @@ function ModifierService.GetBuildingLimit(player: Player, definitionId: string):
 	if definitionId == "House" then
 		local skillDef = Config.SKILLS.HouseCapacity
 		local lv = SkillService.GetLevel(player, "HouseCapacity")
+		if skillDef and skillDef.capacityTable then
+			return skillDef.capacityTable[lv] or def.maxCount
+		end
+	elseif definitionId == "IronSmelter" then
+		local skillDef = Config.SKILLS.SmelterCapacity
+		local lv = SkillService.GetLevel(player, "SmelterCapacity")
 		if skillDef and skillDef.capacityTable then
 			return skillDef.capacityTable[lv] or def.maxCount
 		end

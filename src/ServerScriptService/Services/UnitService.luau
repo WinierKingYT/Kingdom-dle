@@ -104,6 +104,8 @@ local function updateWorkerVisual(w: WorkerRecord)
 		w.bodyPart.Color = Color3.fromRGB(62, 168, 86)
 	elseif w.resourceType == "Stone" then
 		w.bodyPart.Color = Color3.fromRGB(96, 134, 198)
+	elseif w.resourceType == "IronOre" then
+		w.bodyPart.Color = Color3.fromRGB(168, 98, 58)
 	elseif w.resourceType == "Food" then
 		w.bodyPart.Color = Color3.fromRGB(224, 186, 56)
 	else
@@ -115,11 +117,13 @@ local function updateWorkerVisual(w: WorkerRecord)
 		statusText = if w.resourceType == "Wood"
 			then "Oduna gidiyor"
 			elseif w.resourceType == "Stone" then "Taşa gidiyor"
+			elseif w.resourceType == "IronOre" then "Demire gidiyor"
 			else "Tarlaya gidiyor"
 	elseif w.state == "Gathering" then
 		statusText = if w.resourceType == "Wood"
 			then "Odun kesiyor"
 			elseif w.resourceType == "Stone" then "Taş kazıyor"
+			elseif w.resourceType == "IronOre" then "Demir kazıyor"
 			else "Hasat yapıyor"
 	elseif w.state == "Returning" then
 		statusText = string.format("Taşıyor (+%d)", w.carryAmount)
@@ -521,12 +525,8 @@ local function stepSimulation(dt: number)
 						w.carryResourceType = nil
 						local mult = ModifierService.GetProductionMult(player)
 						local finalAmt = math.max(1, math.round(carried * mult))
-						if carriedType == "Wood" then
-							EconomyService.AddResources(player, finalAmt, 0, 0)
-						elseif carriedType == "Stone" then
-							EconomyService.AddResources(player, 0, finalAmt, 0)
-						elseif carriedType == "Food" then
-							EconomyService.AddResources(player, 0, 0, finalAmt)
+						if carriedType and EconomyService.IsValidResource(carriedType) then
+							EconomyService.AddResources(player, { [carriedType] = finalAmt })
 						end
 					end
 					-- Check camp active/pending/threat state BEFORE starting next gather cycle (W3.1 / P1.1 / W5)
@@ -918,9 +918,12 @@ function UnitService.AssignWorker(player: Player, workerId: any, resourceId: any
 end
 
 function UnitService.SimpleAdjustResource(player: Player, resourceType: any, delta: any, regionId: any?): (boolean, string?)
-	local validType = (resourceType == "Wood" or resourceType == "Stone" or resourceType == "Food")
+	local validType = (resourceType == "Wood" or resourceType == "Stone" or resourceType == "Food" or resourceType == "IronOre")
 	if not validType or type(delta) ~= "number" or delta == 0 then
 		return false, "Geçersiz parametre"
+	end
+	if delta > 0 and not ResourceService.CanPlayerAccessResourceType(player, resourceType) then
+		return false, "Bu kaynak türü henüz açık değil"
 	end
 	local list = playerWorkers[player.UserId]
 	if not list or #list == 0 then
@@ -952,8 +955,11 @@ function UnitService.SimpleAutoBalance(player: Player): (boolean, string?)
 	if not list or #list == 0 then
 		return false, "İşçi yok"
 	end
-	-- Use resource types instead of hardcoded Plot 1 Tree_1/Rock_1/Farm_1 IDs (W2.1)
+	-- Use resource types instead of hardcoded Plot 1 Tree_1/Rock_1/Farm_1 IDs (W2.1 / G7.2 IronOre compatible)
 	local cycle = { "Wood", "Stone", "Food" }
+	if ResourceService.CanPlayerAccessResourceType(player, "IronOre") then
+		table.insert(cycle, "IronOre")
+	end
 	local idx = 0
 	local assigned = 0
 	for _, w in ipairs(list) do

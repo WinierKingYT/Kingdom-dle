@@ -15,6 +15,7 @@ local RNGService = require(script.Parent.RNGService)
 local CombatService = require(script.Parent.CombatService)
 local SkillService = require(script.Parent.SkillService)
 local PassiveIncomeService = require(script.Parent.PassiveIncomeService)
+local ProductionService = require(script.Parent.ProductionService)
 local KingService = require(script.Parent.KingService)
 local PlayerStateService = require(script.Parent.PlayerStateService)
 
@@ -177,6 +178,7 @@ local function buildFreshCivilizationPayload(plotId: number?, targetWorldRunId: 
 		camps = {},
 		defenses = {},
 		civilizationSkills = {},
+		productionJobs = {},
 		workers = startWorkers,
 		combat = { campConquered = false, soldiers = {} },
 		worldBonuses = {},
@@ -194,12 +196,14 @@ local function freezePlayerGameplay(player: Player): any
 	PassiveIncomeService.CleanupPlayer(player)
 	UnitService.SetPlayerFrozen(player, true)
 	CombatService.SetPlayerFrozen(player, true)
+	ProductionService.SetPlayerFrozen(player, true)
 	return savedPassiveSnap
 end
 
 local function unfreezePlayerGameplay(player: Player, savedPassiveSnap: any?)
 	UnitService.SetPlayerFrozen(player, false)
 	CombatService.SetPlayerFrozen(player, false)
+	ProductionService.SetPlayerFrozen(player, false)
 	if PlayerStateService.IsSessionActive(player) and not PlayerStateService.IsTransitionUnknown(player) then
 		if savedPassiveSnap ~= nil then
 			PassiveIncomeService.InitPlayer(player, savedPassiveSnap)
@@ -216,6 +220,7 @@ local function resetLocalGameplayToNewCivilization(player: Player, newCiv: any, 
 
 	-- Reset ONLY temporary civilization services; NEVER wipe RNGService (PersistentProfile)
 	PassiveIncomeService.CleanupPlayer(player)
+	ProductionService.CleanupPlayer(player)
 	KingService.CleanupPlayer(player)
 	SkillService.CleanupPlayer(player)
 	CombatService.CleanupPlayer(player)
@@ -235,12 +240,14 @@ local function resetLocalGameplayToNewCivilization(player: Player, newCiv: any, 
 	BuildingService.InitCamps(player, newCiv.camps)
 	BuildingService.InitDefenses(player, newCiv.defenses)
 	PassiveIncomeService.InitPlayer(player, newCiv.passiveIncome)
+	ProductionService.InitPlayer(player, newCiv.productionJobs)
 	UnitService.InitPlayer(player, newCiv.workers)
 	CombatService.InitPlayer(player, newCiv.combat)
 	KingService.InitPlayer(player)
 	KingService.RefreshStats(player)
 	UnitService.SetPlayerFrozen(player, false)
 	CombatService.SetPlayerFrozen(player, false)
+	ProductionService.SetPlayerFrozen(player, false)
 
 	if plot then
 		PlotService.ApplyKeepAgeVisual(plot.plotId, newCiv.age or 1)
@@ -267,6 +274,7 @@ local function applyCommittedLocalResetSafely(player: Player, committedCiv: any)
 	EconomyService.LockPlayer(player)
 	UnitService.SetPlayerFrozen(player, true)
 	CombatService.SetPlayerFrozen(player, true)
+	ProductionService.SetPlayerFrozen(player, true)
 	return false, "Yeni medeniyet yerel olarak kurtarılamadı; lütfen yeniden bağlan (" .. tostring(err2) .. ")"
 end
 

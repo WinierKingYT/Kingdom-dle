@@ -58,6 +58,9 @@ local advanceEncounterStageFunc = ensureRemote("RemoteFunction", "AdvanceEncount
 local leaveEncounterFunc = ensureRemote("RemoteFunction", "LeaveEncounter") :: RemoteFunction
 local requestEncounterStateFunc = ensureRemote("RemoteFunction", "RequestEncounterState") :: RemoteFunction
 local executeTradeFunc = ensureRemote("RemoteFunction", "ExecuteTrade") :: RemoteFunction
+local startProductionJobFunc = ensureRemote("RemoteFunction", "StartProductionJob") :: RemoteFunction
+local pauseProductionJobFunc = ensureRemote("RemoteFunction", "PauseProductionJob") :: RemoteFunction
+local resumeProductionJobFunc = ensureRemote("RemoteFunction", "ResumeProductionJob") :: RemoteFunction
 local placeWorldCampFunc = ensureRemote("RemoteFunction", "PlaceWorldCamp") :: RemoteFunction
 local relocatePendingCampFunc = ensureRemote("RemoteFunction", "RelocatePendingCamp") :: RemoteFunction
 local placeDefenseFunc = ensureRemote("RemoteFunction", "PlaceDefenseStructure") :: RemoteFunction
@@ -92,6 +95,7 @@ local WorldSessionService = require(script.Parent.Services.WorldSessionService)
 local MergeService = require(script.Parent.Services.MergeService)
 local EncounterService = require(script.Parent.Services.EncounterService)
 local TradeService = require(script.Parent.Services.TradeService)
+local ProductionService = require(script.Parent.Services.ProductionService)
 local RunService = game:GetService("RunService")
 
 PlotService.Init()
@@ -165,6 +169,13 @@ KingService.SetCivRunIdProvider(function(p: Player): string?
 	return meta and meta.civilizationRunId or nil
 end)
 EncounterService.SetSessionValidator(isCombatSessionValid)
+ProductionService.SetSessionValidator(isCombatSessionValid)
+ProductionService.SetAgeProvider(PlayerStateService.GetAge)
+ProductionService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
+ProductionService.SetCivContextProvider(function(p: Player): (string?, number)
+	local meta = PlayerStateService.GetActiveCivilizationMeta(p)
+	return meta and meta.civilizationRunId or nil, PlayerStateService.GetCivGeneration(p)
+end)
 WorldSessionService.SetActiveEncounterChecker(EncounterService.HasActiveEncounter)
 
 local function requireSession(player: Player): (boolean, string?)
@@ -308,6 +319,8 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 			MageAcademyCap = BuildingService.GetBuildingLimit(player, "MageAcademy") or 1,
 			Market = BuildingService.GetBuildingCount(player, "Market"),
 			MarketCap = BuildingService.GetBuildingLimit(player, "Market") or 1,
+			IronSmelter = BuildingService.GetBuildingCount(player, "IronSmelter"),
+			IronSmelterCap = BuildingService.GetBuildingLimit(player, "IronSmelter") or 2,
 			ArcherTower = BuildingService.GetBuildingCount(player, "ArcherTower"),
 			ArcherTowerCap = ModifierService.GetTowerCapacity(player, "ArcherTower"),
 			MageTower = BuildingService.GetBuildingCount(player, "MageTower"),
@@ -331,6 +344,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		merge = MergeService.GetSummary(player),
 		encounter = EncounterService.GetSummary(player),
 		trade = TradeService.GetSummary(player),
+		production = ProductionService.GetSummary(player),
 		plotId = myPlot and myPlot.plotId or nil,
 		occupiedCells = myPlot and myPlot.occupiedCells or {},
 		offlineGain = offlineGain,
@@ -405,11 +419,15 @@ end)
 PassiveIncomeService.Start(function(player)
 	pushState(player, nil)
 end)
+ProductionService.Start(function(player)
+	pushState(player, nil)
+end)
 
 local playerInitStarted: { [number]: boolean } = {}
 
 PlayerStateService.SetOnSessionLost(function(player: Player, reason: string)
 	EncounterService.CleanupPlayer(player)
+	ProductionService.CleanupPlayer(player)
 	EconomyService.LockPlayer(player)
 	PassiveIncomeService.CleanupPlayer(player)
 	if typeof(player) == "Instance" and player:IsA("Player") then
@@ -427,6 +445,7 @@ end)
 local function cleanupAllPlayerServices(player: Player)
 	EncounterService.CleanupPlayer(player)
 	TradeService.CleanupPlayer(player)
+	ProductionService.CleanupPlayer(player)
 	WorldSessionService.CleanupPlayer(player)
 	PassiveIncomeService.CleanupPlayer(player)
 	KingService.CleanupPlayer(player)
@@ -512,6 +531,7 @@ local function onPlayerAdded(player: Player)
 		BuildingService.InitCamps(player, savedCiv and savedCiv.camps or nil)
 		BuildingService.InitDefenses(player, savedCiv and savedCiv.defenses or nil)
 		PassiveIncomeService.InitPlayer(player, savedCiv and savedCiv.passiveIncome or nil)
+		ProductionService.InitPlayer(player, savedCiv and savedCiv.productionJobs or nil)
 		UnitService.InitPlayer(player, savedCiv and savedCiv.workers or nil)
 		CombatService.InitPlayer(player, savedCiv and savedCiv.combat or nil)
 		RNGService.InitPlayer(player, savedProfile and savedProfile.rng or nil)
@@ -965,6 +985,39 @@ executeTradeFunc.OnServerInvoke = function(player: Player, action: any, resource
 		stateUpdatedEvent:FireClient(player, st)
 	end
 	return { ok = ok, reason = reason, trade = info, state = st }
+end
+
+startProductionJobFunc.OnServerInvoke = function(player: Player, buildingId: any, recipeId: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, info = ProductionService.StartJob(player, buildingId, recipeId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, production = info, state = st }
+end
+
+pauseProductionJobFunc.OnServerInvoke = function(player: Player, buildingId: any)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, info = ProductionService.PauseJob(player, buildingId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, production = info, state = st }
+end
+
+resumeProductionJobFunc.OnServerInvoke = function(player: Player, buildingId: any)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, info = ProductionService.ResumeJob(player, buildingId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, production = info, state = st }
 end
 
 placeWorldCampFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any, variantId: any?)

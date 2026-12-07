@@ -15,6 +15,7 @@ local RNGService = require(script.Parent.RNGService)
 local CombatService = require(script.Parent.CombatService)
 local SkillService = require(script.Parent.SkillService)
 local PassiveIncomeService = require(script.Parent.PassiveIncomeService)
+local ProductionService = require(script.Parent.ProductionService)
 
 local PlayerStateService = {}
 
@@ -255,6 +256,7 @@ local function ensureCivDefaults(civ: any, fallbackWorldId: string, fallbackSave
 	civ.camps = if type(civ.camps) == "table" then civ.camps else {}
 	civ.defenses = if type(civ.defenses) == "table" then civ.defenses else {}
 	civ.civilizationSkills = if type(civ.civilizationSkills) == "table" then civ.civilizationSkills else {}
+	civ.productionJobs = if type(civ.productionJobs) == "table" then civ.productionJobs else {}
 	civ.workers = if type(civ.workers) == "table" then civ.workers else {}
 	civ.combat = if type(civ.combat) == "table" then civ.combat else { campConquered = false, soldiers = {} }
 	civ.worldBonuses = if type(civ.worldBonuses) == "table" then civ.worldBonuses else {}
@@ -1116,6 +1118,7 @@ local function buildActiveCivilizationPayload(player: Player, now: number)
 		camps = BuildingService.SerializeCamps(player),
 		defenses = BuildingService.SerializeDefenses(player),
 		civilizationSkills = SkillService.Serialize(player),
+		productionJobs = ProductionService.Serialize(player),
 		workers = savedWorkers,
 		combat = CombatService.Serialize(player),
 		worldBonuses = deepCopy(meta.worldBonuses or {}),

@@ -235,6 +235,21 @@ Config.BUILDINGS = {
 		buildable = true,
 		provisional = true,
 	},
+	-- G7.2 Iron Smelter (Age 3 village production building, provisional)
+	IronSmelter = {
+		id = "IronSmelter",
+		name = "Demir Eritme Tesisi",
+		structureCategory = "ProductionBuilding",
+		sizeX = 2,
+		sizeZ = 2,
+		populationBonus = 0,
+		cost = { Wood = 120, Stone = 100, Food = 0, Gold = 50 },
+		maxCount = 2, -- Expanded by SmelterCapacity technology (2 -> 3 -> 4)
+		unlockRequirements = { minAge = 3 },
+		defaultRecipeId = "SmeltIron",
+		buildable = true,
+		provisional = true,
+	},
 	-- W3 Production Camps (provisional balance values)
 	LumberCamp = {
 		id = "LumberCamp",
@@ -273,6 +288,28 @@ Config.BUILDINGS = {
 		navigationBlocking = true,
 		maxLevel = 1,
 		buildable = true,
+	},
+	-- G7.2 Iron Mining Camp (Age 3 open-world production camp, provisional)
+	IronMiningCamp = {
+		id = "IronMiningCamp",
+		name = "Demir Madeni Kampı",
+		structureCategory = "ProductionCamp",
+		sizeX = 2,
+		sizeZ = 2,
+		populationBonus = 0,
+		worldPlacement = true,
+		allowedRegions = { IronMine = true },
+		resourceType = "IronOre",
+		cost = { Wood = 100, Stone = 80, Food = 0, Gold = 40 },
+		maxCount = 1,
+		workerCapacity = 3,
+		guardCapacity = 5,
+		searchRadius = 30,
+		navigationBlocking = true,
+		maxLevel = 1,
+		unlockRequirements = { minAge = 3 },
+		buildable = true,
+		provisional = true,
 	},
 	-- W5 / M2.1 Defense Structure (real Merge 2 server unlock; provisional values)
 	ArcherTower = {
@@ -480,6 +517,8 @@ Config.WORKER = {
 	STONE_CARRY_AMOUNT = 3,
 	FOOD_GATHER_TIME = 3.0,
 	FOOD_CARRY_AMOUNT = 4,
+	IRON_ORE_GATHER_TIME = 5.0,
+	IRON_ORE_CARRY_AMOUNT = 3,
 }
 
 Config.RESOURCE_NODES = {
@@ -494,6 +533,7 @@ Config.RESOURCE_TYPES = {
 	Tree = { id = "Tree", resourceType = "Wood", label = "Ağaç", maxCapacity = 50, depletable = true, respawnMin = 60, respawnMax = 120 },
 	Rock = { id = "Rock", resourceType = "Stone", label = "Kaya", maxCapacity = 60, depletable = true, respawnMin = 75, respawnMax = 120 },
 	Farm = { id = "Farm", resourceType = "Food", label = "Tarla", maxCapacity = 0, depletable = false, respawnMin = 0, respawnMax = 0 },
+	IronVein = { id = "IronVein", resourceType = "IronOre", label = "Demir Damarı", maxCapacity = 40, depletable = true, respawnMin = 90, respawnMax = 150, unlockRequirements = { minAge = 3 }, provisional = true },
 }
 
 -- Data-driven Shared World Regions (W2)
@@ -522,6 +562,21 @@ Config.REGIONS = {
 		DangerLevel = 1,
 		GroundColor = Color3.fromRGB(118, 120, 126),
 	},
+	-- G7.2 Iron Mine shared open-world region (non-overlapping north corridor inside [-180, 180], MinAge = 3, provisional)
+	IronMine = {
+		RegionId = "IronMine",
+		RegionType = "Mine",
+		Label = "Demir Madeni (Çağ 3)",
+		WorldBounds = { MinX = -72, MaxX = 72, MinZ = -168, MaxZ = -114 },
+		AllowedResourceTypes = { "IronVein" },
+		MaximumActiveNodes = 6,
+		AccessPolicy = "Shared",
+		unlockRequirements = { minAge = 3 },
+		BuildingPermissions = { IronMiningCamp = true, ArcherTower = true, MageTower = true, Tower = true },
+		DangerLevel = 1,
+		GroundColor = Color3.fromRGB(98, 86, 82),
+		provisional = true,
+	},
 }
 
 -- Protected main roads: resources and buildings may never block these corridors (W2)
@@ -545,6 +600,29 @@ Config.AGES = {
 			minCurrentAge = 1,
 			minHouses = 2,
 		},
+	},
+	-- G7.2 Age 3: Iron Age (independent of Merge; never requires Iron/IronOre to unlock; provisional)
+	[3] = {
+		id = 3,
+		name = "Demir Çağı",
+		requiredCurrentAge = 2,
+		cost = { Wood = 250, Stone = 200, Food = 150, Gold = 150 },
+		requirements = {
+			minCurrentAge = 2,
+			minHouses = 3,
+			requiredBuildings = {
+				{ id = "Market", minCount = 1 },
+			},
+			minPlacedCampsByType = {
+				{ id = "MiningCamp", minCount = 1 },
+			},
+			requiredSkills = {
+				{ id = "WorkerCarryCapacity", minLevel = 2 },
+				{ id = "Taxation", minLevel = 1 },
+			},
+		},
+		unlocks = { "IronOre", "IronMine", "IronMiningCamp", "IronSmelter", "IronExtraction", "SmeltingEfficiency", "SmelterCapacity" },
+		provisional = true,
 	},
 }
 

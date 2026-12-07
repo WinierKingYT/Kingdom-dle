@@ -106,6 +106,20 @@ Config.BUILDINGS = {
 		unlockRequirements = { minMerge = 1 },
 		buildable = true,
 	},
+	-- M2.1 Merge 2 Military Building (provisional balance values)
+	ArcheryRange = {
+		id = "ArcheryRange",
+		name = "Okçu Eğitim Merkezi",
+		sizeX = 2,
+		sizeZ = 2,
+		populationBonus = 0,
+		armyCapacityBonus = 4,
+		cost = { Wood = 120, Stone = 80, Food = 0, Gold = 0 },
+		maxCount = 1,
+		unlockRequirements = { minMerge = 2 },
+		buildable = true,
+		provisional = true,
+	},
 	-- W3 Production Camps (provisional balance values)
 	LumberCamp = {
 		id = "LumberCamp",
@@ -145,7 +159,7 @@ Config.BUILDINGS = {
 		maxLevel = 1,
 		buildable = true,
 	},
-	-- W5 First Defense Structure (provisional values; final unlock MinMerge = 2 in M1/G7)
+	-- W5 / M2.1 Defense Structure (real Merge 2 server unlock; provisional values)
 	ArcherTower = {
 		id = "ArcherTower",
 		name = "Okçu Kulesi",
@@ -163,9 +177,9 @@ Config.BUILDINGS = {
 		towerRange = 24,
 		maxDistanceFromOwnCamp = 42, -- Covers own camp & approach corridor in same region
 		unlockRequirements = { minMerge = 2 },
-		prototypeAccessPolicy = "W5ServerPrototype",
 		navigationBlocking = true,
 		buildable = true,
+		provisional = true,
 	},
 }
 
@@ -400,7 +414,7 @@ Config.SOLDIER_TYPES = {
 		name = "Okçu",
 		order = 3,
 		defaultSquad = 2,
-		requiredBuilding = "Barracks", -- Future Merge 2 ArcheryRange
+		requiredBuilding = "ArcheryRange", -- M2.1 Merge 2 ArcheryRange (legacy saved Archers preserved)
 		unlockRequirements = { minMerge = 2 },
 		cost = { Wood = 20, Stone = 0, Food = 20, Gold = 0 },
 		maxHp = 40,

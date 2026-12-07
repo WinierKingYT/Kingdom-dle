@@ -263,6 +263,40 @@ local function spawnStableModel(parentFolder: Instance, worldPos: Vector3, build
 	return model
 end
 
+local function spawnArcheryRangeModel(parentFolder: Instance, worldPos: Vector3, buildingId: string): Model
+	local model = Instance.new("Model")
+	model.Name = buildingId
+
+	local base = makePart({
+		Name = "Base",
+		Size = Vector3.new(10.2, 3.8, 10.2),
+		Position = worldPos + Vector3.new(0, 1.9, 0),
+		Color = Color3.fromRGB(134, 96, 58),
+		Material = Enum.Material.WoodPlanks,
+		Parent = model,
+	})
+	makePart({
+		Name = "Roof",
+		Size = Vector3.new(11.0, 1.6, 11.0),
+		Position = base.Position + Vector3.new(0, 2.7, 0),
+		Color = Color3.fromRGB(54, 138, 82),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+	makePart({
+		Name = "TargetBoard",
+		Size = Vector3.new(2.8, 2.8, 0.5),
+		Position = base.Position + Vector3.new(0, 0.2, 5.2),
+		Color = Color3.fromRGB(224, 66, 54),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+
+	model.PrimaryPart = base
+	model.Parent = parentFolder
+	return model
+end
+
 local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3, def: any, gx: number, gz: number, level: number?, buildingVariantId: string?): boolean
 	nextBuildingSeq += 1
 	local buildingId = def.id .. "_" .. tostring(nextBuildingSeq)
@@ -288,6 +322,8 @@ local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3
 			spawnedModel = spawnBarracksModel(buildingsFolder, worldPos, buildingId)
 		elseif def.id == "Stable" then
 			spawnedModel = spawnStableModel(buildingsFolder, worldPos, buildingId)
+		elseif def.id == "ArcheryRange" then
+			spawnedModel = spawnArcheryRangeModel(buildingsFolder, worldPos, buildingId)
 		else
 			spawnedModel = spawnHouseModel(buildingsFolder, worldPos, buildingId)
 			applyHouseLevelVisual(spawnedModel, lv)

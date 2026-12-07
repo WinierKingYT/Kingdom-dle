@@ -225,6 +225,8 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 			BarracksCap = BuildingService.GetBuildingLimit(player, "Barracks") or 1,
 			Stable = BuildingService.GetBuildingCount(player, "Stable"),
 			StableCap = BuildingService.GetBuildingLimit(player, "Stable") or 1,
+			ArcheryRange = BuildingService.GetBuildingCount(player, "ArcheryRange"),
+			ArcheryRangeCap = BuildingService.GetBuildingLimit(player, "ArcheryRange") or 1,
 			ArcherTower = BuildingService.GetBuildingCount(player, "ArcherTower"),
 			ArcherTowerCap = ModifierService.GetTowerCapacity(player, "ArcherTower"),
 		},

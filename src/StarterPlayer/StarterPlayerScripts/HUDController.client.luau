@@ -611,7 +611,7 @@ addCorner(barracksBtn, 8)
 local stableDef = Config.BUILDINGS.Stable
 local stableBtn = Instance.new("TextButton")
 stableBtn.Name = "BuildStableButton"
-stableBtn.Size = UDim2.new(1, -16, 0, 34)
+stableBtn.Size = UDim2.new(1, -16, 0, 32)
 stableBtn.Position = UDim2.new(0, 8, 0, 112)
 stableBtn.BackgroundColor3 = Color3.fromRGB(168, 122, 46)
 stableBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -625,10 +625,27 @@ stableBtn.Activated:Connect(function()
 	feedbackEvent:Fire({ ok = true, text = "Köyünde 2x2 boş alana tıkla (Ahır — Merge 1 gerekli)" })
 end)
 
+local archeryDef = Config.BUILDINGS.ArcheryRange
+local archeryRangeBtn = Instance.new("TextButton")
+archeryRangeBtn.Name = "BuildArcheryRangeButton"
+archeryRangeBtn.Size = UDim2.new(1, -16, 0, 32)
+archeryRangeBtn.Position = UDim2.new(0, 8, 0, 148)
+archeryRangeBtn.BackgroundColor3 = Color3.fromRGB(54, 138, 82)
+archeryRangeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+archeryRangeBtn.Font = Enum.Font.GothamBold
+archeryRangeBtn.TextSize = 11
+archeryRangeBtn.Text = string.format("Okçu Eğitim Merkezi 0/%d (%dO, %dT · Merge 2)", archeryDef.maxCount, archeryDef.cost.Wood, archeryDef.cost.Stone)
+archeryRangeBtn.Parent = buildPanel
+addCorner(archeryRangeBtn, 8)
+archeryRangeBtn.Activated:Connect(function()
+	buildModeEvent:Fire("ArcheryRange")
+	feedbackEvent:Fire({ ok = true, text = "Köyünde 2x2 boş alana tıkla (Okçu Eğitim Merkezi — Merge 2 gerekli)" })
+end)
+
 local lumberVarBtn = Instance.new("TextButton")
 lumberVarBtn.Name = "LumberCampVariantSelectButton"
 lumberVarBtn.Size = UDim2.new(1, -16, 0, 22)
-lumberVarBtn.Position = UDim2.new(0, 8, 0, 150)
+lumberVarBtn.Position = UDim2.new(0, 8, 0, 184)
 lumberVarBtn.BackgroundColor3 = Color3.fromRGB(42, 74, 52)
 lumberVarBtn.TextColor3 = Color3.fromRGB(235, 250, 238)
 lumberVarBtn.Font = Enum.Font.GothamBold
@@ -640,8 +657,8 @@ addCorner(lumberVarBtn, 6)
 local lumberDef = Config.BUILDINGS.LumberCamp
 local lumberBtn = Instance.new("TextButton")
 lumberBtn.Name = "BuildLumberCampButton"
-lumberBtn.Size = UDim2.new(1, -16, 0, 34)
-lumberBtn.Position = UDim2.new(0, 8, 0, 175)
+lumberBtn.Size = UDim2.new(1, -16, 0, 32)
+lumberBtn.Position = UDim2.new(0, 8, 0, 209)
 lumberBtn.BackgroundColor3 = Color3.fromRGB(54, 128, 66)
 lumberBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 lumberBtn.Font = Enum.Font.GothamBold
@@ -657,7 +674,7 @@ end)
 local miningVarBtn = Instance.new("TextButton")
 miningVarBtn.Name = "MiningCampVariantSelectButton"
 miningVarBtn.Size = UDim2.new(1, -16, 0, 22)
-miningVarBtn.Position = UDim2.new(0, 8, 0, 213)
+miningVarBtn.Position = UDim2.new(0, 8, 0, 245)
 miningVarBtn.BackgroundColor3 = Color3.fromRGB(48, 64, 92)
 miningVarBtn.TextColor3 = Color3.fromRGB(235, 242, 255)
 miningVarBtn.Font = Enum.Font.GothamBold
@@ -669,8 +686,8 @@ addCorner(miningVarBtn, 6)
 local miningDef = Config.BUILDINGS.MiningCamp
 local miningBtn = Instance.new("TextButton")
 miningBtn.Name = "BuildMiningCampButton"
-miningBtn.Size = UDim2.new(1, -16, 0, 34)
-miningBtn.Position = UDim2.new(0, 8, 0, 238)
+miningBtn.Size = UDim2.new(1, -16, 0, 32)
+miningBtn.Position = UDim2.new(0, 8, 0, 270)
 miningBtn.BackgroundColor3 = Color3.fromRGB(72, 100, 142)
 miningBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 miningBtn.Font = Enum.Font.GothamBold
@@ -687,7 +704,7 @@ local towerDef = Config.BUILDINGS.ArcherTower
 local towerBtn = Instance.new("TextButton")
 towerBtn.Name = "BuildArcherTowerButton"
 towerBtn.Size = UDim2.new(1, -16, 0, 32)
-towerBtn.Position = UDim2.new(0, 8, 0, 276)
+towerBtn.Position = UDim2.new(0, 8, 0, 306)
 towerBtn.BackgroundColor3 = Color3.fromRGB(116, 86, 154)
 towerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 towerBtn.Font = Enum.Font.GothamBold
@@ -702,8 +719,8 @@ end)
 
 local cancelBtn = Instance.new("TextButton")
 cancelBtn.Name = "CancelBuildButton"
-cancelBtn.Size = UDim2.new(1, -16, 0, 30)
-cancelBtn.Position = UDim2.new(0, 8, 0, 312)
+cancelBtn.Size = UDim2.new(1, -16, 0, 28)
+cancelBtn.Position = UDim2.new(0, 8, 0, 342)
 cancelBtn.BackgroundColor3 = Color3.fromRGB(92, 98, 112)
 cancelBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 cancelBtn.Font = Enum.Font.GothamSemibold
@@ -711,8 +728,8 @@ cancelBtn.TextSize = 12
 cancelBtn.Text = "İptal (ESC)"
 cancelBtn.Parent = buildPanel
 addCorner(cancelBtn, 8)
-buildPanel.Size = UDim2.new(0, 310, 0, 348)
-buildPanel.Position = UDim2.new(1, -322, 1, -414)
+buildPanel.Size = UDim2.new(0, 310, 0, 378)
+buildPanel.Position = UDim2.new(1, -322, 1, -444)
 
 -- W3/W4 Camp Management & Defense Panel (opened by clicking an owned camp)
 local selectedCampId: string? = nil
@@ -1770,6 +1787,9 @@ local function refreshTopBar()
 		local stableTag = if curMergeLvl >= 1 then string.format("%d/%d", bc.Stable or 0, bc.StableCap or 1) else "Kilitli: Merge 1"
 		stableBtn.BackgroundColor3 = if curMergeLvl >= 1 then Color3.fromRGB(168, 122, 46) else Color3.fromRGB(64, 68, 78)
 		stableBtn.Text = string.format("Ahır [%s] (%dO, %dT · +3 Ordu)", stableTag, stableDef.cost.Wood, stableDef.cost.Stone)
+		local archTag = if curMergeLvl >= 2 then string.format("%d/%d", bc.ArcheryRange or 0, bc.ArcheryRangeCap or 1) else "Kilitli: Merge 2"
+		archeryRangeBtn.BackgroundColor3 = if curMergeLvl >= 2 then Color3.fromRGB(54, 138, 82) else Color3.fromRGB(64, 68, 78)
+		archeryRangeBtn.Text = string.format("Okçu Eğitim [%s] (%dO, %dT · +4 Ordu)", archTag, archeryDef.cost.Wood, archeryDef.cost.Stone)
 		local towerTag = if curMergeLvl >= 2 then string.format("%d/%d", bc.ArcherTower or 0, bc.ArcherTowerCap or 2) else "Kilitli: Merge 2"
 		towerBtn.BackgroundColor3 = if curMergeLvl >= 2 then Color3.fromRGB(116, 86, 154) else Color3.fromRGB(64, 68, 78)
 		towerBtn.Text = string.format("Okçu Kulesi [%s] (%dO, %dT)", towerTag, towerDef.cost.Wood, towerDef.cost.Stone)
@@ -2432,9 +2452,13 @@ local function applyState(st: any)
 				trainCavalryBtn.BackgroundColor3 = Color3.fromRGB(178, 128, 42)
 				trainCavalryBtn.Text = string.format("+ %s Eğit (%s)", cavDef.shortName or "Süvari", computeScaledSoldierCostText("Cavalry", selectedCavalryVariantId))
 			end
+			local hasArcheryRange = (st.buildingCounts and (st.buildingCounts.ArcheryRange or 0) > 0) or false
 			if curM < 2 then
 				trainArcherBtn.BackgroundColor3 = Color3.fromRGB(64, 68, 78)
 				trainArcherBtn.Text = "Okçu · Kilitli (Merge 2 Gerekli)"
+			elseif not hasArcheryRange then
+				trainArcherBtn.BackgroundColor3 = Color3.fromRGB(54, 96, 68)
+				trainArcherBtn.Text = "Okçu · Okçu Eğitim Merkezi Gerekli"
 			else
 				trainArcherBtn.BackgroundColor3 = Color3.fromRGB(54, 148, 86)
 				trainArcherBtn.Text = "+ Okçu Eğit (20 Odun, 20 Gıda)"

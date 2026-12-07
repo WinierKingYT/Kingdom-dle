@@ -486,9 +486,10 @@ local function spawnSoldierModel(ownerUserId: number, soldierId: string, pos: Ve
 	model:SetAttribute("UnitType", unitType or "Infantry")
 
 	local isCavalry = (unitType == "Cavalry")
+	local isArcher = (unitType == "Archer")
 	local body = makePart({
 		Name = "Armor",
-		Size = if isCavalry then Vector3.new(2.4, 2.2, 4.2) else Vector3.new(2.0, 2.6, 1.5),
+		Size = if isCavalry then Vector3.new(2.4, 2.2, 4.2) elseif isArcher then Vector3.new(1.7, 2.5, 1.3) else Vector3.new(2.0, 2.6, 1.5),
 		Position = pos + Vector3.new(0, if isCavalry then 1.4 else 1.3, 0),
 		Color = if isCavalry then Color3.fromRGB(122, 82, 48) else armorColor,
 		Material = Enum.Material.SmoothPlastic,
@@ -502,6 +503,15 @@ local function spawnSoldierModel(ownerUserId: number, soldierId: string, pos: Ve
 			Position = body.Position + Vector3.new(0, 2.0, 0),
 			Color = armorColor,
 			Material = Enum.Material.SmoothPlastic,
+			Parent = model,
+		})
+	elseif isArcher then
+		makePart({
+			Name = "Bow",
+			Size = Vector3.new(0.35, 2.2, 0.55),
+			Position = body.Position + Vector3.new(1.0, 0.2, -0.35),
+			Color = Color3.fromRGB(154, 102, 52),
+			Material = Enum.Material.Wood,
 			Parent = model,
 		})
 	end
@@ -619,16 +629,100 @@ local function stepMobMove(mob: MobRecord, goalPos: Vector3, dt: number): (boole
 	return arrived, false
 end
 
-local function findGuardThreat(camp: BuildingService.CampRecord, guardRadius: number): MobRecord?
+-- M2.1 Explicit Ranged Line-of-Sight rule (bounded Roblox Raycast, zero projectile physics):
+-- BLOCKS LoS: solid village buildings (Keep, House, Barracks, Stable, ArcheryRange), solid world Camps & Defenses,
+-- and any solid physical wall/obstacle (CanCollide == true, Transparency < 0.85, top Y > 1.0).
+-- IGNORES: friendly/hostile NPCs (World.Soldiers, World.Workers, World.Kings, World.Mobs), Player characters,
+-- the target model itself, ground/floors, and natural resource scatter (SharedResources, Plots/*/Resources).
+local function buildRangedLosExcludeList(targetModel: Model?): { Instance }
+	local exclude: { Instance } = {}
+	local worldFolder = workspace:FindFirstChild("World")
+	if worldFolder then
+		for _, fname in ipairs({ "Soldiers", "Workers", "Kings", "Mobs", "SharedResources" }) do
+			local f = worldFolder:FindFirstChild(fname)
+			if f then
+				table.insert(exclude, f)
+			end
+		end
+		local baseplate = worldFolder:FindFirstChild("Baseplate")
+		if baseplate then
+			table.insert(exclude, baseplate)
+		end
+		local plotsFolder = worldFolder:FindFirstChild("Plots")
+		if plotsFolder then
+			for _, plotModel in ipairs(plotsFolder:GetChildren()) do
+				local resFolder = plotModel:FindFirstChild("Resources")
+				if resFolder then
+					table.insert(exclude, resFolder)
+				end
+				local floorPart = plotModel:FindFirstChild("Floor") or plotModel:FindFirstChild("PlotFloor")
+				if floorPart then
+					table.insert(exclude, floorPart)
+				end
+			end
+		end
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Character then
+			table.insert(exclude, p.Character)
+		end
+	end
+	if targetModel then
+		table.insert(exclude, targetModel)
+	end
+	return exclude
+end
+
+function CombatService.HasRangedLineOfSight(fromPos: Vector3, toPos: Vector3, targetModel: Model?): boolean
+	local origin = Vector3.new(fromPos.X, math.max(fromPos.Y, 0.5) + 2.2, fromPos.Z)
+	local dest = Vector3.new(toPos.X, math.max(toPos.Y, 0.5) + 1.8, toPos.Z)
+	local dir = dest - origin
+	if dir.Magnitude < 0.5 then
+		return true
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = buildRangedLosExcludeList(targetModel)
+	params.RespectCanCollide = true
+	params.IgnoreWater = true
+	local hit = workspace:Raycast(origin, dir, params)
+	if not hit then
+		return true
+	end
+	if hit.Instance:IsA("BasePart") then
+		if hit.Instance.Transparency >= 0.85 or (hit.Instance.Position.Y + hit.Instance.Size.Y * 0.5) <= 1.0 then
+			return true
+		end
+	end
+	return false
+end
+
+local function isRangedSoldier(s: SoldierRecord): boolean
+	return s.range > 10
+end
+
+local function faceSoldierToward(s: SoldierRecord, targetPos: Vector3)
+	local p = s.pos + Vector3.new(0, 1.3, 0)
+	local flat = Vector3.new(targetPos.X - s.pos.X, 0, targetPos.Z - s.pos.Z)
+	if flat.Magnitude > 0.05 then
+		s.model:PivotTo(CFrame.lookAt(p, p + flat))
+	end
+end
+
+local function findGuardThreat(camp: BuildingService.CampRecord, guardRadius: number, soldierPos: Vector3?, soldierRange: number?): MobRecord?
 	perfTargetScans += 1
 	local bestMob: MobRecord? = nil
-	local bestDist = guardRadius
+	local bestDist = math.huge
+	local effectiveRadius = math.max(guardRadius, soldierRange or 0)
 	for _, mob in pairs(mobs) do
 		if mob.alive and not ResourceService.IsInsideAnyPlot(mob.pos) then
-			local d = (mob.pos - camp.worldPos).Magnitude
-			if d <= bestDist then
-				bestDist = d
-				bestMob = mob
+			local dCamp = (mob.pos - camp.worldPos).Magnitude
+			local dSol = if soldierPos then (mob.pos - soldierPos).Magnitude else math.huge
+			if dCamp <= effectiveRadius or (soldierRange and dSol <= soldierRange) then
+				if dCamp < bestDist then
+					bestDist = dCamp
+					bestMob = mob
+				end
 			end
 		end
 	end
@@ -726,7 +820,7 @@ local function stepCombat(dt: number)
 				s.guardScanTimer -= dt
 				if s.guardScanTimer <= 0 then
 					s.guardScanTimer = cg.SCAN_INTERVAL
-					local threat = findGuardThreat(guardCamp, s.guardRadius)
+					local threat = findGuardThreat(guardCamp, s.guardRadius, s.pos, s.range)
 					if threat then
 						s.targetId = threat.id
 						s.targetGen = threat.spawnGen
@@ -745,12 +839,13 @@ local function stepCombat(dt: number)
 					continue
 				end
 				local mobTarget = s.targetId and mobs[s.targetId] or nil
+				local effLeash = math.max(s.maxChaseDistance, s.range + 12)
 				local mobValid = mobTarget ~= nil
 					and mobTarget.alive
 					and mobTarget.spawnGen == s.targetGen
 					and not ResourceService.IsInsideAnyPlot(mobTarget.pos)
-					and (mobTarget.pos - guardCamp.worldPos).Magnitude <= s.maxChaseDistance
-					and (s.pos - guardCamp.worldPos).Magnitude <= s.maxChaseDistance
+					and (mobTarget.pos - guardCamp.worldPos).Magnitude <= effLeash
+					and (s.pos - guardCamp.worldPos).Magnitude <= effLeash
 
 				if not mobValid or not mobTarget then
 					transitionGuardReturn(s)
@@ -759,10 +854,12 @@ local function stepCombat(dt: number)
 				end
 
 				local distToMob = (mobTarget.pos - s.pos).Magnitude
-				if distToMob <= s.range then
+				local canShoot = distToMob <= s.range and (not isRangedSoldier(s) or CombatService.HasRangedLineOfSight(s.pos, mobTarget.pos, mobTarget.model))
+				if canShoot then
 					s.path = nil
 					s.state = "Fighting"
 					s.attackTimer = math.min(s.attackTimer, 0.2)
+					faceSoldierToward(s, mobTarget.pos)
 					dirty = true
 				else
 					s.repathTimer -= dt
@@ -810,18 +907,25 @@ local function stepCombat(dt: number)
 				end
 			elseif s.state == "Marching" then
 				local targetPos = campPos
+				local targetModel: Model? = nil
 				local mobTarget = s.targetId and mobs[s.targetId] or nil
 				if s.targetId and s.targetId ~= "EnemyCamp" then
-					if not mobTarget or not mobTarget.alive or mobTarget.spawnGen ~= s.targetGen then
+					if not mobTarget or not mobTarget.alive or mobTarget.spawnGen ~= s.targetGen or ResourceService.IsInsideAnyPlot(mobTarget.pos) then
 						s.state = "Idle"; s.targetId = nil; s.targetGen = nil; s.path = nil; dirty = true; continue
 					end
 					targetPos = mobTarget.pos
+					targetModel = mobTarget.model
+				else
+					local wf = workspace:FindFirstChild("World")
+					targetModel = (wf and wf:FindFirstChild("EnemyCamp")) :: Model?
 				end
 				local toTarget = targetPos - s.pos
-				if toTarget.Magnitude <= s.range then
+				local canEngage = toTarget.Magnitude <= s.range and (not isRangedSoldier(s) or CombatService.HasRangedLineOfSight(s.pos, targetPos, targetModel))
+				if canEngage then
 					s.path = nil
 					s.state = "Fighting"
 					s.attackTimer = 0.2
+					faceSoldierToward(s, targetPos)
 					if not s.targetId or s.targetId == "EnemyCamp" then
 						anyFighting = true
 					end
@@ -862,16 +966,17 @@ local function stepCombat(dt: number)
 				local mobTarget = s.targetId and mobs[s.targetId] or nil
 				if s.targetId and s.targetId ~= "EnemyCamp" then
 					local isGuardAuto = (s.assignedGuardCampId ~= nil and s.autoEnabled and guardCamp ~= nil and not guardCamp.pendingPlacement)
+					local effLeash = math.max(s.maxChaseDistance, s.range + 12)
 					local leashBroken = false
 					if isGuardAuto and guardCamp and mobTarget then
-						if (mobTarget.pos - guardCamp.worldPos).Magnitude > s.maxChaseDistance
-							or (s.pos - guardCamp.worldPos).Magnitude > s.maxChaseDistance
+						if (mobTarget.pos - guardCamp.worldPos).Magnitude > effLeash
+							or (s.pos - guardCamp.worldPos).Magnitude > effLeash
 							or ResourceService.IsInsideAnyPlot(mobTarget.pos)
 						then
 							leashBroken = true
 						end
 					end
-					if not mobTarget or not mobTarget.alive or mobTarget.spawnGen ~= s.targetGen or leashBroken then
+					if not mobTarget or not mobTarget.alive or mobTarget.spawnGen ~= s.targetGen or ResourceService.IsInsideAnyPlot(mobTarget.pos) or leashBroken then
 						if isGuardAuto then
 							transitionGuardReturn(s)
 						else
@@ -888,16 +993,49 @@ local function stepCombat(dt: number)
 					end
 					s.attackTimer -= dt
 					if s.attackTimer <= 0 then
+						-- Server-authoritative range, safe-plot & Line-of-Sight verification right before applying damage (M2.1 Section 10)
+						if (mobTarget.pos - s.pos).Magnitude > s.range + 1.0 or ResourceService.IsInsideAnyPlot(mobTarget.pos) then
+							s.path = nil
+							s.repathTimer = 0
+							s.state = if isGuardAuto then "GuardChasing" else "Marching"
+							continue
+						end
+						if isRangedSoldier(s) and not CombatService.HasRangedLineOfSight(s.pos, mobTarget.pos, mobTarget.model) then
+							s.path = nil
+							s.repathTimer = 0
+							s.state = if isGuardAuto then "GuardChasing" else "Marching"
+							continue
+						end
 						s.attackTimer = s.attackInterval
-						CombatService.DamageMob(ownerRef, mobTarget.id, s.damage)
+						faceSoldierToward(s, mobTarget.pos)
+						local okHit = CombatService.DamageMob(ownerRef, mobTarget.id, s.damage)
+						if okHit and isRangedSoldier(s) and onTowerShotCallback then
+							onTowerShotCallback(s.pos + Vector3.new(0, 2.2, 0), mobTarget.pos + Vector3.new(0, 1.5, 0))
+						end
 						dirty = true
 					end
 				else
+					local wf = workspace:FindFirstChild("World")
+					local campModel = (wf and wf:FindFirstChild("EnemyCamp")) :: Model?
+					if (campPos - s.pos).Magnitude > s.range + 1.5 then
+						s.path = nil
+						s.state = "Marching"
+						continue
+					end
 					anyFighting = true
 					s.attackTimer -= dt
 					if s.attackTimer <= 0 then
+						if isRangedSoldier(s) and not CombatService.HasRangedLineOfSight(s.pos, campPos, campModel) then
+							s.path = nil
+							s.state = "Marching"
+							continue
+						end
 						s.attackTimer = s.attackInterval
+						faceSoldierToward(s, campPos)
 						campHpByUser[userId] = math.max(0, (campHpByUser[userId] or Config.ENEMY_CAMP.MAX_HP) - s.damage)
+						if isRangedSoldier(s) and onTowerShotCallback then
+							onTowerShotCallback(s.pos + Vector3.new(0, 2.2, 0), campPos + Vector3.new(0, 2.5, 0))
+						end
 						dirty = true
 					end
 				end
@@ -2040,9 +2178,18 @@ function CombatService.IssueCommand(
 			if not mob or not mob.alive then
 				return false, "Hedef ölü veya geçersiz"
 			end
-			local path, ok = NavigationService.ComputePath(soldier.pos, mob.pos)
-			if not ok or not path then
-				return false, "Hedefe giden yol kapalı"
+			if ResourceService.IsInsideAnyPlot(mob.pos) then
+				return false, "Güvenli köy sınırındaki hedefe saldırılamaz"
+			end
+			local inRangedDirect = isRangedSoldier(soldier)
+				and (mob.pos - soldier.pos).Magnitude <= soldier.range
+				and CombatService.HasRangedLineOfSight(soldier.pos, mob.pos, mob.model)
+			local path, ok
+			if not inRangedDirect then
+				path, ok = NavigationService.ComputePath(soldier.pos, mob.pos)
+				if not ok or not path then
+					return false, "Hedefe giden yol kapalı"
+				end
 			end
 			soldier.targetId = mob.id
 			soldier.targetGen = mob.spawnGen
@@ -2056,7 +2203,11 @@ function CombatService.IssueCommand(
 			soldier.activeOrder = commandType
 			soldier.orderSource = cmdSource
 			soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
-			soldier.state = "Marching"
+			soldier.state = if inRangedDirect then "Fighting" else "Marching"
+			if inRangedDirect then
+				soldier.attackTimer = math.min(soldier.attackTimer, 0.2)
+				faceSoldierToward(soldier, mob.pos)
+			end
 			return true, nil
 		end
 	elseif commandType == UnitCommands.Type.Gather then

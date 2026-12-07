@@ -29,6 +29,7 @@ end)
 export type PersistentProfile = {
 	mergeCount: number,
 	playerLevel: number,
+	playerXP: number,
 	permanentUnlocks: { [string]: boolean },
 }
 
@@ -90,6 +91,7 @@ local civGenerations: { [number]: number } = {}
 local testSeededUsers: { [number]: boolean } = {}
 local saveInProgress: { [number]: boolean } = {}
 local onSessionLostCallback: ((Player, string) -> ())? = nil
+local onPlayerLevelChangedCallback: ((Player, number) -> ())? = nil
 local studioFaultInjector: ((string, number) -> (boolean, string?))? = nil
 local serverWorldRunId: string = "World_" .. HttpService:GenerateGUID(false)
 local SESSION_LOCK_TTL = 180 -- 3 min crash-recovery lease
@@ -134,12 +136,26 @@ local function defaultRNGData()
 	}
 end
 
+local function getXpRequiredForLevel(level: number): number
+	local cfg = Config.PLAYER_LEVEL
+	local maxLv = (cfg and cfg.MAX_LEVEL) or 50
+	local lv = math.clamp(math.floor(tonumber(level) or 1), 1, maxLv)
+	if lv >= maxLv then
+		return 0
+	end
+	local baseXp = (cfg and cfg.XP_BASE) or 100
+	local stepXp = (cfg and cfg.XP_STEP) or 50
+	return baseXp + stepXp * (lv - 1)
+end
+
 local function ensureProfileDefaults(prof: any)
 	if type(prof) ~= "table" then
 		prof = {}
 	end
+	local maxLv = (Config.PLAYER_LEVEL and Config.PLAYER_LEVEL.MAX_LEVEL) or 50
 	prof.mergeCount = math.max(0, math.floor(tonumber(prof.mergeCount) or 0))
-	prof.playerLevel = math.max(1, math.floor(tonumber(prof.playerLevel) or 1))
+	prof.playerLevel = math.clamp(math.floor(tonumber(prof.playerLevel) or 1), 1, maxLv)
+	prof.playerXP = if prof.playerLevel >= maxLv then 0 else math.max(0, math.floor(tonumber(prof.playerXP) or 0))
 	if type(prof.permanentUnlocks) ~= "table" then
 		prof.permanentUnlocks = {}
 	end
@@ -388,6 +404,84 @@ function PlayerStateService.SetOnSessionLost(cb: (Player, string) -> ())
 	onSessionLostCallback = cb
 end
 
+function PlayerStateService.SetOnPlayerLevelChanged(cb: ((Player, number) -> ())?)
+	onPlayerLevelChangedCallback = cb
+end
+
+function PlayerStateService.GetXpRequiredForNextLevel(level: number): number
+	return getXpRequiredForLevel(level)
+end
+
+function PlayerStateService.GetPlayerLevel(player: Player): number
+	local prof = persistentProfiles[player.UserId]
+	return if prof then prof.playerLevel else 1
+end
+
+function PlayerStateService.GetPlayerXP(player: Player): number
+	local prof = persistentProfiles[player.UserId]
+	return if prof then prof.playerXP else 0
+end
+
+-- G6.0 Persistent XP & Level progression (supports multi-level-up & max level cap; never heals King HP)
+function PlayerStateService.AddPlayerXP(player: Player, amount: number, _source: string?): (boolean, string?, { xpGained: number, levelsGained: number, playerLevel: number, playerXP: number, nextLevelXP: number }?)
+	if not PlayerStateService.IsSessionActive(player) or PlayerStateService.IsTransitionUnknown(player) then
+		return false, "Oturum XP kazanımı için uygun değil", nil
+	end
+	if type(amount) ~= "number" or amount ~= amount or amount == math.huge or amount == -math.huge or amount <= 0 then
+		return false, "Geçersiz XP tutarı", nil
+	end
+	local userId = player.UserId
+	local prof = persistentProfiles[userId]
+	if not prof then
+		prof = { mergeCount = 0, playerLevel = 1, playerXP = 0, permanentUnlocks = {} }
+		persistentProfiles[userId] = prof
+	end
+	local maxLv = (Config.PLAYER_LEVEL and Config.PLAYER_LEVEL.MAX_LEVEL) or 50
+	local gained = math.floor(amount)
+	if gained <= 0 then
+		return false, "Geçersiz XP tutarı", nil
+	end
+	local prevLv = prof.playerLevel
+	if prof.playerLevel >= maxLv then
+		prof.playerLevel = maxLv
+		prof.playerXP = 0
+		return true, nil, {
+			xpGained = 0,
+			levelsGained = 0,
+			playerLevel = maxLv,
+			playerXP = 0,
+			nextLevelXP = 0,
+		}
+	end
+
+	prof.playerXP += gained
+	while prof.playerLevel < maxLv do
+		local req = getXpRequiredForLevel(prof.playerLevel)
+		if req <= 0 or prof.playerXP < req then
+			break
+		end
+		prof.playerXP -= req
+		prof.playerLevel += 1
+	end
+	if prof.playerLevel >= maxLv then
+		prof.playerLevel = maxLv
+		prof.playerXP = 0
+	end
+
+	local levelsGained = prof.playerLevel - prevLv
+	if levelsGained > 0 and onPlayerLevelChangedCallback then
+		onPlayerLevelChangedCallback(player, prof.playerLevel)
+	end
+
+	return true, nil, {
+		xpGained = gained,
+		levelsGained = levelsGained,
+		playerLevel = prof.playerLevel,
+		playerXP = prof.playerXP,
+		nextLevelXP = getXpRequiredForLevel(prof.playerLevel),
+	}
+end
+
 function PlayerStateService.GetDataStoreName(): string
 	return DATASTORE_NAME
 end
@@ -416,7 +510,7 @@ end
 function PlayerStateService.GetPersistentProfile(player: Player): PersistentProfile
 	local prof = persistentProfiles[player.UserId]
 	if not prof then
-		return { mergeCount = 0, playerLevel = 1, permanentUnlocks = {} }
+		return { mergeCount = 0, playerLevel = 1, playerXP = 0, permanentUnlocks = {} }
 	end
 	local unlocksCopy: { [string]: boolean } = {}
 	for k, v in pairs(prof.permanentUnlocks) do
@@ -425,6 +519,7 @@ function PlayerStateService.GetPersistentProfile(player: Player): PersistentProf
 	return {
 		mergeCount = prof.mergeCount,
 		playerLevel = prof.playerLevel,
+		playerXP = prof.playerXP,
 		permanentUnlocks = unlocksCopy,
 	}
 end
@@ -607,6 +702,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 				persistentProfiles[userId] = {
 					mergeCount = prof.mergeCount,
 					playerLevel = prof.playerLevel,
+					playerXP = prof.playerXP,
 					permanentUnlocks = deepCopy(prof.permanentUnlocks),
 				}
 				local offlineGain = computedOfflineGain or { seconds = 0, Wood = 0, Stone = 0, Food = 0 }
@@ -633,6 +729,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 				persistentProfiles[userId] = {
 					mergeCount = prof.mergeCount,
 					playerLevel = prof.playerLevel,
+					playerXP = prof.playerXP,
 					permanentUnlocks = deepCopy(prof.permanentUnlocks),
 				}
 				local newCivId = "Civ_" .. HttpService:GenerateGUID(false)
@@ -727,10 +824,11 @@ function PlayerStateService.ReleaseSessionLockOnly(player: Player): (boolean, st
 end
 
 local function buildPersistentProfilePayload(player: Player)
-	local prof = persistentProfiles[player.UserId] or { mergeCount = 0, playerLevel = 1, permanentUnlocks = {} }
+	local prof = persistentProfiles[player.UserId] or { mergeCount = 0, playerLevel = 1, playerXP = 0, permanentUnlocks = {} }
 	return {
 		mergeCount = prof.mergeCount,
 		playerLevel = prof.playerLevel,
+		playerXP = prof.playerXP or 0,
 		rng = RNGService.Serialize(player) or defaultRNGData(),
 		permanentUnlocks = deepCopy(prof.permanentUnlocks),
 	}
@@ -1076,6 +1174,7 @@ function PlayerStateService.CommitCivilizationTransition(
 	persistentProfiles[userId] = {
 		mergeCount = profPayload.mergeCount,
 		playerLevel = profPayload.playerLevel,
+		playerXP = profPayload.playerXP or 0,
 		permanentUnlocks = deepCopy(profPayload.permanentUnlocks),
 	}
 	activeCivMeta[userId] = {
@@ -1130,6 +1229,7 @@ function PlayerStateService.SyncFromAuthoritativeRecord(player: Player, record: 
 	persistentProfiles[userId] = {
 		mergeCount = prof.mergeCount,
 		playerLevel = prof.playerLevel,
+		playerXP = prof.playerXP or 0,
 		permanentUnlocks = deepCopy(prof.permanentUnlocks),
 	}
 	activeCivMeta[userId] = {

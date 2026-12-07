@@ -633,6 +633,72 @@ Config.KING_COMBAT = {
 	DAMAGE = 18,
 	ATTACK_RANGE = 10,
 	ATTACK_COOLDOWN = 0.8,
+	SAFE_VILLAGE_REGEN_PER_SEC = 5, -- G6.0 limited data-driven safe-zone recovery (outside Encounter only, provisional)
+	provisional = true,
+}
+
+-- G6.0 Data-Driven Active King Combat Abilities (all values provisional, server-authoritative cooldowns)
+Config.KING_ABILITIES = {
+	BasicAttack = {
+		id = "BasicAttack",
+		displayName = "Normal Saldırı",
+		damageMult = 1.0,
+		usesWeaponInterval = true,
+		cooldown = 0,
+		range = 10,
+		singleTarget = true,
+		provisional = true,
+	},
+	HeavyAttack = {
+		id = "HeavyAttack",
+		displayName = "Ağır Darbe",
+		damageMult = 1.8,
+		cooldown = 6.0,
+		range = 10,
+		singleTarget = true,
+		provisional = true,
+	},
+	Dash = {
+		id = "Dash",
+		displayName = "Atılma",
+		distance = 8,
+		cooldown = 5.0,
+		grantsImmunity = false,
+		provisional = true,
+	},
+	AreaStrike = {
+		id = "AreaStrike",
+		displayName = "Alan Vuruşu",
+		damageMult = 1.0,
+		secondaryDamageMultiplier = 0.60,
+		splashRadius = 6,
+		maxTargets = 4,
+		cooldown = 10.0,
+		range = 10,
+		provisional = true,
+	},
+	Guard = {
+		id = "Guard",
+		displayName = "Siper",
+		damageReduction = 0.50,
+		duration = 3.0,
+		cooldown = 15.0,
+		stackable = false,
+		provisional = true,
+	},
+}
+
+-- G6.0 Persistent Player Level & XP Progression (preserved across Merge/NewWorld; all values provisional)
+Config.PLAYER_LEVEL = {
+	MIN_LEVEL = 1,
+	MAX_LEVEL = 50,
+	XP_BASE = 100,
+	XP_STEP = 50, -- Next level requirement: 100 + 50 * (currentLevel - 1)
+	DAMAGE_BONUS_PER_LEVEL = 0.005, -- +0.5% base King damage per gained level
+	MAX_HP_BONUS_PER_LEVEL = 0.005, -- +0.5% base King maxHp per gained level
+	MAX_STAT_BONUS = 0.25, -- Cumulative cap: +25%
+	WORLD_KING_KILL_XP = 15, -- Active King open-world mob kill XP (soldiers/towers grant 0)
+	provisional = true,
 }
 
 Config.RNG = {

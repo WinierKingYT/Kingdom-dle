@@ -52,6 +52,7 @@ local equipItemFunc = ensureRemote("RemoteFunction", "EquipItem") :: RemoteFunct
 local kingMoveEvent = ensureRemote("RemoteEvent", "KingMoveInput") :: RemoteEvent
 local kingGatherFunc = ensureRemote("RemoteFunction", "KingGather") :: RemoteFunction
 local kingAttackFunc = ensureRemote("RemoteFunction", "KingAttack") :: RemoteFunction
+local kingUseAbilityFunc = ensureRemote("RemoteFunction", "KingUseAbility") :: RemoteFunction
 local placeWorldCampFunc = ensureRemote("RemoteFunction", "PlaceWorldCamp") :: RemoteFunction
 local relocatePendingCampFunc = ensureRemote("RemoteFunction", "RelocatePendingCamp") :: RemoteFunction
 local placeDefenseFunc = ensureRemote("RemoteFunction", "PlaceDefenseStructure") :: RemoteFunction
@@ -103,8 +104,13 @@ RNGService.SetCivRunIdProvider(function(p: Player): string?
 	return meta and meta.civilizationRunId or nil
 end)
 PlayerStateService.SetServerWorldRunId(WorldSessionService.GetServerWorldRunId())
+ModifierService.SetPlayerLevelProvider(PlayerStateService.GetPlayerLevel)
+PlayerStateService.SetOnPlayerLevelChanged(function(p: Player, _newLevel: number)
+	-- Refresh King maxHp/damage on level up without ever healing HP (G6.0 Section 4)
+	KingService.RefreshStats(p)
+end)
 UnitService.SetCivGenProvider(PlayerStateService.GetCivGeneration)
-CombatService.SetSessionValidator(function(userId: number): boolean
+local function isCombatSessionValid(userId: number): boolean
 	if userId > 0 then
 		local p = Players:GetPlayerByUserId(userId)
 		if not p then
@@ -130,6 +136,21 @@ CombatService.SetSessionValidator(function(userId: number): boolean
 		return PlayerStateService.IsSessionActive(mockRef) and PlayerStateService.IsInitialized(mockRef)
 	end
 	return EconomyService.HasWallet(userId)
+end
+CombatService.SetSessionValidator(isCombatSessionValid)
+CombatService.SetOnMobKilled(function(attackerPlayer: Player, _mobInfo: { id: string, defId: string }, attackerCtx: any?)
+	-- G6.0 Section 4: ONLY active King kills grant permanent PlayerXP (soldiers/towers never generate unlimited passive XP)
+	if attackerCtx and attackerCtx.kind == "King" then
+		local xpAmt = (Config.PLAYER_LEVEL and Config.PLAYER_LEVEL.WORLD_KING_KILL_XP) or 15
+		if xpAmt > 0 then
+			PlayerStateService.AddPlayerXP(attackerPlayer, xpAmt, "WorldKingKill")
+		end
+	end
+end)
+KingService.SetSessionValidator(isCombatSessionValid)
+KingService.SetCivRunIdProvider(function(p: Player): string?
+	local meta = PlayerStateService.GetActiveCivilizationMeta(p)
+	return meta and meta.civilizationRunId or nil
 end)
 
 local function requireSession(player: Player): (boolean, string?)
@@ -167,8 +188,11 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 	local age = PlayerStateService.GetAge(player)
 	local ageDef = Config.AGES[age] or Config.AGES[1]
 	local combat = CombatService.GetSummary(player)
-	local kingHp, kingMaxHp = KingService.GetHealth(player)
-	local mods = RNGService.GetModifiers(player)
+	local kingSummary = KingService.GetSummary(player)
+	local playerLv = PlayerStateService.GetPlayerLevel(player)
+	local playerXp = PlayerStateService.GetPlayerXP(player)
+	local nextLvXp = PlayerStateService.GetXpRequiredForNextLevel(playerLv)
+	local lvBonusPct = math.round(ModifierService.GetPlayerLevelBonus(player) * 1000) / 10
 	local campList = {}
 	for _, c in ipairs(BuildingService.GetPlayerCamps(player)) do
 		local def = Config.BUILDINGS[c.definitionId]
@@ -275,7 +299,14 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		pendingRecruits = pending,
 		hasBarracks = BuildingService.HasBuilding(player, "Barracks"),
 		combat = combat,
-		king = { hp = kingHp, maxHp = kingMaxHp, damage = mods.kingDamage, defense = mods.kingDefense },
+		king = kingSummary,
+		progression = {
+			playerLevel = playerLv,
+			playerXP = playerXp,
+			nextLevelXP = nextLvXp,
+			maxLevel = (Config.PLAYER_LEVEL and Config.PLAYER_LEVEL.MAX_LEVEL) or 50,
+			levelBonusPct = lvBonusPct,
+		},
 		rng = RNGService.GetSummary(player),
 		persistentProfile = PlayerStateService.GetPersistentProfile(player),
 		worldSession = WorldSessionService.GetSummary(player),
@@ -341,8 +372,8 @@ UnitService.Start(function(player)
 end)
 CombatService.Start(
 	function(player) pushState(player, nil) end,
-	function(userId, dmg) KingService.DamageKing(userId, dmg) end,
-	function(userId) return KingService.GetPosition(userId) end,
+	function(userId, dmg, sourceCtx) KingService.DamageKing(userId, dmg, sourceCtx) end,
+	function(userId) return KingService.GetWorldPosition(userId) end,
 	function(fromPos, toPos) towerShotEvent:FireAllClients(fromPos, toPos) end
 )
 KingService.Start(function(player)
@@ -847,6 +878,17 @@ kingAttackFunc.OnServerInvoke = function(player: Player)
 	if not sOk then return { ok = false, reason = sErr } end
 	local ok, reason, info = KingService.TryAttackNearest(player)
 	return { ok = ok, reason = reason, info = info, state = buildStatePayload(player, nil) }
+end
+
+kingUseAbilityFunc.OnServerInvoke = function(player: Player, abilityId: any, dirX: any?, dirZ: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, info = KingService.UseAbility(player, abilityId, dirX, dirZ)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, info = info, state = st }
 end
 
 placeWorldCampFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any, variantId: any?)

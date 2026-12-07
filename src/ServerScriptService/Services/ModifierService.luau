@@ -9,6 +9,11 @@ local RNGService = require(script.Parent.RNGService)
 local SkillService = require(script.Parent.SkillService)
 
 local ModifierService = {}
+local playerLevelProvider: ((Player) -> number)? = nil
+
+function ModifierService.SetPlayerLevelProvider(fn: ((Player) -> number)?)
+	playerLevelProvider = fn
+end
 
 function ModifierService.GetWoodGatherSpeedBonus(player: Player): number
 	local def = Config.SKILLS.WoodGatherSpeed
@@ -433,6 +438,35 @@ end
 function ModifierService.GetTowerCapacity(_player: Player, definitionId: string): number
 	local def = Config.BUILDINGS[definitionId]
 	return if def and type(def.maxCount) == "number" then def.maxCount else 2
+end
+
+-- G6.0 Persistent Player Level bonus (+0.5% base King damage & maxHp per gained level, capped at +25%)
+function ModifierService.GetPlayerLevelBonus(player: Player): number
+	local cfg = Config.PLAYER_LEVEL
+	local maxLv = (cfg and cfg.MAX_LEVEL) or 50
+	local perLv = (cfg and cfg.DAMAGE_BONUS_PER_LEVEL) or 0.005
+	local cap = (cfg and cfg.MAX_STAT_BONUS) or 0.25
+	local lv = if playerLevelProvider then playerLevelProvider(player) else 1
+	lv = math.clamp(math.floor(tonumber(lv) or 1), 1, maxLv)
+	return math.clamp((lv - 1) * perLv, 0, cap)
+end
+
+function ModifierService.GetKingEffectiveStats(player: Player)
+	local rngMods = RNGService.GetModifiers(player)
+	local lvBonus = ModifierService.GetPlayerLevelBonus(player)
+	local baseDmg = Config.KING_COMBAT.DAMAGE
+	local baseHp = Config.KING_COMBAT.MAX_HP
+	local weaponBonus = math.max(0, (rngMods.kingDamage or baseDmg) - baseDmg)
+	local armorHpBonus = math.max(0, (rngMods.kingMaxHp or baseHp) - baseHp)
+	local scaledBaseDmg = math.max(1, math.round(baseDmg * (1 + lvBonus)))
+	local scaledBaseHp = math.max(10, math.round(baseHp * (1 + lvBonus)))
+	return {
+		damage = scaledBaseDmg + weaponBonus,
+		maxHp = scaledBaseHp + armorHpBonus,
+		defense = rngMods.kingDefense or 0,
+		attackInterval = math.max(0.25, rngMods.kingAttackInterval or Config.KING_COMBAT.ATTACK_COOLDOWN),
+		levelBonus = lvBonus,
+	}
 end
 
 return ModifierService

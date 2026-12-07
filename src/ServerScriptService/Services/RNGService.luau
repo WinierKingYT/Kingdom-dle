@@ -337,7 +337,7 @@ function RNGService.GetModifiers(player: Player)
 		kingDamage = Config.KING_COMBAT.DAMAGE + (wDef.kingDamageBonus or 0),
 		kingMaxHp = Config.KING_COMBAT.MAX_HP + (aDef.kingMaxHpBonus or 0),
 		kingDefense = aDef.kingDefense or 0,
-		kingAttackInterval = Config.KING_COMBAT.ATTACK_COOLDOWN,
+		kingAttackInterval = if type(wDef.attackInterval) == "number" and wDef.attackInterval > 0 then wDef.attackInterval else Config.KING_COMBAT.ATTACK_COOLDOWN,
 	}
 end
 

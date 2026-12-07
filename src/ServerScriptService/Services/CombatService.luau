@@ -111,14 +111,19 @@ local frozenUsers: { [number]: boolean } = {}
 local campThreatScanTimer = 0
 local nextSoldierSeq = 0
 local onStateChangedCallback: ((Player) -> ())? = nil
-local damageKingCallback: ((number, number) -> ())? = nil
+local damageKingCallback: ((number, number, string?) -> ())? = nil
 local getKingPosCallback: ((number) -> Vector3?)? = nil
 local onTowerShotCallback: ((Vector3, Vector3) -> ())? = nil
+local onMobKilledCallback: ((Player, { id: string, defId: string }, AttackerContext?) -> ())? = nil
 local sessionValidator: ((number) -> boolean)? = nil
 local loopStarted = false
 
 function CombatService.SetSessionValidator(fn: ((number) -> boolean)?)
 	sessionValidator = fn
+end
+
+function CombatService.SetOnMobKilled(fn: ((Player, { id: string, defId: string }, AttackerContext?) -> ())?)
+	onMobKilledCallback = fn
 end
 
 local function isValidPositiveNumber(n: any): boolean
@@ -478,6 +483,9 @@ function CombatService.DamageMob(attackerPlayer: Player, mobId: string, amount: 
 			RNGService.GrantMobLoot(attackerPlayer, eDef.equipDropTable)
 		end
 		killed = true
+		if onMobKilledCallback then
+			onMobKilledCallback(attackerPlayer, { id = mob.id, defId = mob.defId }, attackerCtx)
+		end
 		if onStateChangedCallback then
 			onStateChangedCallback(attackerPlayer)
 		end
@@ -792,7 +800,41 @@ function CombatService.HasRangedLineOfSight(
 	return false
 end
 
--- M3.1 Shared Server-Authoritative AoE Splash Damage (reused by Mage & MageTower — zero per-attack Heartbeats/tasks)
+-- Shared deterministic AoE secondary target selector (reused by Mage, MageTower, King AreaStrike & EncounterService — M3.1 / G6.0)
+function CombatService.SelectAreaSecondaryTargets(
+	primaryId: string,
+	centerPos: Vector3,
+	primaryModel: Model?,
+	candidateMap: { [string]: any },
+	splashRadius: number,
+	maxTargets: number,
+	excludeSafePlots: boolean?
+): { { mob: any, spawnGen: number, dist: number, id: string } }
+	local selected: { { mob: any, spawnGen: number, dist: number, id: string } } = {}
+	local targetCap = math.max(1, math.floor(tonumber(maxTargets) or 1))
+	if not isValidPositiveNumber(splashRadius) or targetCap <= 1 then
+		return selected
+	end
+	local seen: { [string]: boolean } = { [primaryId] = true }
+	for id, m in pairs(candidateMap) do
+		if not seen[id] and m.alive and (not excludeSafePlots or not ResourceService.IsInsideAnyPlot(m.pos)) then
+			local dist = (m.pos - centerPos).Magnitude
+			if dist <= splashRadius and CombatService.HasRangedLineOfSight(centerPos, m.pos, m.model, primaryModel, 1.8) then
+				seen[id] = true
+				table.insert(selected, { mob = m, spawnGen = m.spawnGen or 1, dist = dist, id = id })
+			end
+		end
+	end
+	table.sort(selected, function(a, b)
+		if math.abs(a.dist - b.dist) > 1e-4 then
+			return a.dist < b.dist
+		end
+		return a.id < b.id
+	end)
+	return selected
+end
+
+-- M3.1 Shared Server-Authoritative AoE Splash Damage (reused by Mage, MageTower & King AreaStrike — zero per-attack Heartbeats/tasks)
 -- Policy: Primary takes full primaryDamage; eligible PvE mobs within splashRadius with clear LoS from impact point take
 -- round(primaryDamage * secondaryMult) up to maxTargets total (primary included). Deterministic tie-break: distance asc, id asc.
 -- Targets behind solid obstacles, inside safe plots, dead, mismatched spawnGen, friendly units, players & structures are excluded.
@@ -834,25 +876,9 @@ function CombatService.ApplyAreaDamage(
 	local priDmg = math.max(1, math.round(primaryDamage))
 
 	-- Collect & deterministically sort eligible secondary PvE mobs BEFORE applying damage (prevents double-hit & dead-pos drift)
-	local selectedSecondary: { { mob: MobRecord, spawnGen: number, dist: number, id: string } } = {}
-	if validSplash and targetCap > 1 then
-		local seen: { [string]: boolean } = { [primaryMob.id] = true }
-		for id, m in pairs(mobs) do
-			if not seen[id] and m.alive and not ResourceService.IsInsideAnyPlot(m.pos) then
-				local dist = (m.pos - centerPos).Magnitude
-				if dist <= splashRadius and CombatService.HasRangedLineOfSight(centerPos, m.pos, m.model, primaryModel, 1.8) then
-					seen[id] = true
-					table.insert(selectedSecondary, { mob = m, spawnGen = m.spawnGen, dist = dist, id = id })
-				end
-			end
-		end
-		table.sort(selectedSecondary, function(a, b)
-			if math.abs(a.dist - b.dist) > 1e-4 then
-				return a.dist < b.dist
-			end
-			return a.id < b.id
-		end)
-	end
+	local selectedSecondary = if validSplash and targetCap > 1
+		then CombatService.SelectAreaSecondaryTargets(primaryMob.id, centerPos, primaryModel, mobs, splashRadius, targetCap, true)
+		else {}
 
 	local hitIds: { string } = {}
 	local kills = 0
@@ -1516,7 +1542,7 @@ local function stepCombat(dt: number)
 					mob.attackTimer = mob.attackInterval
 					if bestKind == "King" then
 						if damageKingCallback then
-							damageKingCallback(bestUserId, mob.damage)
+							damageKingCallback(bestUserId, mob.damage, "World")
 						end
 					elseif bestKind == "Soldier" and bestSoldierRef and bestSoldierList and bestSoldierIdx and bestSoldierRef.hp > 0 then
 						bestSoldierRef.hp -= mob.damage
@@ -1742,7 +1768,7 @@ end
 
 function CombatService.Start(
 	onStateChanged: (Player) -> (),
-	onDamageKing: ((number, number) -> ())?,
+	onDamageKing: ((number, number, string?) -> ())?,
 	onGetKingPos: ((number) -> Vector3?)?,
 	onTowerShot: ((Vector3, Vector3) -> ())?
 )

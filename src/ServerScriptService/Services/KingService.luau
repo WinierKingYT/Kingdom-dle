@@ -1,5 +1,5 @@
 -- ServerScriptService/Services/KingService.luau
--- Server-authoritative Playable King: 2.5D-scaled royal character, movement, and active gathering (V0.2 F4)
+-- Server-authoritative Playable King: movement, active gathering, G6.0 combat abilities, Guard DR, CombatContext isolation
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -7,7 +7,6 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
-local GridMath = require(Shared:WaitForChild("GridMath"))
 
 local PlotService = require(script.Parent.PlotService)
 local EconomyService = require(script.Parent.EconomyService)
@@ -15,26 +14,51 @@ local RNGService = require(script.Parent.RNGService)
 local NavigationService = require(script.Parent.NavigationService)
 local CombatService = require(script.Parent.CombatService)
 local ResourceService = require(script.Parent.ResourceService)
+local ModifierService = require(script.Parent.ModifierService)
 
 local KingService = {}
+
+export type ArenaBounds = {
+	minX: number,
+	maxX: number,
+	minZ: number,
+	maxZ: number,
+}
+
+export type EncounterCombatHooks = {
+	findNearestTarget: (userId: number, encounterRunId: string, fromPos: Vector3, maxRange: number) -> (string?, number?),
+	damageTarget: (player: Player, encounterRunId: string, enemyId: string, damage: number) -> (boolean, string?, boolean),
+	applyAreaDamage: (player: Player, encounterRunId: string, primaryEnemyId: string, primaryDamage: number, splashRadius: number, maxTargets: number, secondaryMult: number) -> (boolean, string?, any?),
+	onKingDied: (userId: number, encounterRunId: string) -> (),
+}
 
 type KingRecord = {
 	ownerUserId: number,
 	plotId: number,
 	plotOrigin: Vector3,
+	combatContext: string, -- "World" | "Encounter"
+	encounterRunId: string?,
+	arenaBounds: ArenaBounds?,
 	hp: number,
 	maxHp: number,
 	pos: Vector3,
 	spawnPos: Vector3,
 	moveDir: Vector3,
+	facingDir: Vector3,
 	lastInputAt: number,
 	lastGatherAt: number,
 	lastAttackAt: number,
+	abilityCooldowns: { [string]: number }, -- Server os.clock() ready timestamps
+	guardActiveUntil: number,
+	safeRegenAccum: number,
 	model: Model,
 }
 
 local kings: { [number]: KingRecord } = {}
 local onStateChangedCallback: ((Player) -> ())? = nil
+local sessionValidator: ((number) -> boolean)? = nil
+local civRunIdProvider: ((Player) -> string?)? = nil
+local encounterHooks: EncounterCombatHooks? = nil
 local loopStarted = false
 
 local KING_SPEED = 18
@@ -42,6 +66,29 @@ local INPUT_TIMEOUT = 1.5
 local GATHER_RANGE = 11
 local GATHER_COOLDOWN = 1.5
 local GATHER_AMOUNTS = { Wood = 5, Stone = 4, Food = 5 }
+
+function KingService.SetSessionValidator(fn: ((number) -> boolean)?)
+	sessionValidator = fn
+end
+
+function KingService.SetCivRunIdProvider(fn: ((Player) -> string?)?)
+	civRunIdProvider = fn
+end
+
+function KingService.SetEncounterCombatHooks(hooks: EncounterCombatHooks?)
+	encounterHooks = hooks
+end
+
+local function isSessionValid(userId: number): boolean
+	if sessionValidator then
+		return sessionValidator(userId)
+	end
+	return true
+end
+
+local function isFiniteNumber(n: any): boolean
+	return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
+end
 
 local function makePart(props: { [string]: any }): Part
 	local part = Instance.new("Part")
@@ -120,37 +167,150 @@ local function spawnKingModel(player: Player, pos: Vector3): Model
 	return model
 end
 
+local function isInSafeVillageRecord(k: KingRecord): boolean
+	if k.combatContext == "Encounter" then
+		return false
+	end
+	if ResourceService.IsInsideAnyPlot(k.pos) then
+		return true
+	end
+	return (k.pos - k.plotOrigin).Magnitude <= 42
+end
+
+local function isInsideArenaBounds(bounds: ArenaBounds, pos: Vector3): boolean
+	return pos.X >= bounds.minX and pos.X <= bounds.maxX and pos.Z >= bounds.minZ and pos.Z <= bounds.maxZ
+end
+
+-- Check physical raycast clearance against solid CanCollide obstacles (walls, buildings, arena walls) so Dash never phases through solids
+local function hasPhysicalClearance(fromPos: Vector3, toPos: Vector3, kingModel: Model?): boolean
+	local origin = Vector3.new(fromPos.X, math.max(fromPos.Y, 0.5) + 1.5, fromPos.Z)
+	local dest = Vector3.new(toPos.X, math.max(toPos.Y, 0.5) + 1.5, toPos.Z)
+	local dir = dest - origin
+	if dir.Magnitude < 0.05 then
+		return true
+	end
+	local exclude: { Instance } = {}
+	local worldFolder = workspace:FindFirstChild("World")
+	if worldFolder then
+		for _, fname in ipairs({ "Soldiers", "Workers", "Kings", "Mobs", "SharedResources", "EncounterEnemies" }) do
+			local f = worldFolder:FindFirstChild(fname)
+			if f then
+				table.insert(exclude, f)
+			end
+		end
+		local baseplate = worldFolder:FindFirstChild("Baseplate")
+		if baseplate then
+			table.insert(exclude, baseplate)
+		end
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p.Character then
+			table.insert(exclude, p.Character)
+		end
+	end
+	if kingModel then
+		table.insert(exclude, kingModel)
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = exclude
+	params.RespectCanCollide = true
+	params.IgnoreWater = true
+	local hit = workspace:Raycast(origin, dir, params)
+	if not hit then
+		return true
+	end
+	if hit.Instance:IsA("BasePart") then
+		if hit.Instance.Transparency >= 0.85 or (hit.Instance.Position.Y + hit.Instance.Size.Y * 0.5) <= 1.0 then
+			return true
+		end
+	end
+	return false
+end
+
+local function isWalkableForKing(k: KingRecord, targetPos: Vector3): boolean
+	if k.combatContext == "Encounter" then
+		if not k.arenaBounds then
+			return false
+		end
+		return isInsideArenaBounds(k.arenaBounds, targetPos)
+	end
+	local b = Config.WORLD_BOUNDS
+	if targetPos.X < b.MinX or targetPos.X > b.MaxX or targetPos.Z < b.MinZ or targetPos.Z > b.MaxZ then
+		return false
+	end
+	return NavigationService.IsWalkableWorldPos(targetPos)
+end
+
 local function stepKings(dt: number)
 	local b = Config.CAMERA.PAN_BOUNDS
 	local now = os.clock()
-	for _, k in pairs(kings) do
+	local regenRate = (Config.KING_COMBAT and Config.KING_COMBAT.SAFE_VILLAGE_REGEN_PER_SEC) or 0
+	for uid, k in pairs(kings) do
 		if k.moveDir.Magnitude > 0.05 then
 			-- Auto-stop King if client movement input times out (G0.3)
 			if (now - k.lastInputAt) > INPUT_TIMEOUT then
 				k.moveDir = Vector3.zero
-				continue
-			end
-			local nextPos = k.pos + k.moveDir * (KING_SPEED * dt)
-			local clamped = Vector3.new(
-				math.clamp(nextPos.X, b.MinX, b.MaxX),
-				0.5,
-				math.clamp(nextPos.Z, b.MinZ, b.MaxZ)
-			)
-			-- G1 King obstacle collision with smooth X/Z axis sliding (zero per-frame A*)
-			if NavigationService.IsWalkableWorldPos(clamped) then
-				k.pos = clamped
 			else
-				local slideX = Vector3.new(clamped.X, 0.5, k.pos.Z)
-				local slideZ = Vector3.new(k.pos.X, 0.5, clamped.Z)
-				if NavigationService.IsWalkableWorldPos(slideX) then
-					k.pos = slideX
-				elseif NavigationService.IsWalkableWorldPos(slideZ) then
-					k.pos = slideZ
+				k.facingDir = k.moveDir.Unit
+				local nextPos = k.pos + k.moveDir * (KING_SPEED * dt)
+				if k.combatContext == "Encounter" and k.arenaBounds then
+					local ab = k.arenaBounds
+					local clamped = Vector3.new(
+						math.clamp(nextPos.X, ab.minX, ab.maxX),
+						0.5,
+						math.clamp(nextPos.Z, ab.minZ, ab.maxZ)
+					)
+					if hasPhysicalClearance(k.pos, clamped, k.model) then
+						k.pos = clamped
+					else
+						local slideX = Vector3.new(clamped.X, 0.5, k.pos.Z)
+						local slideZ = Vector3.new(k.pos.X, 0.5, clamped.Z)
+						if hasPhysicalClearance(k.pos, slideX, k.model) then
+							k.pos = slideX
+						elseif hasPhysicalClearance(k.pos, slideZ, k.model) then
+							k.pos = slideZ
+						end
+					end
+				else
+					local clamped = Vector3.new(
+						math.clamp(nextPos.X, b.MinX, b.MaxX),
+						0.5,
+						math.clamp(nextPos.Z, b.MinZ, b.MaxZ)
+					)
+					-- G1 King obstacle collision with smooth X/Z axis sliding (zero per-frame A*)
+					if NavigationService.IsWalkableWorldPos(clamped) then
+						k.pos = clamped
+					else
+						local slideX = Vector3.new(clamped.X, 0.5, k.pos.Z)
+						local slideZ = Vector3.new(k.pos.X, 0.5, clamped.Z)
+						if NavigationService.IsWalkableWorldPos(slideX) then
+							k.pos = slideX
+						elseif NavigationService.IsWalkableWorldPos(slideZ) then
+							k.pos = slideZ
+						end
+					end
+				end
+				local bob = math.abs(math.sin(now * 12)) * 0.25
+				local p = k.pos + Vector3.new(0, 1.3 + bob, 0)
+				k.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(k.facingDir.X, 0, k.facingDir.Z)))
+			end
+		end
+
+		-- G6.0 Limited data-driven safe-village recovery (World safe village ONLY; never heals inside Encounter)
+		if regenRate > 0 and k.hp > 0 and k.hp < k.maxHp and isInSafeVillageRecord(k) then
+			k.safeRegenAccum += regenRate * dt
+			if k.safeRegenAccum >= 1 then
+				local gain = math.floor(k.safeRegenAccum)
+				k.safeRegenAccum -= gain
+				k.hp = math.min(k.maxHp, k.hp + gain)
+				local p = Players:GetPlayerByUserId(uid)
+				if p and onStateChangedCallback then
+					onStateChangedCallback(p)
 				end
 			end
-			local bob = math.abs(math.sin(os.clock() * 12)) * 0.25
-			local p = k.pos + Vector3.new(0, 1.3 + bob, 0)
-			k.model:PivotTo(CFrame.lookAt(p, p + Vector3.new(k.moveDir.X, 0, k.moveDir.Z)))
+		else
+			k.safeRegenAccum = 0
 		end
 	end
 end
@@ -170,18 +330,26 @@ function KingService.InitPlayer(player: Player)
 	end
 	local spawnPos = plot.origin + Vector3.new(-6, 0.5, 10)
 	local model = spawnKingModel(player, spawnPos)
+	local stats = ModifierService.GetKingEffectiveStats(player)
 	kings[player.UserId] = {
 		ownerUserId = player.UserId,
 		plotId = plot.plotId,
 		plotOrigin = plot.origin,
-		hp = Config.KING_COMBAT.MAX_HP,
-		maxHp = Config.KING_COMBAT.MAX_HP,
+		combatContext = "World",
+		encounterRunId = nil,
+		arenaBounds = nil,
+		hp = stats.maxHp,
+		maxHp = stats.maxHp,
 		pos = spawnPos,
 		spawnPos = spawnPos,
 		moveDir = Vector3.zero,
+		facingDir = Vector3.new(0, 0, -1),
 		lastInputAt = 0,
 		lastGatherAt = 0,
 		lastAttackAt = 0,
+		abilityCooldowns = {},
+		guardActiveUntil = 0,
+		safeRegenAccum = 0,
 		model = model,
 	}
 	KingService.ApplyKingVariantVisual(player)
@@ -192,10 +360,54 @@ function KingService.IsKingInSafeVillage(player: Player): boolean
 	if not k then
 		return true -- No active King entity (e.g., headless mock test without King spawned)
 	end
-	if ResourceService.IsInsideAnyPlot(k.pos) then
-		return true
+	return isInSafeVillageRecord(k)
+end
+
+function KingService.GetCombatContext(userId: number): (string, string?)
+	local k = kings[userId]
+	if not k then
+		return "World", nil
 	end
-	return (k.pos - k.plotOrigin).Magnitude <= 42
+	return k.combatContext, k.encounterRunId
+end
+
+-- Enter isolated Encounter arena: NEVER free-heals King HP and NEVER resets ability cooldowns (G6 Section 3 & 9)
+function KingService.EnterEncounterContext(player: Player, encounterRunId: string, arenaSpawnPos: Vector3, arenaBounds: ArenaBounds): boolean
+	local k = kings[player.UserId]
+	if not k then
+		return false
+	end
+	k.combatContext = "Encounter"
+	k.encounterRunId = encounterRunId
+	k.arenaBounds = arenaBounds
+	k.pos = Vector3.new(arenaSpawnPos.X, 0.5, arenaSpawnPos.Z)
+	k.moveDir = Vector3.zero
+	k.safeRegenAccum = 0
+	if k.model then
+		k.model:PivotTo(CFrame.new(k.pos + Vector3.new(0, 1.3, 0)))
+	end
+	return true
+end
+
+-- Return King cleanly to own safe village (preserves HP unless caller died; never resets ability cooldowns)
+function KingService.ExitEncounterContext(playerOrUserId: any, expectedRunId: string?)
+	local userId = if type(playerOrUserId) == "number" then playerOrUserId else playerOrUserId.UserId
+	local k = kings[userId]
+	if not k then
+		return
+	end
+	if expectedRunId ~= nil and k.encounterRunId ~= nil and k.encounterRunId ~= expectedRunId then
+		return
+	end
+	k.combatContext = "World"
+	k.encounterRunId = nil
+	k.arenaBounds = nil
+	k.pos = k.spawnPos
+	k.moveDir = Vector3.zero
+	k.safeRegenAccum = 0
+	if k.model then
+		k.model:PivotTo(CFrame.new(k.pos + Vector3.new(0, 1.3, 0)))
+	end
 end
 
 function KingService.ApplyKingVariantVisual(player: Player)
@@ -222,9 +434,55 @@ function KingService.ApplyKingVariantVisual(player: Player)
 	end
 end
 
+-- Actual live King position (World or Encounter)
 function KingService.GetPosition(userId: number): Vector3?
 	local k = kings[userId]
 	return k and k.pos or nil
+end
+
+-- Open-world King position ONLY (returns nil while King is inside an isolated Encounter so world mobs never aggro)
+function KingService.GetWorldPosition(userId: number): Vector3?
+	local k = kings[userId]
+	if not k or k.combatContext == "Encounter" then
+		return nil
+	end
+	return k.pos
+end
+
+-- Studio-only deterministic position/health helpers for automated tests
+function KingService.SetPositionForTest(player: Player, pos: Vector3)
+	if not RunService:IsStudio() then
+		return
+	end
+	local k = kings[player.UserId]
+	if k then
+		k.pos = Vector3.new(pos.X, 0.5, pos.Z)
+		if k.model then
+			k.model:PivotTo(CFrame.new(k.pos + Vector3.new(0, 1.3, 0)))
+		end
+	end
+end
+
+function KingService.SetHealthForTest(player: Player, hp: number)
+	if not RunService:IsStudio() then
+		return
+	end
+	local k = kings[player.UserId]
+	if k and isFiniteNumber(hp) then
+		k.hp = math.clamp(math.floor(hp), 1, k.maxHp)
+	end
+end
+
+function KingService.ResetCooldownsForTest(player: Player)
+	if not RunService:IsStudio() then
+		return
+	end
+	local k = kings[player.UserId]
+	if k then
+		k.lastAttackAt = 0
+		k.abilityCooldowns = {}
+		k.guardActiveUntil = 0
+	end
 end
 
 function KingService.RefreshStats(player: Player)
@@ -232,9 +490,9 @@ function KingService.RefreshStats(player: Player)
 	if not k then
 		return
 	end
-	local mods = RNGService.GetModifiers(player)
-	k.maxHp = mods.kingMaxHp
-	-- Never heal on armor or King variant swap (prevents infinite heal exploit — G4-T09 / G5-T13)
+	local stats = ModifierService.GetKingEffectiveStats(player)
+	k.maxHp = stats.maxHp
+	-- NEVER heal on armor, King variant swap, or XP level-up; NEVER reset ability cooldowns (G4-T09 / G5-T13 / G6 Section 3 & 4)
 	k.hp = math.min(k.hp, k.maxHp)
 	KingService.ApplyKingVariantVisual(player)
 end
@@ -242,56 +500,367 @@ end
 function KingService.GetHealth(player: Player): (number, number)
 	local k = kings[player.UserId]
 	if not k then
-		return 0, Config.KING_COMBAT.MAX_HP
+		local stats = ModifierService.GetKingEffectiveStats(player)
+		return 0, stats.maxHp
 	end
 	return k.hp, k.maxHp
 end
 
-function KingService.DamageKing(userId: number, amount: number)
+function KingService.IsGuardActive(userId: number): (boolean, number)
 	local k = kings[userId]
-	if not k or amount <= 0 then
-		return
+	if not k then
+		return false, 0
 	end
-	local p = game:GetService("Players"):GetPlayerByUserId(userId)
-	local def = if p then RNGService.GetModifiers(p).kingDefense else 0
-	local effectiveDmg = math.max(1, amount - def)
+	local rem = k.guardActiveUntil - os.clock()
+	if rem > 0 then
+		return true, math.round(rem * 10) / 10
+	end
+	return false, 0
+end
+
+function KingService.GetAbilityCooldowns(player: Player): { [string]: number }
+	local k = kings[player.UserId]
+	local out: { [string]: number } = {}
+	local now = os.clock()
+	local stats = ModifierService.GetKingEffectiveStats(player)
+	if not k then
+		for id in pairs(Config.KING_ABILITIES) do
+			out[id] = 0
+		end
+		return out
+	end
+	for id in pairs(Config.KING_ABILITIES) do
+		if id == "BasicAttack" then
+			local rem = (k.lastAttackAt + stats.attackInterval) - now
+			out[id] = if rem > 0 then math.round(rem * 100) / 100 else 0
+		else
+			local readyAt = k.abilityCooldowns[id] or 0
+			local rem = readyAt - now
+			out[id] = if rem > 0 then math.round(rem * 100) / 100 else 0
+		end
+	end
+	return out
+end
+
+function KingService.GetSummary(player: Player)
+	local k = kings[player.UserId]
+	local stats = ModifierService.GetKingEffectiveStats(player)
+	local hp, maxHp = KingService.GetHealth(player)
+	local guardActive, guardRem = KingService.IsGuardActive(player.UserId)
+	return {
+		playerId = player.UserId,
+		civilizationRunId = if civRunIdProvider then civRunIdProvider(player) else nil,
+		combatContext = if k then k.combatContext else "World",
+		encounterRunId = if k then k.encounterRunId else nil,
+		pos = if k then k.pos else nil,
+		hp = hp,
+		maxHp = maxHp,
+		damage = stats.damage,
+		defense = stats.defense,
+		attackInterval = stats.attackInterval,
+		levelBonus = stats.levelBonus,
+		guardActive = guardActive,
+		guardRemaining = guardRem,
+		cooldowns = KingService.GetAbilityCooldowns(player),
+	}
+end
+
+function KingService.DamageKing(userId: number, amount: number, sourceContext: string?, expectedEncounterRunId: string?): number
+	local k = kings[userId]
+	if not k or not isFiniteNumber(amount) or amount <= 0 then
+		return 0
+	end
+	-- Strict CombatContext isolation (G6 Section 5)
+	if sourceContext == "World" and k.combatContext == "Encounter" then
+		return 0
+	end
+	if sourceContext == "Encounter" then
+		if k.combatContext ~= "Encounter" then
+			return 0
+		end
+		if expectedEncounterRunId ~= nil and k.encounterRunId ~= expectedEncounterRunId then
+			return 0
+		end
+	end
+
+	local p = Players:GetPlayerByUserId(userId)
+	local playerRef: any = p or { UserId = userId }
+	local stats = ModifierService.GetKingEffectiveStats(playerRef)
+	local afterDef = math.max(1, math.round(amount) - (stats.defense or 0))
+	local effectiveDmg = afterDef
+	if os.clock() < k.guardActiveUntil then
+		local dr = (Config.KING_ABILITIES.Guard and Config.KING_ABILITIES.Guard.damageReduction) or 0.50
+		effectiveDmg = math.max(1, math.round(afterDef * (1 - dr)))
+	end
+
 	k.hp = math.max(0, k.hp - effectiveDmg)
 	if k.hp <= 0 then
-		-- Safe respawn at own village with ZERO permanent loss (G2-T12 / G4-T12)
-		k.hp = k.maxHp
-		k.pos = k.spawnPos
-		k.moveDir = Vector3.zero
-		k.model:PivotTo(CFrame.new(k.pos + Vector3.new(0, 1.3, 0)))
+		if k.combatContext == "Encounter" and k.encounterRunId then
+			local failedRunId = k.encounterRunId
+			k.combatContext = "World"
+			k.encounterRunId = nil
+			k.arenaBounds = nil
+			k.hp = k.maxHp
+			k.pos = k.spawnPos
+			k.moveDir = Vector3.zero
+			k.guardActiveUntil = 0
+			k.safeRegenAccum = 0
+			if k.model then
+				k.model:PivotTo(CFrame.new(k.pos + Vector3.new(0, 1.3, 0)))
+			end
+			if encounterHooks and encounterHooks.onKingDied then
+				encounterHooks.onKingDied(userId, failedRunId)
+			end
+		else
+			-- Safe respawn at own village with ZERO permanent loss (G2-T12 / G4-T12)
+			k.hp = k.maxHp
+			k.pos = k.spawnPos
+			k.moveDir = Vector3.zero
+			k.guardActiveUntil = 0
+			k.safeRegenAccum = 0
+			if k.model then
+				k.model:PivotTo(CFrame.new(k.pos + Vector3.new(0, 1.3, 0)))
+			end
+		end
 	end
 	if p and onStateChangedCallback then
 		onStateChangedCallback(p)
 	end
+	return effectiveDmg
 end
 
-function KingService.TryAttackNearest(player: Player): (boolean, string?, { mobId: string, killed: boolean }?)
-	local k = kings[player.UserId]
+-- Server-authoritative Active King Ability Executor (G6.0 Section 3: BasicAttack, HeavyAttack, Dash, AreaStrike, Guard)
+-- Client CANNOT dictate damage, cooldown, target list, or teleport position.
+function KingService.UseAbility(player: Player, abilityId: any, dirX: any?, dirZ: any?): (boolean, string?, any?)
+	local userId = player.UserId
+	if not isSessionValid(userId) then
+		return false, "Geçersiz veya kilitli oyuncu oturumu", nil
+	end
+	local k = kings[userId]
 	if not k then
 		return false, "Kral bulunamadı", nil
 	end
-	local mods = RNGService.GetModifiers(player)
+	if type(abilityId) ~= "string" then
+		return false, "Geçersiz yetenek kimliği", nil
+	end
+	local def = Config.KING_ABILITIES and Config.KING_ABILITIES[abilityId]
+	if not def then
+		return false, "Bilinmeyen kral yeteneği: " .. tostring(abilityId), nil
+	end
+
 	local now = os.clock()
-	if (now - k.lastAttackAt) < mods.kingAttackInterval then
-		return false, "Saldırı bekleme süresinde", nil
+	local stats = ModifierService.GetKingEffectiveStats(player)
+
+	if abilityId == "BasicAttack" then
+		if (now - k.lastAttackAt) < stats.attackInterval then
+			return false, "Saldırı bekleme süresinde", nil
+		end
+		local range = def.range or Config.KING_COMBAT.ATTACK_RANGE
+		local dmg = math.max(1, math.round(stats.damage * (def.damageMult or 1.0)))
+		if k.combatContext == "Encounter" and k.encounterRunId and encounterHooks then
+			local targetId = encounterHooks.findNearestTarget(userId, k.encounterRunId, k.pos, range)
+			if not targetId then
+				return false, "Menzilde karşılaşma düşmanı yok", nil
+			end
+			k.lastAttackAt = now
+			local ok, reason, killed = encounterHooks.damageTarget(player, k.encounterRunId, targetId, dmg)
+			if not ok then
+				return false, reason, nil
+			end
+			return true, nil, { abilityId = abilityId, targetId = targetId, damage = dmg, killed = killed, combatContext = "Encounter" }
+		else
+			local mobId = CombatService.FindNearestAliveMob(k.pos, range)
+			if not mobId then
+				return false, "Menzilde düşman yok (Slime'a yaklaş)", nil
+			end
+			k.lastAttackAt = now
+			local ok, reason, killed = CombatService.DamageMob(player, mobId, dmg, {
+				kind = "King",
+				userId = userId,
+				pos = k.pos,
+			})
+			if not ok then
+				return false, reason, nil
+			end
+			return true, nil, { abilityId = abilityId, mobId = mobId, targetId = mobId, damage = dmg, killed = killed, combatContext = "World" }
+		end
+	elseif abilityId == "HeavyAttack" then
+		local readyAt = k.abilityCooldowns.HeavyAttack or 0
+		if now < readyAt then
+			return false, string.format("Ağır Darbe bekleme süresinde (%.1f sn)", readyAt - now), nil
+		end
+		local range = def.range or Config.KING_COMBAT.ATTACK_RANGE
+		local dmg = math.max(1, math.round(stats.damage * (def.damageMult or 1.8)))
+		if k.combatContext == "Encounter" and k.encounterRunId and encounterHooks then
+			local targetId = encounterHooks.findNearestTarget(userId, k.encounterRunId, k.pos, range)
+			if not targetId then
+				return false, "Menzilde karşılaşma düşmanı yok", nil
+			end
+			k.abilityCooldowns.HeavyAttack = now + (def.cooldown or 6.0)
+			local ok, reason, killed = encounterHooks.damageTarget(player, k.encounterRunId, targetId, dmg)
+			if not ok then
+				return false, reason, nil
+			end
+			if onStateChangedCallback then
+				onStateChangedCallback(player)
+			end
+			return true, nil, { abilityId = abilityId, targetId = targetId, damage = dmg, killed = killed, combatContext = "Encounter" }
+		else
+			local mobId = CombatService.FindNearestAliveMob(k.pos, range)
+			if not mobId then
+				return false, "Menzilde düşman yok", nil
+			end
+			k.abilityCooldowns.HeavyAttack = now + (def.cooldown or 6.0)
+			local ok, reason, killed = CombatService.DamageMob(player, mobId, dmg, {
+				kind = "King",
+				userId = userId,
+				pos = k.pos,
+			})
+			if not ok then
+				return false, reason, nil
+			end
+			if onStateChangedCallback then
+				onStateChangedCallback(player)
+			end
+			return true, nil, { abilityId = abilityId, mobId = mobId, targetId = mobId, damage = dmg, killed = killed, combatContext = "World" }
+		end
+	elseif abilityId == "Dash" then
+		local readyAt = k.abilityCooldowns.Dash or 0
+		if now < readyAt then
+			return false, string.format("Atılma bekleme süresinde (%.1f sn)", readyAt - now), nil
+		end
+		-- Determine server-sanitized unit direction (optional client hint OR current moveDir OR facingDir)
+		local dashDir = k.facingDir
+		if isFiniteNumber(dirX) and isFiniteNumber(dirZ) then
+			local raw = Vector3.new(dirX, 0, dirZ)
+			if raw.Magnitude > 0.05 then
+				dashDir = raw.Unit
+			end
+		elseif k.moveDir.Magnitude > 0.05 then
+			dashDir = k.moveDir.Unit
+		end
+		if dashDir.Magnitude < 0.05 then
+			dashDir = Vector3.new(0, 0, -1)
+		end
+
+		local maxDist = def.distance or 8
+		local steps = math.max(1, math.ceil(maxDist))
+		local stepLen = maxDist / steps
+		local startPos = k.pos
+		local curPos = startPos
+		local moved = 0
+		for _ = 1, steps do
+			local cand = Vector3.new(curPos.X + dashDir.X * stepLen, 0.5, curPos.Z + dashDir.Z * stepLen)
+			if not isWalkableForKing(k, cand) or not hasPhysicalClearance(curPos, cand, k.model) then
+				break
+			end
+			curPos = cand
+			moved += stepLen
+		end
+		if moved < 0.5 then
+			return false, "Atılma yönünde engel veya sınır var", nil
+		end
+		k.pos = curPos
+		k.facingDir = dashDir
+		k.abilityCooldowns.Dash = now + (def.cooldown or 5.0)
+		if k.model then
+			local p = k.pos + Vector3.new(0, 1.3, 0)
+			k.model:PivotTo(CFrame.lookAt(p, p + dashDir))
+		end
+		if onStateChangedCallback then
+			onStateChangedCallback(player)
+		end
+		return true, nil, {
+			abilityId = abilityId,
+			fromPos = startPos,
+			toPos = curPos,
+			distanceMoved = math.round(moved * 100) / 100,
+			grantsImmunity = false,
+		}
+	elseif abilityId == "AreaStrike" then
+		local readyAt = k.abilityCooldowns.AreaStrike or 0
+		if now < readyAt then
+			return false, string.format("Alan Vuruşu bekleme süresinde (%.1f sn)", readyAt - now), nil
+		end
+		local range = def.range or Config.KING_COMBAT.ATTACK_RANGE
+		local priDmg = math.max(1, math.round(stats.damage * (def.damageMult or 1.0)))
+		local splash = def.splashRadius or 6
+		local maxTargets = def.maxTargets or 4
+		local secMult = def.secondaryDamageMultiplier or 0.60
+
+		if k.combatContext == "Encounter" and k.encounterRunId and encounterHooks then
+			local targetId = encounterHooks.findNearestTarget(userId, k.encounterRunId, k.pos, range)
+			if not targetId then
+				return false, "Menzilde karşılaşma düşmanı yok", nil
+			end
+			k.abilityCooldowns.AreaStrike = now + (def.cooldown or 10.0)
+			local ok, reason, info = encounterHooks.applyAreaDamage(player, k.encounterRunId, targetId, priDmg, splash, maxTargets, secMult)
+			if not ok then
+				return false, reason, nil
+			end
+			if onStateChangedCallback then
+				onStateChangedCallback(player)
+			end
+			return true, nil, { abilityId = abilityId, primaryTargetId = targetId, aoe = info, combatContext = "Encounter" }
+		else
+			local mobId = CombatService.FindNearestAliveMob(k.pos, range)
+			if not mobId then
+				return false, "Menzilde düşman yok", nil
+			end
+			local mobInfo = CombatService.GetMobInfo(mobId)
+			k.abilityCooldowns.AreaStrike = now + (def.cooldown or 10.0)
+			local ok, reason, info = CombatService.ApplyAreaDamage(
+				player,
+				mobId,
+				mobInfo and mobInfo.spawnGen or nil,
+				priDmg,
+				splash,
+				maxTargets,
+				secMult,
+				{ kind = "King", userId = userId, pos = k.pos }
+			)
+			if not ok then
+				return false, reason, nil
+			end
+			if onStateChangedCallback then
+				onStateChangedCallback(player)
+			end
+			return true, nil, { abilityId = abilityId, primaryTargetId = mobId, aoe = info, combatContext = "World" }
+		end
+	elseif abilityId == "Guard" then
+		if now < k.guardActiveUntil then
+			return false, "Siper zaten aktif (istiflenemez)", nil
+		end
+		local readyAt = k.abilityCooldowns.Guard or 0
+		if now < readyAt then
+			return false, string.format("Siper bekleme süresinde (%.1f sn)", readyAt - now), nil
+		end
+		local dur = def.duration or 3.0
+		k.guardActiveUntil = now + dur
+		k.abilityCooldowns.Guard = now + (def.cooldown or 15.0)
+		if onStateChangedCallback then
+			onStateChangedCallback(player)
+		end
+		return true, nil, {
+			abilityId = abilityId,
+			duration = dur,
+			damageReduction = def.damageReduction or 0.50,
+		}
 	end
-	local mobId = CombatService.FindNearestAliveMob(k.pos, Config.KING_COMBAT.ATTACK_RANGE)
-	if not mobId then
-		return false, "Menzilde düşman yok (Slime'a yaklaş)", nil
-	end
-	k.lastAttackAt = now
-	local ok, reason, killed = CombatService.DamageMob(player, mobId, mods.kingDamage, {
-		kind = "King",
-		userId = player.UserId,
-		pos = k.pos,
-	})
+
+	return false, "Desteklenmeyen yetenek: " .. tostring(abilityId), nil
+end
+
+function KingService.TryAttackNearest(player: Player): (boolean, string?, { mobId: string?, targetId: string?, killed: boolean }?)
+	local ok, reason, info = KingService.UseAbility(player, "BasicAttack")
 	if not ok then
 		return false, reason, nil
 	end
-	return true, nil, { mobId = mobId, killed = killed }
+	return true, nil, {
+		mobId = info and (info.mobId or info.targetId) or nil,
+		targetId = info and info.targetId or nil,
+		killed = info and info.killed == true or false,
+	}
 end
 
 function KingService.CleanupPlayer(player: Player)
@@ -314,12 +883,19 @@ function KingService.SetMoveInput(player: Player, dirX: any, dirZ: any)
 	k.lastInputAt = os.clock()
 	local v = Vector3.new(math.clamp(dirX, -1, 1), 0, math.clamp(dirZ, -1, 1))
 	k.moveDir = if v.Magnitude > 1 then v.Unit else v
+	if k.moveDir.Magnitude > 0.05 then
+		k.facingDir = k.moveDir.Unit
+	end
 end
 
 function KingService.TryGatherNearest(player: Player): (boolean, string?, { resourceType: string, amount: number }?)
 	local k = kings[player.UserId]
 	if not k then
 		return false, "Kral bulunamadı", nil
+	end
+	-- G6 Section 5: King inside an Encounter MUST NOT gather open-world resources
+	if k.combatContext == "Encounter" then
+		return false, "Karşılaşma içindeyken açık dünyadan kaynak toplanamaz", nil
 	end
 	local now = os.clock()
 	if (now - k.lastGatherAt) < GATHER_COOLDOWN then

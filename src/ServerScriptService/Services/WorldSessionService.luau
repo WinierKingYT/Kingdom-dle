@@ -289,9 +289,9 @@ local function executeTransition(
 		return false, "Devam eden bir dünya geçişi var", nil
 	end
 
-	-- Idempotency check against in-memory and last committed transitionId
+	-- Idempotency check against in-memory and persisted recent transitionIds (prevents Merge 1 id reuse in Merge 2)
 	local procMap = processedTransitions[userId]
-	if (procMap and procMap[transitionId]) or PlayerStateService.GetLastTransitionId(player) == transitionId then
+	if (procMap and procMap[transitionId]) or PlayerStateService.HasProcessedTransitionId(player, transitionId) then
 		return false, "Bu geçiş kimliği zaten işlendi", { duplicate = true }
 	end
 

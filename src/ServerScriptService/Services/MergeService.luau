@@ -1,8 +1,10 @@
 -- ServerScriptService/Services/MergeService.luau
--- M1 First Merge (0 -> 1) coordinator built directly on WorldSessionService & PlayerStateService (no duplicate save engine)
+-- M1 / M2 Data-driven multi-tier Merge coordinator built directly on WorldSessionService & PlayerStateService
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local ContentCatalog = require(Shared:WaitForChild("ContentCatalog"))
 
 local EconomyService = require(script.Parent.EconomyService)
 local BuildingService = require(script.Parent.BuildingService)
@@ -20,6 +22,36 @@ export type RequirementItem = {
 	target: any,
 	met: boolean,
 }
+
+local FALLBACK_UNLOCK_LABELS: { [string]: string } = {
+	ArcheryRange = "Okçu Eğitim Merkezi",
+	ArcherBanner = "Okçu Çekilişi",
+	ArcherTowerBanner = "Okçu Kulesi Çekilişi",
+	ArcheryDamage = "Okçuluk",
+	TowerEngineering = "Kule Mühendisliği",
+}
+
+local function collectTierUnlockLabels(tier: any): { string }
+	local unlockLabels = {}
+	local unlocks = tier and tier.unlocks or {}
+	for _, bid in ipairs(unlocks.buildings or {}) do
+		local d = Config.BUILDINGS[bid]
+		table.insert(unlockLabels, ((d and d.name) or FALLBACK_UNLOCK_LABELS[bid] or bid) .. " (Bina)")
+	end
+	for _, sid in ipairs(unlocks.soldiers or {}) do
+		local d = Config.SOLDIER_TYPES[sid]
+		table.insert(unlockLabels, ((d and d.name) or FALLBACK_UNLOCK_LABELS[sid] or sid) .. " (Asker)")
+	end
+	for _, kid in ipairs(unlocks.skills or {}) do
+		local d = Config.SKILLS[kid]
+		table.insert(unlockLabels, ((d and d.displayName) or FALLBACK_UNLOCK_LABELS[kid] or kid) .. " (Yetenek)")
+	end
+	for _, tid in ipairs(unlocks.banners or {}) do
+		local d = ContentCatalog.TABLES and ContentCatalog.TABLES[tid]
+		table.insert(unlockLabels, ((d and d.displayName) or FALLBACK_UNLOCK_LABELS[tid] or tid) .. " (RNG)")
+	end
+	return unlockLabels
+end
 
 local function evaluateTier(player: Player, tier: any): (boolean, { RequirementItem }, string?)
 	local req = tier.requirements or {}
@@ -52,8 +84,38 @@ local function evaluateTier(player: Player, tier: any): (boolean, { RequirementI
 	end
 
 	if type(req.minHouses) == "number" then
+		-- All House variants count toward base House requirement (M2.0 Section 4)
 		local houses = BuildingService.GetHouseCount(player)
 		addItem("Houses", string.format("En az %d Ev (%d/%d)", req.minHouses, houses, req.minHouses), houses, req.minHouses, houses >= req.minHouses)
+	end
+
+	for _, bReq in ipairs(req.requiredBuildings or {}) do
+		local cnt = BuildingService.GetBuildingCount(player, bReq.id)
+		local bDef = Config.BUILDINGS[bReq.id]
+		local bName = if bDef then bDef.name else bReq.id
+		local minC = tonumber(bReq.minCount) or 1
+		addItem(
+			"Building_" .. bReq.id,
+			string.format("En az %d %s (%d/%d)", minC, bName, cnt, minC),
+			cnt,
+			minC,
+			cnt >= minC
+		)
+	end
+
+	for _, sReq in ipairs(req.requiredLivingSoldiers or {}) do
+		-- All variants of the base soldier unitType count (M2.0 Section 4)
+		local cnt = CombatService.GetLivingSoldierCountByType(player, sReq.unitType)
+		local sDef = Config.SOLDIER_TYPES[sReq.unitType]
+		local sName = if sDef then sDef.name else sReq.unitType
+		local minC = tonumber(sReq.minCount) or 1
+		addItem(
+			"Soldier_" .. sReq.unitType,
+			string.format("En az %d yaşayan %s (%d/%d)", minC, sName, cnt, minC),
+			cnt,
+			minC,
+			cnt >= minC
+		)
 	end
 
 	for _, skReq in ipairs(req.requiredSkills or {}) do
@@ -75,13 +137,28 @@ local function evaluateTier(player: Player, tier: any): (boolean, { RequirementI
 		addItem("PlacedCamps", string.format("En az %d Üretim Kampı (%d/%d)", req.minPlacedCamps, camps, req.minPlacedCamps), camps, req.minPlacedCamps, camps >= req.minPlacedCamps)
 	end
 
+	for _, cReq in ipairs(req.minPlacedCampsByType or {}) do
+		-- Physically placed camps of specific base type ONLY (pendingPlacement excluded — M2.0 Section 4)
+		local cnt = BuildingService.GetPlacedCampCountByType(player, cReq.id)
+		local cDef = Config.BUILDINGS[cReq.id]
+		local cName = if cDef then cDef.name else cReq.id
+		local minC = tonumber(cReq.minCount) or 1
+		addItem(
+			"PlacedCamp_" .. cReq.id,
+			string.format("En az %d %s (%d/%d)", minC, cName, cnt, minC),
+			cnt,
+			minC,
+			cnt >= minC
+		)
+	end
+
 	if req.enemyCampConquered then
 		local conquered = CombatService.GetSummary(player).campConquered == true
 		addItem("EnemyCamp", "Haydut Kampı Fethedildi", conquered, true, conquered)
 	end
 
 	if type(req.minGold) == "number" then
-		-- Qualification threshold only (not separately deducted — M1 Section 7)
+		-- Qualification threshold only (not separately deducted — M1/M2 Section 4)
 		local gold = EconomyService.GetResources(player).Gold or 0
 		addItem("Gold", string.format("En az %d Altın (%d/%d)", req.minGold, gold, req.minGold), gold, req.minGold, gold >= req.minGold)
 	end
@@ -97,16 +174,27 @@ function MergeService.GetSummary(player: Player)
 	local isBusy = WorldSessionService.IsTransitionInProgress(player)
 	local allowMerge = WorldSessionService.IsMergeAllowed()
 
+	local completedUnlockLabels = {}
+	for tIdx = 1, curMerge do
+		local tDef = Config.MERGE_TIERS and Config.MERGE_TIERS[tIdx]
+		if tDef then
+			for _, lbl in ipairs(collectTierUnlockLabels(tDef)) do
+				table.insert(completedUnlockLabels, lbl)
+			end
+		end
+	end
+
 	if not nextTier then
 		return {
 			currentMerge = curMerge,
 			nextMerge = nil,
 			maxTierReached = true,
-			displayName = "Mevcut maksimum Merge seviyesine ulaşıldı (Merge 2 gelecekte eklenecek)",
+			displayName = string.format("Mevcut maksimum Merge seviyesine ulaşıldı (Merge %d · Merge %d henüz aktif değil)", curMerge, curMerge + 1),
 			requirements = {},
 			allMet = false,
-			unlocks = { buildings = {}, soldiers = {}, skills = {} },
+			unlocks = { buildings = {}, soldiers = {}, skills = {}, banners = {} },
 			unlockLabels = {},
+			completedUnlockLabels = completedUnlockLabels,
 			allowMerge = allowMerge,
 			canMerge = false,
 			isTransitioning = isBusy,
@@ -116,19 +204,7 @@ function MergeService.GetSummary(player: Player)
 	end
 
 	local allMet, reqItems, firstMissing = evaluateTier(player, nextTier)
-	local unlockLabels = {}
-	for _, bid in ipairs(nextTier.unlocks.buildings or {}) do
-		local d = Config.BUILDINGS[bid]
-		table.insert(unlockLabels, (d and d.name or bid) .. " (Bina)")
-	end
-	for _, sid in ipairs(nextTier.unlocks.soldiers or {}) do
-		local d = Config.SOLDIER_TYPES[sid]
-		table.insert(unlockLabels, (d and d.name or sid) .. " (Asker)")
-	end
-	for _, kid in ipairs(nextTier.unlocks.skills or {}) do
-		local d = Config.SKILLS[kid]
-		table.insert(unlockLabels, (d and d.displayName or kid) .. " (Yetenek)")
-	end
+	local unlockLabels = collectTierUnlockLabels(nextTier)
 
 	return {
 		currentMerge = curMerge,
@@ -140,6 +216,7 @@ function MergeService.GetSummary(player: Player)
 		firstMissing = firstMissing,
 		unlocks = nextTier.unlocks,
 		unlockLabels = unlockLabels,
+		completedUnlockLabels = completedUnlockLabels,
 		allowMerge = allowMerge,
 		canMerge = (allMet and allowMerge and not isBusy and not isUnknown),
 		isTransitioning = isBusy,

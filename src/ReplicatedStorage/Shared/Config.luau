@@ -183,7 +183,7 @@ Config.WORLD_SESSION = {
 	MAP_VERSION = 1,
 }
 
--- M1 Data-Driven Merge Tiers (provisional balance values — only Merge 0 -> 1 active in M1)
+-- M1 / M2 Data-Driven Merge Tiers (provisional balance values — Merge 0 -> 1 -> 2 active; Merge 3 not yet active)
 Config.MERGE_TIERS = {
 	[1] = {
 		targetMerge = 1,
@@ -202,8 +202,50 @@ Config.MERGE_TIERS = {
 			buildings = { "Stable" },
 			soldiers = { "Cavalry" },
 			skills = { "MiningSpeed" },
+			banners = { "CavalryBanner" },
 		},
 		permanentUnlockIds = { "Stable", "Cavalry", "MiningSpeed" },
+	},
+	[2] = {
+		targetMerge = 2,
+		requiredCurrentMerge = 1,
+		displayName = "İkinci Merge (Menzilli Savaş Çağı)",
+		provisional = true,
+		requirements = {
+			minAge = 2,
+			minHouses = 5, -- All built House variants count toward base House requirement
+			minPlacedCampsByType = {
+				{ id = "LumberCamp", minCount = 1 },
+				{ id = "MiningCamp", minCount = 1 },
+			}, -- Physically placed camps ONLY (pendingPlacement excluded)
+			requiredBuildings = {
+				{ id = "Stable", minCount = 1 },
+			},
+			requiredLivingSoldiers = {
+				{ unitType = "Cavalry", minCount = 1 }, -- All living Cavalry variants count
+			},
+			requiredSkills = {
+				{ id = "MiningSpeed", minLevel = 2 },
+				{ id = "Taxation", minLevel = 1 },
+			},
+			enemyCampConquered = true,
+			minGold = 250, -- Qualification threshold only; not separately deducted
+		},
+		unlocks = {
+			buildings = { "ArcheryRange", "ArcherTower" },
+			soldiers = { "Archer" },
+			skills = { "ArcheryDamage", "TowerEngineering" },
+			banners = { "ArcherBanner", "ArcherTowerBanner" },
+		},
+		permanentUnlockIds = {
+			"Archer",
+			"ArcheryRange",
+			"ArcherTower",
+			"ArcherBanner",
+			"ArcherTowerBanner",
+			"ArcheryDamage",
+			"TowerEngineering",
+		},
 	},
 }
 

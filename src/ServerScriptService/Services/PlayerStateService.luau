@@ -49,7 +49,42 @@ local sessionIds: { [number]: string } = {}
 local sessionRevisions: { [number]: number } = {}
 local persistentProfiles: { [number]: PersistentProfile } = {}
 local activeCivMeta: { [number]: ActiveCivMeta } = {}
-local lastTransitions: { [number]: { id: string?, reason: string? } } = {}
+local lastTransitions: { [number]: { id: string?, reason: string?, recentIds: { string }? } } = {}
+local MAX_RECENT_TRANSITION_IDS = 12
+
+local function normalizeRecentTransitionIds(rawList: any, lastId: string?): { string }
+	local out: { string } = {}
+	local seen: { [string]: boolean } = {}
+	if type(rawList) == "table" then
+		for _, v in ipairs(rawList) do
+			if type(v) == "string" and v ~= "" and not seen[v] then
+				seen[v] = true
+				table.insert(out, v)
+			end
+		end
+	end
+	if type(lastId) == "string" and lastId ~= "" and not seen[lastId] then
+		table.insert(out, lastId)
+	end
+	while #out > MAX_RECENT_TRANSITION_IDS do
+		table.remove(out, 1)
+	end
+	return out
+end
+
+local function appendRecentTransitionId(list: { string }?, trId: string): { string }
+	local out = normalizeRecentTransitionIds(list, nil)
+	for _, v in ipairs(out) do
+		if v == trId then
+			return out
+		end
+	end
+	table.insert(out, trId)
+	while #out > MAX_RECENT_TRANSITION_IDS do
+		table.remove(out, 1)
+	end
+	return out
+end
 local transitionUnknownUsers: { [number]: boolean } = {}
 local civGenerations: { [number]: number } = {}
 local testSeededUsers: { [number]: boolean } = {}
@@ -415,6 +450,25 @@ function PlayerStateService.GetLastTransitionId(player: Player): string?
 	return tr and tr.id or nil
 end
 
+function PlayerStateService.HasProcessedTransitionId(player: Player, transitionId: string): boolean
+	if type(transitionId) ~= "string" or transitionId == "" then
+		return false
+	end
+	local tr = lastTransitions[player.UserId]
+	if not tr then
+		return false
+	end
+	if tr.id == transitionId then
+		return true
+	end
+	for _, oldId in ipairs(tr.recentIds or {}) do
+		if oldId == transitionId then
+			return true
+		end
+	end
+	return false
+end
+
 function PlayerStateService.GetSessionRevision(player: Player): number
 	return sessionRevisions[player.UserId] or 0
 end
@@ -532,6 +586,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 							lastSavedAt = now,
 							lastTransitionId = if type(migrated) == "table" then migrated.lastTransitionId else nil,
 							lastTransitionReason = if type(migrated) == "table" then migrated.lastTransitionReason else nil,
+							recentTransitionIds = if type(migrated) == "table" then normalizeRecentTransitionIds(migrated.recentTransitionIds, migrated.lastTransitionId) else {},
 							persistentProfile = freshProf,
 						}
 						loadedData = freshRecord
@@ -562,6 +617,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 				lastTransitions[userId] = {
 					id = loadedData.lastTransitionId,
 					reason = loadedData.lastTransitionReason,
+					recentIds = normalizeRecentTransitionIds(loadedData.recentTransitionIds, loadedData.lastTransitionId),
 				}
 				loadStatus[userId] = "Loaded"
 				playerAges[userId] = math.clamp(tonumber(civ.age) or 1, 1, #Config.AGES)
@@ -587,6 +643,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 				lastTransitions[userId] = {
 					id = if type(loadedData) == "table" then loadedData.lastTransitionId else nil,
 					reason = if type(loadedData) == "table" then loadedData.lastTransitionReason else nil,
+					recentIds = if type(loadedData) == "table" then normalizeRecentTransitionIds(loadedData.recentTransitionIds, loadedData.lastTransitionId) else {},
 				}
 				loadStatus[userId] = "NewPlayer"
 				return "NewPlayer", nil, nil, nil
@@ -787,6 +844,7 @@ function PlayerStateService.SavePlayer(player: Player, releaseLock: boolean?): (
 		lastSavedAt = now,
 		lastTransitionId = tr and tr.id or nil,
 		lastTransitionReason = tr and tr.reason or nil,
+		recentTransitionIds = tr and tr.recentIds or {},
 		persistentProfile = buildPersistentProfilePayload(player),
 		activeCivilization = buildActiveCivilizationPayload(player, now),
 	}
@@ -906,6 +964,8 @@ function PlayerStateService.CommitCivilizationTransition(
 		end
 	end
 
+	local curTr = lastTransitions[userId]
+	local nextRecentIds = appendRecentTransitionId(curTr and curTr.recentIds or nil, transitionId)
 	local payload = {
 		schemaVersion = SCHEMA_VERSION,
 		sessionId = mySession,
@@ -914,6 +974,7 @@ function PlayerStateService.CommitCivilizationTransition(
 		lastSavedAt = now,
 		lastTransitionId = transitionId,
 		lastTransitionReason = reason,
+		recentTransitionIds = nextRecentIds,
 		persistentProfile = profPayload,
 		activeCivilization = newCivPayload,
 	}
@@ -947,6 +1008,14 @@ function PlayerStateService.CommitCivilizationTransition(
 					if oldData.lastTransitionId == transitionId then
 						duplicateTransition = true
 						return nil
+					end
+					if type(oldData.recentTransitionIds) == "table" then
+						for _, oldTrId in ipairs(oldData.recentTransitionIds) do
+							if oldTrId == transitionId then
+								duplicateTransition = true
+								return nil
+							end
+						end
 					end
 					local oldCiv = oldData.activeCivilization
 					if expectedSourceCivId ~= nil and type(oldCiv) == "table" and oldCiv.civilizationRunId ~= nil and oldCiv.civilizationRunId ~= expectedSourceCivId then
@@ -1013,7 +1082,7 @@ function PlayerStateService.CommitCivilizationTransition(
 		lastOfflineRewardedAt = newCivPayload.lastOfflineRewardedAt or now,
 		lastOfflineCivRunId = newCivPayload.civilizationRunId,
 	}
-	lastTransitions[userId] = { id = transitionId, reason = reason }
+	lastTransitions[userId] = { id = transitionId, reason = reason, recentIds = nextRecentIds }
 	playerAges[userId] = newCivPayload.age or 1
 	civGenerations[userId] = (civGenerations[userId] or 0) + 1
 	transitionUnknownUsers[userId] = nil
@@ -1067,7 +1136,11 @@ function PlayerStateService.SyncFromAuthoritativeRecord(player: Player, record: 
 		lastOfflineRewardedAt = tonumber(civ.lastOfflineRewardedAt) or 0,
 		lastOfflineCivRunId = civ.lastOfflineCivRunId,
 	}
-	lastTransitions[userId] = { id = record.lastTransitionId, reason = record.lastTransitionReason }
+	lastTransitions[userId] = {
+		id = record.lastTransitionId,
+		reason = record.lastTransitionReason,
+		recentIds = normalizeRecentTransitionIds(record.recentTransitionIds, record.lastTransitionId),
+	}
 	playerAges[userId] = math.clamp(tonumber(civ.age) or 1, 1, #Config.AGES)
 	civGenerations[userId] = (civGenerations[userId] or 0) + 1
 	transitionUnknownUsers[userId] = nil

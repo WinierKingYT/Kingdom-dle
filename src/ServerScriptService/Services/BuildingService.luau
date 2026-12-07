@@ -795,6 +795,16 @@ function BuildingService.GetPlacedCampCount(player: Player): number
 	return count
 end
 
+function BuildingService.GetPlacedCampCountByType(player: Player, definitionId: string): number
+	local count = 0
+	for _, c in ipairs(playerCamps[player.UserId] or {}) do
+		if not c.pendingPlacement and c.definitionId == definitionId then
+			count += 1
+		end
+	end
+	return count
+end
+
 function BuildingService.IsCampProductionBlockedByThreat(camp: CampRecord?): boolean
 	if not camp then
 		return false

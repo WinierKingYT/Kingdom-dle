@@ -1753,6 +1753,16 @@ function CombatService.CleanupPlayer(player: Player)
 	end
 end
 
+function CombatService.GetLivingSoldierCountByType(player: Player, unitType: string): number
+	local count = 0
+	for _, s in ipairs(playerSoldiers[player.UserId] or {}) do
+		if s.hp > 0 and s.unitType == unitType then
+			count += 1
+		end
+	end
+	return count
+end
+
 function CombatService.GetSummary(player: Player)
 	local list = playerSoldiers[player.UserId] or {}
 	local soldiers = {}

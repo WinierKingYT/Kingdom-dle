@@ -1307,8 +1307,8 @@ addCorner(mergeBtn, 10)
 
 local mergePanel = Instance.new("Frame")
 mergePanel.Name = "MergePanel"
-mergePanel.Size = UDim2.new(0, 380, 0, 354)
-mergePanel.Position = UDim2.new(0.5, -190, 0.5, -177)
+mergePanel.Size = UDim2.new(0, 410, 0, 430)
+mergePanel.Position = UDim2.new(0.5, -205, 0.5, -215)
 mergePanel.BackgroundColor3 = Color3.fromRGB(22, 24, 36)
 mergePanel.BackgroundTransparency = 0.06
 mergePanel.Visible = false
@@ -1321,10 +1321,10 @@ mergeTitle.Size = UDim2.new(1, -48, 0, 28)
 mergeTitle.Position = UDim2.new(0, 12, 0, 8)
 mergeTitle.BackgroundTransparency = 1
 mergeTitle.Font = Enum.Font.GothamBold
-mergeTitle.TextSize = 16
+mergeTitle.TextSize = 15
 mergeTitle.TextXAlignment = Enum.TextXAlignment.Left
 mergeTitle.TextColor3 = Color3.fromRGB(255, 214, 112)
-mergeTitle.Text = "Merge 0 → Merge 1"
+mergeTitle.Text = "Merge İlerlemesi"
 mergeTitle.Parent = mergePanel
 
 local mergeCloseBtn = Instance.new("TextButton")
@@ -1338,10 +1338,21 @@ mergeCloseBtn.Text = "X"
 mergeCloseBtn.Parent = mergePanel
 addCorner(mergeCloseBtn, 6)
 
+local mergeBodyScroll = Instance.new("ScrollingFrame")
+mergeBodyScroll.Name = "MergeBodyScroll"
+mergeBodyScroll.Size = UDim2.new(1, -24, 1, -102)
+mergeBodyScroll.Position = UDim2.new(0, 12, 0, 42)
+mergeBodyScroll.BackgroundTransparency = 1
+mergeBodyScroll.BorderSizePixel = 0
+mergeBodyScroll.ScrollBarThickness = 5
+mergeBodyScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+mergeBodyScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+mergeBodyScroll.Parent = mergePanel
+
 local mergeBodyLabel = Instance.new("TextLabel")
 mergeBodyLabel.Name = "MergeBodyLabel"
-mergeBodyLabel.Size = UDim2.new(1, -24, 0, 256)
-mergeBodyLabel.Position = UDim2.new(0, 12, 0, 42)
+mergeBodyLabel.Size = UDim2.new(1, -8, 0, 0)
+mergeBodyLabel.AutomaticSize = Enum.AutomaticSize.Y
 mergeBodyLabel.BackgroundTransparency = 1
 mergeBodyLabel.Font = Enum.Font.Gotham
 mergeBodyLabel.TextSize = 12
@@ -1350,7 +1361,7 @@ mergeBodyLabel.TextXAlignment = Enum.TextXAlignment.Left
 mergeBodyLabel.TextYAlignment = Enum.TextYAlignment.Top
 mergeBodyLabel.TextColor3 = Color3.fromRGB(228, 234, 244)
 mergeBodyLabel.Text = "Merge gereksinimleri yükleniyor..."
-mergeBodyLabel.Parent = mergePanel
+mergeBodyLabel.Parent = mergeBodyScroll
 
 local startMergeBtn = Instance.new("TextButton")
 startMergeBtn.Name = "StartMergeButton"
@@ -1360,14 +1371,14 @@ startMergeBtn.BackgroundColor3 = Color3.fromRGB(186, 134, 38)
 startMergeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 startMergeBtn.Font = Enum.Font.GothamBold
 startMergeBtn.TextSize = 14
-startMergeBtn.Text = "Merge Yap (0 → 1)"
+startMergeBtn.Text = "Merge Yap"
 startMergeBtn.Parent = mergePanel
 addCorner(startMergeBtn, 8)
 
 local confirmMergeModal = Instance.new("Frame")
 confirmMergeModal.Name = "ConfirmMergeModal"
-confirmMergeModal.Size = UDim2.new(0, 370, 0, 270)
-confirmMergeModal.Position = UDim2.new(0.5, -185, 0.5, -135)
+confirmMergeModal.Size = UDim2.new(0, 390, 0, 290)
+confirmMergeModal.Position = UDim2.new(0.5, -195, 0.5, -145)
 confirmMergeModal.BackgroundColor3 = Color3.fromRGB(28, 22, 34)
 confirmMergeModal.BackgroundTransparency = 0.04
 confirmMergeModal.Visible = false
@@ -1382,12 +1393,12 @@ confirmMergeTitle.BackgroundTransparency = 1
 confirmMergeTitle.Font = Enum.Font.GothamBold
 confirmMergeTitle.TextSize = 15
 confirmMergeTitle.TextColor3 = Color3.fromRGB(255, 214, 112)
-confirmMergeTitle.Text = "Merge 1 Onayı (Medeniyet Yenilenir)"
+confirmMergeTitle.Text = "Merge Onayı (Medeniyet Yenilenir)"
 confirmMergeTitle.ZIndex = 13
 confirmMergeTitle.Parent = confirmMergeModal
 
 local confirmMergeBody = Instance.new("TextLabel")
-confirmMergeBody.Size = UDim2.new(1, -20, 0, 168)
+confirmMergeBody.Size = UDim2.new(1, -20, 0, 186)
 confirmMergeBody.Position = UDim2.new(0, 10, 0, 42)
 confirmMergeBody.BackgroundTransparency = 1
 confirmMergeBody.Font = Enum.Font.Gotham
@@ -1396,7 +1407,7 @@ confirmMergeBody.TextWrapped = true
 confirmMergeBody.TextXAlignment = Enum.TextXAlignment.Left
 confirmMergeBody.TextYAlignment = Enum.TextYAlignment.Top
 confirmMergeBody.TextColor3 = Color3.fromRGB(235, 238, 246)
-confirmMergeBody.Text = "AÇILACAK KALICI İÇERİKLER:\n• Ahır (2x2), Süvari Askeri, Madencilik Hızı Yeteneği\n\nKORUNACAK:\n• Merge (+1), RNG Koleksiyonu, Ekipmanlar, Parça (Shard)\n\nSIFIRLANACAK:\n• Binalar, Kaynaklar, Altın, Askerler, İşçiler, Skill Tree, Çağ, Kamplar, Kuleler, Fetihler"
+confirmMergeBody.Text = ""
 confirmMergeBody.ZIndex = 13
 confirmMergeBody.Parent = confirmMergeModal
 
@@ -1408,7 +1419,7 @@ confirmMergeBtn.BackgroundColor3 = Color3.fromRGB(198, 136, 36)
 confirmMergeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 confirmMergeBtn.Font = Enum.Font.GothamBold
 confirmMergeBtn.TextSize = 13
-confirmMergeBtn.Text = "Onayla (Merge 1)"
+confirmMergeBtn.Text = "Onayla"
 confirmMergeBtn.ZIndex = 13
 confirmMergeBtn.Parent = confirmMergeModal
 addCorner(confirmMergeBtn, 8)
@@ -1456,6 +1467,8 @@ confirmMergeBtn.Activated:Connect(function()
 	startMergeBtn.Active = false
 	startMergeBtn.Text = "Merge İşleniyor..."
 	local m = currentState.merge
+	local targetMerge = m and m.nextMerge or ((m and m.currentMerge or 0) + 1)
+	local unlockStr = if m and m.unlockLabels and #m.unlockLabels > 0 then table.concat(m.unlockLabels, ", ") else "Yeni kalıcı içerikler"
 	local srcCivId = m and m.civilizationRunId or nil
 	local trId = "MG_" .. HttpService:GenerateGUID(false)
 	local ok, res = pcall(function()
@@ -1465,7 +1478,7 @@ confirmMergeBtn.Activated:Connect(function()
 	confirmMergeModal.Visible = false
 	if ok and res and res.ok then
 		mergePanel.Visible = false
-		feedbackEvent:Fire({ ok = true, text = "Merge 1 tamamlandı! Açılanlar: Ahır, Süvari, Madencilik Hızı." })
+		feedbackEvent:Fire({ ok = true, text = string.format("Merge %d tamamlandı! Açılanlar: %s.", targetMerge, unlockStr) })
 	else
 		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Merge tamamlanamadı" })
 	end
@@ -2429,23 +2442,44 @@ local function applyState(st: any)
 		end
 		if st.merge then
 			local m = st.merge
+			local curM = m.currentMerge or 0
 			if m.maxTierReached then
-				mergeTitle.Text = string.format("Merge %d (M1 Maksimum)", m.currentMerge or 1)
-				mergeBodyLabel.Text = "Birinci Merge tamamlandı!\n\nAçık İçerikler: Ahır, Süvari, Madencilik Hızı.\n\nMerge 2 ve üzeri gelecek aşamalarda eklenecektir."
+				local unlockedText = if m.completedUnlockLabels and #m.completedUnlockLabels > 0
+					then table.concat(m.completedUnlockLabels, ", ")
+					else "Yok"
+				mergeTitle.Text = string.format("Merge %d (Mevcut Maksimum)", curM)
+				mergeBodyLabel.Text = string.format(
+					"Merge %d tamamlandı! Mevcut maksimum Merge seviyesindesin.\n\nKALICI AÇIK İÇERİKLER:\n%s\n\nMerge %d henüz aktif değil; sonraki aşamada eklenecektir.",
+					curM,
+					unlockedText,
+					curM + 1
+				)
 				startMergeBtn.Active = false
 				startMergeBtn.BackgroundColor3 = Color3.fromRGB(68, 74, 86)
-				startMergeBtn.Text = "Merge 2 Yakında"
+				startMergeBtn.Text = string.format("Merge %d Henüz Aktif Değil", curM + 1)
+				confirmMergeModal.Visible = false
 			else
-				mergeTitle.Text = string.format("Merge %d → Merge %d", m.currentMerge or 0, m.nextMerge or 1)
+				local nextM = m.nextMerge or (curM + 1)
+				local unlocksStr = if m.unlockLabels and #m.unlockLabels > 0 then table.concat(m.unlockLabels, ", ") else "-"
+				mergeTitle.Text = string.format("Merge %d → Merge %d%s", curM, nextM, if m.displayName then (" · " .. m.displayName) else "")
 				local lines = { "GEREKSİNİMLER:" }
 				for _, r in ipairs(m.requirements or {}) do
 					table.insert(lines, string.format("%s %s", if r.met then "[✓]" else "[✗]", r.label))
 				end
 				table.insert(lines, "")
-				table.insert(lines, "AÇILACAK: " .. table.concat(m.unlockLabels or {}, ", "))
-				table.insert(lines, "KORUNACAK: Merge, RNG Koleksiyonu, Ekipman, Shard")
-				table.insert(lines, "SIFIRLANACAK: Binalar, Kaynak/Altın, Asker/İşçi, Skill Tree, Çağ, Kamplar, Kuleler, Fetih")
+				table.insert(lines, "AÇILACAK: " .. unlocksStr)
+				table.insert(lines, "KORUNACAK: Merge, Kalıcı Erişimler, RNG Koleksiyonu, Ekipman, Shard")
+				table.insert(lines, "SIFIRLANACAK: Binalar, Kaynak/Altın, Asker/İşçi, Yetenek Seviyeleri, Çağ, Kamplar, Kuleler, Fetih")
 				mergeBodyLabel.Text = table.concat(lines, "\n")
+
+				confirmMergeTitle.Text = string.format("Merge %d Onayı (Medeniyet Yenilenir)", nextM)
+				confirmMergeBody.Text = string.format(
+					"AÇILACAK KALICI İÇERİKLER:\n• %s\n\nKORUNACAK:\n• Merge (+1 → %d), Kalıcı Erişimler, RNG Koleksiyonu, Ekipmanlar, Parça (Shard)\n\nSIFIRLANACAK:\n• Binalar, Kaynaklar, Altın, Askerler, İşçiler, Yetenek Seviyeleri, Çağ, Kamplar, Kuleler, Fetihler",
+					unlocksStr,
+					nextM
+				)
+				confirmMergeBtn.Text = string.format("Onayla (Merge %d)", nextM)
+
 				if m.isUnknown then
 					startMergeBtn.Active = false
 					startMergeBtn.BackgroundColor3 = Color3.fromRGB(142, 68, 68)
@@ -2461,7 +2495,7 @@ local function applyState(st: any)
 				elseif m.canMerge then
 					startMergeBtn.Active = true
 					startMergeBtn.BackgroundColor3 = Color3.fromRGB(198, 136, 36)
-					startMergeBtn.Text = string.format("Merge Yap (%d → %d)", m.currentMerge or 0, m.nextMerge or 1)
+					startMergeBtn.Text = string.format("Merge Yap (%d → %d)", curM, nextM)
 				else
 					startMergeBtn.Active = false
 					startMergeBtn.BackgroundColor3 = Color3.fromRGB(72, 78, 92)

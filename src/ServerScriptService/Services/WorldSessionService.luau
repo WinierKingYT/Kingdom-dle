@@ -160,12 +160,16 @@ local function buildFreshCivilizationPayload(plotId: number?, targetWorldRunId: 
 		civilizationRunId = newCivId,
 		plotId = plotId,
 		age = 1,
-		resources = {
-			Wood = Config.STARTING_RESOURCES.Wood,
-			Stone = Config.STARTING_RESOURCES.Stone,
-			Food = Config.STARTING_RESOURCES.Food,
-			Gold = 0,
-		},
+		resources = (function()
+			local res: { [string]: number } = {}
+			for _, resId in ipairs(Config.CURRENCIES or { "Wood", "Stone", "Food", "Gold", "IronOre", "Iron" }) do
+				local rDef = Config.RESOURCES and Config.RESOURCES[resId]
+				res[resId] = if rDef and type(rDef.StartingAmount) == "number"
+					then rDef.StartingAmount
+					else (Config.STARTING_RESOURCES[resId] or 0)
+			end
+			return res
+		end)(),
 		passiveIncome = { fractionalGold = 0 },
 		buildings = {
 			{ definitionId = "House", buildingVariantId = "StandardHouse", gx = 5, gz = 7, level = 1 },

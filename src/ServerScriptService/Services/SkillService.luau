@@ -9,10 +9,15 @@ local SkillService = {}
 
 local playerSkills: { [number]: { [string]: number } } = {}
 local mergeCountProvider: ((Player) -> number)? = nil
+local ageProvider: ((Player) -> number)? = nil
 local onSkillUpgradedCallback: ((Player, string, number) -> ())? = nil
 
 function SkillService.SetMergeCountProvider(fn: ((Player) -> number)?)
 	mergeCountProvider = fn
+end
+
+function SkillService.SetAgeProvider(fn: ((Player) -> number)?)
+	ageProvider = fn
 end
 
 function SkillService.SetOnSkillUpgraded(fn: ((Player, string, number) -> ())?)
@@ -21,7 +26,16 @@ end
 
 local function checkUnlockRequirements(player: Player, def: any): (boolean, string?)
 	local req = def and def.unlockRequirements
-	if type(req) == "table" and type(req.minMerge) == "number" and req.minMerge > 0 then
+	if type(req) ~= "table" then
+		return true, nil
+	end
+	if type(req.minAge) == "number" and req.minAge > 1 then
+		local curAge = if ageProvider then ageProvider(player) else 1
+		if curAge < req.minAge then
+			return false, string.format("Çağ %d gerekli (Mevcut: Çağ %d)", req.minAge, curAge)
+		end
+	end
+	if type(req.minMerge) == "number" and req.minMerge > 0 then
 		local mergeCount = if mergeCountProvider then mergeCountProvider(player) else 0
 		if mergeCount < req.minMerge then
 			return false, string.format("Merge %d gerekli (Mevcut: %d)", req.minMerge, mergeCount)
@@ -35,8 +49,10 @@ local RESOURCE_LABELS = {
 	Stone = "Taş",
 	Food = "Gıda",
 	Gold = "Altın",
+	IronOre = "Demir Cevheri",
+	Iron = "Demir",
 }
-local RESOURCE_ORDER = { "Wood", "Stone", "Food", "Gold" }
+local RESOURCE_ORDER = Config.CURRENCIES or { "Wood", "Stone", "Food", "Gold", "IronOre", "Iron" }
 
 local function formatCostText(cost: { [string]: number }): string
 	local parts = {}

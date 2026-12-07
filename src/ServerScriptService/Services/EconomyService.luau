@@ -1,24 +1,30 @@
 -- ServerScriptService/Services/EconomyService.luau
--- Server-authoritative resource balances (Wood, Stone, Food, Gold), atomic multi-currency spending & validation (P2)
+-- Server-authoritative data-driven resource wallets (Wood, Stone, Food, Gold, IronOre, Iron), atomic multi-currency spending & validation (G7.0)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 
 local EconomyService = {}
 
-export type ResourceWallet = {
-	Wood: number,
-	Stone: number,
-	Food: number,
-	Gold: number,
-}
+export type ResourceWallet = { [string]: number }
 
-local VALID_CURRENCIES: { [string]: boolean } = {
-	Wood = true,
-	Stone = true,
-	Food = true,
-	Gold = true,
-}
+local VALID_CURRENCIES: { [string]: boolean } = {}
+local ORDERED_CURRENCIES: { string } = {}
+
+for _, cur in ipairs(Config.CURRENCIES or { "Wood", "Stone", "Food", "Gold" }) do
+	if not VALID_CURRENCIES[cur] then
+		VALID_CURRENCIES[cur] = true
+		table.insert(ORDERED_CURRENCIES, cur)
+	end
+end
+if type(Config.RESOURCES) == "table" then
+	for resId in pairs(Config.RESOURCES) do
+		if not VALID_CURRENCIES[resId] then
+			VALID_CURRENCIES[resId] = true
+			table.insert(ORDERED_CURRENCIES, resId)
+		end
+	end
+end
 
 local wallets: { [number]: ResourceWallet } = {}
 local lockedUsers: { [number]: boolean } = {}
@@ -50,24 +56,37 @@ local function validateCurrencyMap(tbl: any): boolean
 	return true
 end
 
+function EconomyService.IsValidResource(resourceId: any): boolean
+	return type(resourceId) == "string" and VALID_CURRENCIES[resourceId] == true
+end
+
+function EconomyService.GetOrderedResourceIds(): { string }
+	local out = {}
+	for _, id in ipairs(ORDERED_CURRENCIES) do
+		table.insert(out, id)
+	end
+	return out
+end
+
 function EconomyService.InitPlayer(player: Player, savedResources: any?)
 	lockedUsers[player.UserId] = nil
 	grantedRewards[player.UserId] = {}
+	local w: ResourceWallet = {}
 	if type(savedResources) == "table" then
-		wallets[player.UserId] = {
-			Wood = sanitizeStored(savedResources.Wood),
-			Stone = sanitizeStored(savedResources.Stone),
-			Food = sanitizeStored(savedResources.Food),
-			Gold = sanitizeStored(savedResources.Gold), -- Legacy saves without Gold safely load as 0
-		}
+		for _, resId in ipairs(ORDERED_CURRENCIES) do
+			-- Legacy saves missing Gold/IronOre/Iron safely default to 0
+			w[resId] = sanitizeStored(savedResources[resId])
+		end
 	else
-		wallets[player.UserId] = {
-			Wood = Config.STARTING_RESOURCES.Wood,
-			Stone = Config.STARTING_RESOURCES.Stone,
-			Food = Config.STARTING_RESOURCES.Food,
-			Gold = Config.STARTING_RESOURCES.Gold or 0,
-		}
+		for _, resId in ipairs(ORDERED_CURRENCIES) do
+			local resDef = Config.RESOURCES and Config.RESOURCES[resId]
+			local startAmt = if resDef and type(resDef.StartingAmount) == "number"
+				then resDef.StartingAmount
+				else (Config.STARTING_RESOURCES[resId] or 0)
+			w[resId] = sanitizeStored(startAmt)
+		end
 	end
+	wallets[player.UserId] = w
 end
 
 function EconomyService.CleanupPlayer(player: Player)
@@ -97,19 +116,29 @@ function EconomyService.RestoreWalletSnapshot(player: Player, snap: { [string]: 
 	if not w or type(snap) ~= "table" then
 		return
 	end
-	for k, v in pairs(snap) do
-		if VALID_CURRENCIES[k] and isFiniteNonNegative(v) then
-			(w :: any)[k] = math.floor(v)
+	for _, resId in ipairs(ORDERED_CURRENCIES) do
+		local v = snap[resId]
+		if isFiniteNonNegative(v) then
+			w[resId] = math.floor(v)
 		end
 	end
 end
 
 function EconomyService.GetResources(player: Player): ResourceWallet
 	local w = wallets[player.UserId]
-	if not w then
-		return { Wood = 0, Stone = 0, Food = 0, Gold = 0 }
+	local out: ResourceWallet = {}
+	for _, resId in ipairs(ORDERED_CURRENCIES) do
+		out[resId] = if w then (w[resId] or 0) else 0
 	end
-	return { Wood = w.Wood, Stone = w.Stone, Food = w.Food, Gold = w.Gold }
+	return out
+end
+
+function EconomyService.GetResource(player: Player, resourceId: string): number
+	if not VALID_CURRENCIES[resourceId] then
+		return 0
+	end
+	local w = wallets[player.UserId]
+	return if w then (w[resourceId] or 0) else 0
 end
 
 function EconomyService.CanAfford(player: Player, cost: { [string]: any }): boolean
@@ -124,26 +153,26 @@ function EconomyService.CanAfford(player: Player, cost: { [string]: any }): bool
 		return false
 	end
 	for k, amt in pairs(cost) do
-		if (w :: any)[k] < amt then
+		if (w[k] or 0) < amt then
 			return false
 		end
 	end
 	return true
 end
 
--- Strictly atomic multi-currency spend: rejects entire transaction if any currency is invalid or insufficient
+-- Strictly atomic multi-currency spend: rejects entire transaction if any currency is unknown, invalid, or insufficient
 function EconomyService.TrySpend(player: Player, cost: { [string]: any }): boolean
 	if not EconomyService.CanAfford(player, cost) then
 		return false
 	end
 	local w = wallets[player.UserId]
 	for k, amt in pairs(cost) do
-		(w :: any)[k] -= amt
+		w[k] = (w[k] or 0) - math.floor(amt)
 	end
 	return true
 end
 
--- Supports both legacy positional (player, wood, stone, food?, gold?) and table form (player, { Gold = 5 })
+-- Supports both legacy positional (player, wood, stone, food?, gold?) and generic map form (player, { IronOre = 5, Iron = 1 })
 function EconomyService.AddResources(player: Player, woodOrMap: any, stone: any?, food: any?, gold: any?): boolean
 	if lockedUsers[player.UserId] then
 		return false
@@ -158,7 +187,7 @@ function EconomyService.AddResources(player: Player, woodOrMap: any, stone: any?
 			return false
 		end
 		for k, amt in pairs(woodOrMap) do
-			(w :: any)[k] += amt
+			w[k] = (w[k] or 0) + math.floor(amt)
 		end
 		return true
 	end
@@ -170,34 +199,30 @@ function EconomyService.AddResources(player: Player, woodOrMap: any, stone: any?
 	if not (isFiniteNonNegative(dw) and isFiniteNonNegative(ds) and isFiniteNonNegative(df) and isFiniteNonNegative(dg)) then
 		return false
 	end
-	w.Wood += dw
-	w.Stone += ds
-	w.Food += df
-	w.Gold += dg
+	w.Wood = (w.Wood or 0) + math.floor(dw)
+	w.Stone = (w.Stone or 0) + math.floor(ds)
+	w.Food = (w.Food or 0) + math.floor(df)
+	w.Gold = (w.Gold or 0) + math.floor(dg)
 	return true
 end
 
-function EconomyService.AddGold(player: Player, amount: any): boolean
-	if not isFiniteNonNegative(amount) or amount == 0 then
+-- Idempotent one-time reward helper per player session (prevents duplicate camp/boss payouts)
+function EconomyService.GrantRewardOnce(player: Player, rewardKey: string, reward: { [string]: number }): boolean
+	if lockedUsers[player.UserId] then
 		return false
 	end
-	return EconomyService.AddResources(player, 0, 0, 0, amount)
-end
-
--- Duplicate-reward protection helper for one-time grants
-function EconomyService.TryGrantRewardOnce(player: Player, rewardId: any, resources: { [string]: any }): boolean
-	if type(rewardId) ~= "string" or rewardId == "" then
+	local granted = grantedRewards[player.UserId]
+	if not granted or granted[rewardKey] then
 		return false
 	end
-	local map = grantedRewards[player.UserId]
-	if not map or map[rewardId] then
+	if not validateCurrencyMap(reward) then
 		return false
 	end
-	if not EconomyService.AddResources(player, resources) then
-		return false
+	local ok = EconomyService.AddResources(player, reward)
+	if ok then
+		granted[rewardKey] = true
 	end
-	map[rewardId] = true
-	return true
+	return ok
 end
 
 return EconomyService

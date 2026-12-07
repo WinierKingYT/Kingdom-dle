@@ -799,6 +799,11 @@ function BuildingService.TryPlaceWorldCamp(player: Player, definitionId: any, wo
 		return false, "Bu yapı üretim kampı olarak kurulamaz", nil
 	end
 
+	local unlockOk, unlockReason = BuildingService.CheckUnlockAccess(player, def)
+	if not unlockOk then
+		return false, unlockReason, nil
+	end
+
 	local varOk, varErr, chosenVarId = validateBuildingVariantForPlace(player, definitionId, variantId)
 	if not varOk then
 		return false, varErr, nil
@@ -886,26 +891,50 @@ function BuildingService.IsCampProductionBlockedByThreat(camp: CampRecord?): boo
 end
 
 local mergeCountProvider: ((Player) -> number)? = nil
+local ageProvider: ((Player) -> number)? = nil
 
 function BuildingService.SetMergeCountProvider(fn: ((Player) -> number)?)
 	mergeCountProvider = fn
 end
 
--- W5 / W6.1 / M1 Unified server-side unlock check (reads persistent MergeCount; Studio test bypass strictly isolated)
+function BuildingService.SetAgeProvider(fn: ((Player) -> number)?)
+	ageProvider = fn
+end
+
+function BuildingService.GetBuildingCountAtMinLevel(player: Player, definitionId: string, minLevel: number?): number
+	local minLv = tonumber(minLevel) or 1
+	local count = 0
+	for _, b in ipairs(playerBuildings[player.UserId] or {}) do
+		if b.definitionId == definitionId and (b.level or 1) >= minLv then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- W5 / W6.1 / M1 / G7.0 Unified server-side unlock check (enforces BOTH MinAge AND MinMerge when defined)
 function BuildingService.CheckUnlockAccess(player: Player, def: any): (boolean, string?)
 	local req = def and def.unlockRequirements
-	if type(req) == "table" and type(req.minMerge) == "number" and req.minMerge > 0 then
+	if type(req) ~= "table" then
+		return true, nil
+	end
+	if type(req.minAge) == "number" and req.minAge > 1 then
+		local curAge = if ageProvider then ageProvider(player) else 1
+		if curAge < req.minAge then
+			return false, string.format("Bu içerik için Çağ %d gerekli (Mevcut: Çağ %d)", req.minAge, curAge)
+		end
+	end
+	if type(req.minMerge) == "number" and req.minMerge > 0 then
 		local mergeCount = if mergeCountProvider then mergeCountProvider(player) else 0
-		if mergeCount >= req.minMerge then
-			return true, nil
+		if mergeCount < req.minMerge then
+			if RunService:IsStudio() and Config.PROTOTYPE_ACCESS and Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS == true then
+				return true, nil
+			end
+			if def.id == "ArcherTower" and Config.PROTOTYPE_ACCESS and Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER == true then
+				return true, nil
+			end
+			return false, string.format("Bu içerik için Merge %d gerekli (Mevcut: %d)", req.minMerge, mergeCount)
 		end
-		if RunService:IsStudio() and Config.PROTOTYPE_ACCESS and Config.PROTOTYPE_ACCESS.STUDIO_TEST_UNLOCK_BYPASS == true then
-			return true, nil
-		end
-		if def.id == "ArcherTower" and Config.PROTOTYPE_ACCESS and Config.PROTOTYPE_ACCESS.ALLOW_ARCHER_TOWER == true then
-			return true, nil
-		end
-		return false, string.format("Bu içerik için Merge %d gerekli (Mevcut: %d)", req.minMerge, mergeCount)
 	end
 	return true, nil
 end

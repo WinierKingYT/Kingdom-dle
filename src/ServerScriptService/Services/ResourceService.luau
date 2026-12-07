@@ -36,6 +36,16 @@ local pendingRespawns = 0
 local pendingByRegion: { [string]: number } = {}
 local replLoopStarted = false
 local nextSeq = 100
+local ageProvider: ((Player) -> number)? = nil
+local mergeCountProvider: ((Player) -> number)? = nil
+
+function ResourceService.SetAgeProvider(fn: ((Player) -> number)?)
+	ageProvider = fn
+end
+
+function ResourceService.SetMergeCountProvider(fn: ((Player) -> number)?)
+	mergeCountProvider = fn
+end
 
 function ResourceService.IsOnProtectedRoad(pos: Vector3): boolean
 	for _, r in ipairs(Config.PROTECTED_ROADS) do
@@ -447,8 +457,46 @@ function ResourceService.GetNode(nodeId: any): ResourceNode?
 	return nil
 end
 
+local function checkUnlockReq(player: Player, req: any): boolean
+	if type(req) ~= "table" then
+		return true
+	end
+	if type(req.minAge) == "number" and req.minAge > 1 then
+		local curAge = if ageProvider then ageProvider(player) else 1
+		if curAge < req.minAge then
+			return false
+		end
+	end
+	if type(req.minMerge) == "number" and req.minMerge > 0 then
+		local curMerge = if mergeCountProvider then mergeCountProvider(player) else 0
+		if curMerge < req.minMerge then
+			return false
+		end
+	end
+	return true
+end
+
+function ResourceService.CanPlayerAccessResourceType(player: Player, resourceType: string): boolean
+	local resDef = Config.RESOURCES and Config.RESOURCES[resourceType]
+	if resDef and not checkUnlockReq(player, resDef.UnlockRequirements) then
+		return false
+	end
+	return true
+end
+
 function ResourceService.CanPlayerAccess(player: Player, node: ResourceNode?): boolean
 	if not node or not node.active then
+		return false
+	end
+	local nodeTypeDef = Config.RESOURCE_TYPES and Config.RESOURCE_TYPES[node.defId]
+	if nodeTypeDef and not checkUnlockReq(player, nodeTypeDef.unlockRequirements) then
+		return false
+	end
+	local regDef = Config.REGIONS and Config.REGIONS[node.regionId]
+	if regDef and not checkUnlockReq(player, regDef.unlockRequirements) then
+		return false
+	end
+	if not ResourceService.CanPlayerAccessResourceType(player, node.resourceType) then
 		return false
 	end
 	if node.accessPolicy == "Shared" then

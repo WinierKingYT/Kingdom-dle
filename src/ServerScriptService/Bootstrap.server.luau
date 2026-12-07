@@ -97,12 +97,17 @@ ResourceService.InitAllPlots()
 ResourceService.InitSharedRegions()
 CombatService.Init()
 BuildingService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
+BuildingService.SetAgeProvider(PlayerStateService.GetAge)
 BuildingService.SetHasContentProvider(RNGService.HasContent)
 SkillService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
+SkillService.SetAgeProvider(PlayerStateService.GetAge)
 SkillService.SetOnSkillUpgraded(function(p: Player)
 	CombatService.RefreshSoldierStats(p)
 end)
 RNGService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
+RNGService.SetAgeProvider(PlayerStateService.GetAge)
+ResourceService.SetAgeProvider(PlayerStateService.GetAge)
+ResourceService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
 RNGService.SetCivGenProvider(PlayerStateService.GetCivGeneration)
 RNGService.SetCivRunIdProvider(function(p: Player): string?
 	local meta = PlayerStateService.GetActiveCivilizationMeta(p)
@@ -283,6 +288,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		popCap = BuildingService.GetPopulationCapacity(player),
 		age = age,
 		ageName = ageDef.name,
+		nextAge = PlayerStateService.EvaluateNextAge(player),
 		workers = workers,
 		camps = campList,
 		defenses = defenseList,
@@ -709,10 +715,10 @@ recruitWorkerFunc.OnServerInvoke = function(player: Player, variantId: any?)
 	return { ok = ok, reason = reason, state = state }
 end
 
-advanceAgeFunc.OnServerInvoke = function(player: Player)
+advanceAgeFunc.OnServerInvoke = function(player: Player, expectedCurrentAge: any?, expectedSourceCivId: any?)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
-	local ok, reason = PlayerStateService.TryAdvanceAge(player)
+	local ok, reason = PlayerStateService.TryAdvanceAge(player, expectedCurrentAge, expectedSourceCivId)
 	local state = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, state)

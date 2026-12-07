@@ -31,6 +31,7 @@ for _, cur in ipairs(Config.CURRENCIES) do
 end
 
 local mergeCountProvider: ((Player) -> number)? = nil
+local ageProvider: ((Player) -> number)? = nil
 local sessionGuardProvider: ((Player) -> (boolean, string?))? = nil
 local civGenProvider: ((Player) -> number)? = nil
 local civRunIdProvider: ((Player) -> string?)? = nil
@@ -38,6 +39,10 @@ local studioFaultInjector: ((string, Player) -> ())? = nil
 
 function RNGService.SetMergeCountProvider(fn: ((Player) -> number)?)
 	mergeCountProvider = fn
+end
+
+function RNGService.SetAgeProvider(fn: ((Player) -> number)?)
+	ageProvider = fn
 end
 
 function RNGService.SetSessionGuardProvider(fn: ((Player) -> (boolean, string?))?)
@@ -99,7 +104,16 @@ end
 
 local function checkContentUnlock(player: Player, def: any): (boolean, string?)
 	local req = def and def.unlockRequirements
-	if type(req) == "table" and type(req.minMerge) == "number" and req.minMerge > 0 then
+	if type(req) ~= "table" then
+		return true, nil
+	end
+	if type(req.minAge) == "number" and req.minAge > 1 then
+		local curAge = if ageProvider then ageProvider(player) else 1
+		if curAge < req.minAge then
+			return false, string.format("Bu içerik için Çağ %d gerekli (Mevcut: Çağ %d)", req.minAge, curAge)
+		end
+	end
+	if type(req.minMerge) == "number" and req.minMerge > 0 then
 		local mergeCount = if mergeCountProvider then mergeCountProvider(player) else 0
 		if mergeCount < req.minMerge then
 			return false, string.format("Bu içerik için Merge %d gerekli (Mevcut: %d)", req.minMerge, mergeCount)

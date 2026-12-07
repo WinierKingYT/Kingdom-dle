@@ -37,13 +37,87 @@ Config.CAMERA = {
 	PAN_BOUNDS = Config.WORLD_BOUNDS,
 }
 
-Config.CURRENCIES = { "Wood", "Stone", "Food", "Gold" }
+-- G7.0 Data-Driven Resource Catalog (all new resources belong to ActiveCivilization; offline Gold/depletable/processed OFF)
+Config.RESOURCES = {
+	Wood = {
+		ResourceId = "Wood",
+		DisplayName = "Odun",
+		Category = "Raw",
+		Gatherable = true,
+		Tradeable = true,
+		UnlockRequirements = { minAge = 1 },
+		StartingAmount = 60,
+		OfflinePolicy = "DepletableDisabled",
+		order = 1,
+	},
+	Stone = {
+		ResourceId = "Stone",
+		DisplayName = "Taş",
+		Category = "Raw",
+		Gatherable = true,
+		Tradeable = true,
+		UnlockRequirements = { minAge = 1 },
+		StartingAmount = 20,
+		OfflinePolicy = "DepletableDisabled",
+		order = 2,
+	},
+	Food = {
+		ResourceId = "Food",
+		DisplayName = "Gıda",
+		Category = "Raw",
+		Gatherable = true,
+		Tradeable = true,
+		UnlockRequirements = { minAge = 1 },
+		StartingAmount = 40,
+		OfflinePolicy = "NonDepletableAllowed",
+		order = 3,
+	},
+	Gold = {
+		ResourceId = "Gold",
+		DisplayName = "Altın",
+		Category = "Currency",
+		Gatherable = false,
+		Tradeable = false,
+		UnlockRequirements = { minAge = 1 },
+		StartingAmount = 0,
+		OfflinePolicy = "Disabled",
+		order = 4,
+	},
+	IronOre = {
+		ResourceId = "IronOre",
+		DisplayName = "Demir Cevheri",
+		Category = "Raw",
+		Gatherable = true,
+		Tradeable = true,
+		UnlockRequirements = { minAge = 3 },
+		StartingAmount = 0,
+		OfflinePolicy = "DepletableDisabled",
+		order = 5,
+		provisional = true,
+	},
+	Iron = {
+		ResourceId = "Iron",
+		DisplayName = "Demir",
+		Category = "Processed",
+		Gatherable = false,
+		Tradeable = true,
+		UnlockRequirements = { minAge = 3 },
+		StartingAmount = 0,
+		OfflinePolicy = "Disabled",
+		order = 6,
+		provisional = true,
+	},
+}
+
+Config.CURRENCIES = { "Wood", "Stone", "Food", "Gold", "IronOre", "Iron" }
 
 Config.STARTING_RESOURCES = {
 	Wood = 60,
 	Stone = 20,
 	Food = 40,
 	Gold = 0,
+	IronOre = 0,
+	Iron = 0,
 }
 
 Config.PASSIVE_INCOME = {
@@ -437,8 +511,13 @@ Config.AGES = {
 	[2] = {
 		id = 2,
 		name = "Krallık Çağı",
+		requiredCurrentAge = 1,
 		cost = { Wood = 120, Stone = 60, Food = 60 },
 		minHouses = 2,
+		requirements = {
+			minCurrentAge = 1,
+			minHouses = 2,
+		},
 	},
 }
 

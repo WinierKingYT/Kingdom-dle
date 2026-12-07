@@ -244,8 +244,10 @@ local function ensureCivDefaults(civ: any, fallbackWorldId: string, fallbackSave
 	end
 	civ.age = math.clamp(math.floor(tonumber(civ.age) or 1), 1, #Config.AGES)
 	if type(civ.resources) == "table" then
-		if type(civ.resources.Gold) ~= "number" then
-			civ.resources.Gold = 0
+		for _, resId in ipairs(Config.CURRENCIES or { "Wood", "Stone", "Food", "Gold", "IronOre", "Iron" }) do
+			if type(civ.resources[resId]) ~= "number" then
+				civ.resources[resId] = 0
+			end
 		end
 	end
 	civ.passiveIncome = if type(civ.passiveIncome) == "table" then civ.passiveIncome else { fractionalGold = 0 }
@@ -1099,12 +1101,16 @@ local function buildActiveCivilizationPayload(player: Player, now: number)
 		meta.plotId = plot.plotId
 	end
 
+	local resPayload: { [string]: number } = {}
+	for _, resId in ipairs(Config.CURRENCIES or { "Wood", "Stone", "Food", "Gold", "IronOre", "Iron" }) do
+		resPayload[resId] = tonumber(resSnap[resId]) or 0
+	end
 	return {
 		worldRunId = meta.worldRunId,
 		civilizationRunId = meta.civilizationRunId,
 		plotId = meta.plotId,
 		age = playerAges[userId] or 1,
-		resources = { Wood = resSnap.Wood, Stone = resSnap.Stone, Food = resSnap.Food, Gold = resSnap.Gold },
+		resources = resPayload,
 		passiveIncome = PassiveIncomeService.Serialize(player),
 		buildings = BuildingService.SerializeBuildings(player),
 		camps = BuildingService.SerializeCamps(player),
@@ -1520,22 +1526,130 @@ function PlayerStateService.CleanupPlayer(player: Player)
 	saveInProgress[player.UserId] = nil
 end
 
-function PlayerStateService.TryAdvanceAge(player: Player): (boolean, string?)
-	if not PlayerStateService.IsSessionActive(player) then
-		return false, "Kayıt oturumu aktif değil"
-	end
+-- G7.0 Data-Driven Next Age Evaluation (checks current age, buildings/levels, placed camps, skills, optional minMerge & cost)
+function PlayerStateService.EvaluateNextAge(player: Player)
 	local currentAge = PlayerStateService.GetAge(player)
 	local nextAgeDef = Config.AGES[currentAge + 1]
+	local meta = activeCivMeta[player.UserId]
 	if not nextAgeDef then
+		return {
+			currentAge = currentAge,
+			nextAge = nil,
+			nextAgeName = nil,
+			maxAgeReached = true,
+			requirements = {},
+			allMet = false,
+			canAdvance = false,
+			cost = {},
+			civilizationRunId = meta and meta.civilizationRunId or nil,
+		}
+	end
+
+	local req = nextAgeDef.requirements or {}
+	local items = {}
+	local allMet = true
+	local firstMissing: string? = nil
+
+	local function addReq(id: string, label: string, cur: any, target: any, met: boolean)
+		table.insert(items, { id = id, label = label, current = cur, target = target, met = met })
+		if not met then
+			allMet = false
+			if not firstMissing then
+				firstMissing = label
+			end
+		end
+	end
+
+	local reqCurAge = req.minCurrentAge or nextAgeDef.requiredCurrentAge or (nextAgeDef.id - 1)
+	addReq("CurrentAge", string.format("Mevcut Çağ %d", reqCurAge), currentAge, reqCurAge, currentAge >= reqCurAge)
+
+	if type(req.minMerge) == "number" and req.minMerge > 0 then
+		local curMerge = PlayerStateService.GetMergeCount(player)
+		addReq("MinMerge", string.format("En az Merge %d (%d/%d)", req.minMerge, curMerge, req.minMerge), curMerge, req.minMerge, curMerge >= req.minMerge)
+	end
+
+	local minHouses = req.minHouses or nextAgeDef.minHouses
+	if type(minHouses) == "number" and minHouses > 0 then
+		local hc = BuildingService.GetHouseCount(player)
+		addReq("Houses", string.format("En az %d Ev (%d/%d)", minHouses, hc, minHouses), hc, minHouses, hc >= minHouses)
+	end
+
+	for _, bReq in ipairs(req.requiredBuildings or {}) do
+		local minC = tonumber(bReq.minCount) or 1
+		local minLv = tonumber(bReq.minLevel) or 1
+		local cnt = BuildingService.GetBuildingCountAtMinLevel(player, bReq.id, minLv)
+		local bDef = Config.BUILDINGS[bReq.id]
+		local bName = if bDef then bDef.name else bReq.id
+		local lbl = if minLv > 1
+			then string.format("En az %d %s Lv.%d (%d/%d)", minC, bName, minLv, cnt, minC)
+			else string.format("En az %d %s (%d/%d)", minC, bName, cnt, minC)
+		addReq("Building_" .. bReq.id, lbl, cnt, minC, cnt >= minC)
+	end
+
+	for _, cReq in ipairs(req.minPlacedCampsByType or {}) do
+		local minC = tonumber(cReq.minCount) or 1
+		local cnt = BuildingService.GetPlacedCampCountByType(player, cReq.id)
+		local cDef = Config.BUILDINGS[cReq.id]
+		local cName = if cDef then cDef.name else cReq.id
+		addReq("Camp_" .. cReq.id, string.format("En az %d %s (%d/%d)", minC, cName, cnt, minC), cnt, minC, cnt >= minC)
+	end
+
+	for _, sReq in ipairs(req.requiredSkills or {}) do
+		local minLv = tonumber(sReq.minLevel) or 1
+		local lv = SkillService.GetLevel(player, sReq.id)
+		local sDef = Config.SKILLS[sReq.id]
+		local sName = if sDef then sDef.displayName else sReq.id
+		addReq("Skill_" .. sReq.id, string.format("%s Lv.%d (%d/%d)", sName, minLv, lv, minLv), lv, minLv, lv >= minLv)
+	end
+
+	local affordable = if type(nextAgeDef.cost) == "table" then EconomyService.CanAfford(player, nextAgeDef.cost) else true
+	return {
+		currentAge = currentAge,
+		nextAge = nextAgeDef.id,
+		nextAgeName = nextAgeDef.name,
+		maxAgeReached = false,
+		requirements = items,
+		allMet = allMet,
+		firstMissing = firstMissing,
+		affordable = affordable,
+		canAdvance = allMet and affordable,
+		cost = nextAgeDef.cost or {},
+		unlocks = nextAgeDef.unlocks,
+		civilizationRunId = meta and meta.civilizationRunId or nil,
+	}
+end
+
+function PlayerStateService.TryAdvanceAge(player: Player, expectedCurrentAge: any?, expectedSourceCivId: any?): (boolean, string?)
+	if not PlayerStateService.IsSessionActive(player) or PlayerStateService.IsTransitionUnknown(player) then
+		return false, "Kayıt oturumu aktif değil"
+	end
+	if EconomyService.IsLocked(player) then
+		return false, "Oturum kilitli; çağ atlanamaz"
+	end
+	local currentAge = PlayerStateService.GetAge(player)
+	-- G7.0 Duplicate / stale age advance protection
+	if expectedCurrentAge ~= nil then
+		if type(expectedCurrentAge) ~= "number" or expectedCurrentAge ~= currentAge then
+			return false, string.format("Eski veya mükerrer çağ atlama isteği reddedildi (Mevcut: Çağ %d)", currentAge)
+		end
+	end
+	if expectedSourceCivId ~= nil then
+		local meta = activeCivMeta[player.UserId]
+		if type(expectedSourceCivId) ~= "string" or not meta or expectedSourceCivId ~= meta.civilizationRunId then
+			return false, "Eski medeniyete ait çağ atlama isteği reddedildi"
+		end
+	end
+
+	local eval = PlayerStateService.EvaluateNextAge(player)
+	if eval.maxAgeReached or not eval.nextAge then
 		return false, "Zaten son çağdasın"
 	end
-
-	local houseCount = BuildingService.GetHouseCount(player)
-	if houseCount < (nextAgeDef.minHouses or 0) then
-		return false, string.format("En az %d Ev gerekli (Mevcut: %d)", nextAgeDef.minHouses, houseCount)
+	if not eval.allMet then
+		return false, "Eksik çağ gereksinimi: " .. tostring(eval.firstMissing or "Gereksinimler tamamlanmadı")
 	end
 
-	if not EconomyService.TrySpend(player, nextAgeDef.cost) then
+	local nextAgeDef = Config.AGES[eval.nextAge]
+	if not EconomyService.TrySpend(player, nextAgeDef.cost or {}) then
 		return false, "Çağ atlamak için yetersiz kaynak"
 	end
 

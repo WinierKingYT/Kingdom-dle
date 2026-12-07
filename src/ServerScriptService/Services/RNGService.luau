@@ -201,6 +201,8 @@ function RNGService.InitPlayer(player: Player, savedRNG: any?)
 		LeatherArmor = true,
 		VillageKing = true,
 		StandardWorker = true,
+		StandardInfantry = true,
+		StandardCavalry = true,
 	}
 	local active = "Standard"
 	local activeKing = "VillageKing"
@@ -289,7 +291,15 @@ function RNGService.GetSummary(player: Player)
 	local st = playerStates[player.UserId]
 	if not st then
 		return {
-			collection = { Standard = true, WoodenSword = true, LeatherArmor = true, VillageKing = true, StandardWorker = true },
+			collection = {
+				Standard = true,
+				WoodenSword = true,
+				LeatherArmor = true,
+				VillageKing = true,
+				StandardWorker = true,
+				StandardInfantry = true,
+				StandardCavalry = true,
+			},
 			activeVariant = "Standard",
 			activeKing = "VillageKing",
 			equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },

@@ -1123,59 +1123,90 @@ armyStatusLabel.TextColor3 = Color3.fromRGB(240, 244, 250)
 armyStatusLabel.Text = "Piyade: 0 · Okçu: 0 | Kamp: 120/120"
 armyStatusLabel.Parent = armyPanel
 
+local INFANTRY_VARIANT_ORDER = { "StandardInfantry", "ShieldGuard", "Berserker", "EliteInfantry", "RoyalKnight" }
+local CAVALRY_VARIANT_ORDER = { "StandardCavalry", "ScoutCavalry", "HeavyCavalry", "AssaultCavalry", "RoyalCavalry" }
+local selectedInfantryVariantId = "StandardInfantry"
+local selectedCavalryVariantId = "StandardCavalry"
+
+local infVarBtn = Instance.new("TextButton")
+infVarBtn.Name = "InfantryVariantSelectButton"
+infVarBtn.Size = UDim2.new(1, -16, 0, 26)
+infVarBtn.Position = UDim2.new(0, 8, 0, 54)
+infVarBtn.BackgroundColor3 = Color3.fromRGB(58, 52, 74)
+infVarBtn.TextColor3 = Color3.fromRGB(240, 244, 255)
+infVarBtn.Font = Enum.Font.GothamBold
+infVarBtn.TextSize = 11
+infVarBtn.Text = "Piyade Türü: Standart Piyade (Değiştir)"
+infVarBtn.Parent = armyPanel
+addCorner(infVarBtn, 6)
+
 local trainBtn = Instance.new("TextButton")
 trainBtn.Name = "TrainInfantryButton"
-trainBtn.Size = UDim2.new(1, -16, 0, 38)
-trainBtn.Position = UDim2.new(0, 8, 0, 56)
+trainBtn.Size = UDim2.new(1, -16, 0, 34)
+trainBtn.Position = UDim2.new(0, 8, 0, 84)
 trainBtn.BackgroundColor3 = Color3.fromRGB(186, 62, 62)
 trainBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 trainBtn.Font = Enum.Font.GothamBold
-trainBtn.TextSize = 13
+trainBtn.TextSize = 12
 trainBtn.Text = "+ Piyade Eğit (10 Odun, 25 Gıda)"
 trainBtn.Parent = armyPanel
 addCorner(trainBtn, 8)
 
+local cavVarBtn = Instance.new("TextButton")
+cavVarBtn.Name = "CavalryVariantSelectButton"
+cavVarBtn.Size = UDim2.new(1, -16, 0, 26)
+cavVarBtn.Position = UDim2.new(0, 8, 0, 122)
+cavVarBtn.BackgroundColor3 = Color3.fromRGB(68, 58, 44)
+cavVarBtn.TextColor3 = Color3.fromRGB(244, 240, 224)
+cavVarBtn.Font = Enum.Font.GothamBold
+cavVarBtn.TextSize = 11
+cavVarBtn.Text = "Süvari Türü: Standart Süvari (Değiştir)"
+cavVarBtn.Parent = armyPanel
+addCorner(cavVarBtn, 6)
+
 local trainCavalryBtn = Instance.new("TextButton")
 trainCavalryBtn.Name = "TrainCavalryButton"
-trainCavalryBtn.Size = UDim2.new(1, -16, 0, 38)
-trainCavalryBtn.Position = UDim2.new(0, 8, 0, 100)
+trainCavalryBtn.Size = UDim2.new(1, -16, 0, 34)
+trainCavalryBtn.Position = UDim2.new(0, 8, 0, 152)
 trainCavalryBtn.BackgroundColor3 = Color3.fromRGB(178, 128, 42)
 trainCavalryBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 trainCavalryBtn.Font = Enum.Font.GothamBold
-trainCavalryBtn.TextSize = 12
+trainCavalryBtn.TextSize = 11
 trainCavalryBtn.Text = "+ Süvari Eğit (60 Odun, 60 Gıda · Merge 1)"
 trainCavalryBtn.Parent = armyPanel
 addCorner(trainCavalryBtn, 8)
 trainCavalryBtn.Activated:Connect(function()
-	local ok, res = pcall(function() return trainSoldierFunc:InvokeServer("Cavalry") end)
-	feedbackEvent:Fire({ ok = ok and res and res.ok, text = if ok and res and res.ok then "Süvari eğitildi!" else ((res and res.reason) or "Süvari eğitilemedi") })
+	local vid = selectedCavalryVariantId
+	local vDef = ContentCatalog.SOLDIER_VARIANTS[vid]
+	local ok, res = pcall(function() return trainSoldierFunc:InvokeServer("Cavalry", vid) end)
+	feedbackEvent:Fire({ ok = ok and res and res.ok, text = if ok and res and res.ok then ((vDef and vDef.displayName or "Süvari") .. " eğitildi!") else ((res and res.reason) or "Süvari eğitilemedi") })
 end)
 
 local trainArcherBtn = Instance.new("TextButton")
 trainArcherBtn.Name = "TrainArcherButton"
-trainArcherBtn.Size = UDim2.new(1, -16, 0, 38)
-trainArcherBtn.Position = UDim2.new(0, 8, 0, 144)
+trainArcherBtn.Size = UDim2.new(1, -16, 0, 34)
+trainArcherBtn.Position = UDim2.new(0, 8, 0, 192)
 trainArcherBtn.BackgroundColor3 = Color3.fromRGB(54, 148, 86)
 trainArcherBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 trainArcherBtn.Font = Enum.Font.GothamBold
-trainArcherBtn.TextSize = 12
+trainArcherBtn.TextSize = 11
 trainArcherBtn.Text = "+ Okçu Eğit (20 Odun, 20 Gıda · Merge 2)"
 trainArcherBtn.Parent = armyPanel
 addCorner(trainArcherBtn, 8)
 
 local attackBtn = Instance.new("TextButton")
 attackBtn.Name = "AttackCampButton"
-attackBtn.Size = UDim2.new(1, -16, 0, 42)
-attackBtn.Position = UDim2.new(0, 8, 0, 190)
+attackBtn.Size = UDim2.new(1, -16, 0, 38)
+attackBtn.Position = UDim2.new(0, 8, 0, 232)
 attackBtn.BackgroundColor3 = Color3.fromRGB(214, 104, 38)
 attackBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 attackBtn.Font = Enum.Font.GothamBold
-attackBtn.TextSize = 14
+attackBtn.TextSize = 13
 attackBtn.Text = "Haydut Kampına Saldır"
 attackBtn.Parent = armyPanel
 addCorner(attackBtn, 8)
-armyPanel.Size = UDim2.new(0, 290, 0, 242)
-armyPanel.Position = UDim2.new(1, -302, 1, -308)
+armyPanel.Size = UDim2.new(0, 304, 0, 278)
+armyPanel.Position = UDim2.new(1, -316, 1, -344)
 
 local ageBtn = Instance.new("TextButton")
 ageBtn.Name = "AdvanceAgeButton"
@@ -1719,12 +1750,90 @@ barracksBtn.Activated:Connect(function()
 	infoLabel.Text = "İnşaat modu: Kışla yerleştirmek için boş bir hücreye tıkla"
 end)
 
+local function getOwnedSoldierVariants(orderList: { string }, defaultId: string): { string }
+	local col = currentState.rng and currentState.rng.collection or {}
+	local owned = {}
+	for _, vid in ipairs(orderList) do
+		if vid == defaultId or col[vid] == true then
+			table.insert(owned, vid)
+		end
+	end
+	if #owned == 0 then
+		table.insert(owned, defaultId)
+	end
+	return owned
+end
+
+local function computeScaledSoldierCostText(unitType: string, variantId: string): string
+	local base = Config.SOLDIER_TYPES[unitType]
+	if not base or type(base.cost) ~= "table" then return "" end
+	local keepId = currentState.rng and currentState.rng.activeVariant or "Standard"
+	local keepDef = Config.RNG.KEEP_VARIANTS[keepId] or Config.RNG.KEEP_VARIANTS.Standard
+	local keepMult = (keepDef and keepDef.modifiers and keepDef.modifiers.soldierCostMult) or 1.0
+	local vDef = ContentCatalog.SOLDIER_VARIANTS[variantId]
+	local varMult = (vDef and vDef.trainingCostMultiplier) or 1.0
+	local scaled: { [string]: number } = {}
+	for k, v in pairs(base.cost) do
+		if type(v) == "number" and v > 0 then
+			scaled[k] = math.max(1, math.round(v * keepMult * varMult))
+		end
+	end
+	return formatUpgradeCost(scaled)
+end
+
+local function refreshSoldierVariantUI()
+	local ownedInf = getOwnedSoldierVariants(INFANTRY_VARIANT_ORDER, "StandardInfantry")
+	local infValid = false
+	for _, vid in ipairs(ownedInf) do if vid == selectedInfantryVariantId then infValid = true; break end end
+	if not infValid then selectedInfantryVariantId = "StandardInfantry" end
+	local infDef = ContentCatalog.SOLDIER_VARIANTS[selectedInfantryVariantId] or ContentCatalog.SOLDIER_VARIANTS.StandardInfantry
+	infVarBtn.Text = string.format("Piyade: %s (%d Sahip · Değiştir)", infDef.displayName or infDef.name, #ownedInf)
+	trainBtn.Text = string.format("+ %s Eğit (%s)", infDef.shortName or infDef.name, computeScaledSoldierCostText("Infantry", selectedInfantryVariantId))
+
+	local ownedCav = getOwnedSoldierVariants(CAVALRY_VARIANT_ORDER, "StandardCavalry")
+	local cavValid = false
+	for _, vid in ipairs(ownedCav) do if vid == selectedCavalryVariantId then cavValid = true; break end end
+	if not cavValid then selectedCavalryVariantId = "StandardCavalry" end
+	local cavDef = ContentCatalog.SOLDIER_VARIANTS[selectedCavalryVariantId] or ContentCatalog.SOLDIER_VARIANTS.StandardCavalry
+	cavVarBtn.Text = string.format("Süvari: %s (%d Sahip · Değiştir)", cavDef.displayName or cavDef.name, #ownedCav)
+end
+
+infVarBtn.Activated:Connect(function()
+	local owned = getOwnedSoldierVariants(INFANTRY_VARIANT_ORDER, "StandardInfantry")
+	if #owned <= 1 then
+		feedbackEvent:Fire({ ok = true, text = "Koleksiyon > Askerler > Piyade sekmesinden yeni varyant açabilirsin" })
+		return
+	end
+	local nextIdx = 1
+	for i, vid in ipairs(owned) do
+		if vid == selectedInfantryVariantId then nextIdx = (i % #owned) + 1; break end
+	end
+	selectedInfantryVariantId = owned[nextIdx]
+	refreshSoldierVariantUI()
+end)
+
+cavVarBtn.Activated:Connect(function()
+	local owned = getOwnedSoldierVariants(CAVALRY_VARIANT_ORDER, "StandardCavalry")
+	if #owned <= 1 then
+		feedbackEvent:Fire({ ok = true, text = "Koleksiyon > Askerler > Süvari sekmesinden (Merge 1) yeni varyant açabilirsin" })
+		return
+	end
+	local nextIdx = 1
+	for i, vid in ipairs(owned) do
+		if vid == selectedCavalryVariantId then nextIdx = (i % #owned) + 1; break end
+	end
+	selectedCavalryVariantId = owned[nextIdx]
+	refreshSoldierVariantUI()
+end)
+
 trainBtn.Activated:Connect(function()
+	local vid = selectedInfantryVariantId
+	local vDef = ContentCatalog.SOLDIER_VARIANTS[vid]
 	local ok, res = pcall(function()
-		return trainSoldierFunc:InvokeServer("Infantry")
+		return trainSoldierFunc:InvokeServer("Infantry", vid)
 	end)
 	if ok and res and res.ok then
-		feedbackEvent:Fire({ ok = true, text = "Yeni Piyade eğitildi!" })
+		feedbackEvent:Fire({ ok = true, text = (vDef and vDef.displayName or "Piyade") .. " eğitildi!" })
 	else
 		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Piyade eğitilemedi" })
 	end
@@ -2072,6 +2181,7 @@ local function applyState(st: any)
 		end
 		refreshTopBar()
 		refreshWorkerRecruitUI()
+		refreshSoldierVariantUI()
 		refreshWorkerList()
 		collectionWidget.Refresh(currentState)
 		if st.rng then
@@ -2146,8 +2256,9 @@ local function applyState(st: any)
 				trainCavalryBtn.BackgroundColor3 = Color3.fromRGB(112, 86, 48)
 				trainCavalryBtn.Text = "Süvari · Ahır Gerekli (60O, 60G)"
 			else
+				local cavDef = ContentCatalog.SOLDIER_VARIANTS[selectedCavalryVariantId] or ContentCatalog.SOLDIER_VARIANTS.StandardCavalry
 				trainCavalryBtn.BackgroundColor3 = Color3.fromRGB(178, 128, 42)
-				trainCavalryBtn.Text = "+ Süvari Eğit (60 Odun, 60 Gıda)"
+				trainCavalryBtn.Text = string.format("+ %s Eğit (%s)", cavDef.shortName or "Süvari", computeScaledSoldierCostText("Cavalry", selectedCavalryVariantId))
 			end
 			if curM < 2 then
 				trainArcherBtn.BackgroundColor3 = Color3.fromRGB(64, 68, 78)

@@ -76,7 +76,15 @@ end
 
 local function defaultRNGData()
 	return {
-		collection = { Standard = true, WoodenSword = true, LeatherArmor = true, VillageKing = true, StandardWorker = true },
+		collection = {
+			Standard = true,
+			WoodenSword = true,
+			LeatherArmor = true,
+			VillageKing = true,
+			StandardWorker = true,
+			StandardInfantry = true,
+			StandardCavalry = true,
+		},
 		activeVariant = "Standard",
 		activeKing = "VillageKing",
 		equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
@@ -102,6 +110,8 @@ local function ensureProfileDefaults(prof: any)
 		prof.rng.collection.LeatherArmor = true
 		prof.rng.collection.VillageKing = true
 		prof.rng.collection.StandardWorker = true
+		prof.rng.collection.StandardInfantry = true
+		prof.rng.collection.StandardCavalry = true
 		prof.rng.activeVariant = if type(prof.rng.activeVariant) == "string" then prof.rng.activeVariant else "Standard"
 		prof.rng.activeKing = if type(prof.rng.activeKing) == "string" and Config.RNG.KINGS[prof.rng.activeKing] then prof.rng.activeKing else "VillageKing"
 		prof.rng.equipped = if type(prof.rng.equipped) == "table" then prof.rng.equipped else { Weapon = "WoodenSword", Armor = "LeatherArmor" }

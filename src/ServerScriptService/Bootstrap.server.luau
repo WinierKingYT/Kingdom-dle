@@ -625,10 +625,10 @@ advanceAgeFunc.OnServerInvoke = function(player: Player)
 	return { ok = ok, reason = reason, state = state }
 end
 
-trainSoldierFunc.OnServerInvoke = function(player: Player, unitType: any)
+trainSoldierFunc.OnServerInvoke = function(player: Player, unitType: any, variantId: any?)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
-	local ok, reason = CombatService.TrainSoldier(player, unitType)
+	local ok, reason = CombatService.TrainSoldier(player, unitType, variantId)
 	local state = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, state)

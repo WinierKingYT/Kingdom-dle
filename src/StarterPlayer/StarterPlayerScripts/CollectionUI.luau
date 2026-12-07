@@ -6,6 +6,7 @@ local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
 local ContentCatalog = require(Shared:WaitForChild("ContentCatalog"))
 
 local CollectionUI = {}
@@ -28,6 +29,24 @@ local TABS = {
 		label = "İşçiler",
 		tableId = "WorkerBanner",
 		itemIds = { "StandardWorker", "SwiftLumberjack", "StrongCarrier", "ExpertMiner", "MasterWorker" },
+	},
+	{
+		id = "Soldiers",
+		label = "Askerler",
+		subTabs = {
+			{
+				id = "Infantry",
+				label = "Piyade",
+				tableId = "InfantryBanner",
+				itemIds = { "StandardInfantry", "ShieldGuard", "Berserker", "EliteInfantry", "RoyalKnight" },
+			},
+			{
+				id = "Cavalry",
+				label = "Süvari (M1)",
+				tableId = "CavalryBanner",
+				itemIds = { "StandardCavalry", "ScoutCavalry", "HeavyCavalry", "AssaultCavalry", "RoyalCavalry" },
+			},
+		},
 	},
 	{
 		id = "Equipment",
@@ -93,8 +112,8 @@ function CollectionUI.Create(
 )
 	local panel = Instance.new("Frame")
 	panel.Name = "CollectionPanel"
-	panel.Size = UDim2.new(0, 500, 0, 470)
-	panel.Position = UDim2.new(0.5, -250, 0.5, -235)
+	panel.Size = UDim2.new(0, 540, 0, 500)
+	panel.Position = UDim2.new(0.5, -270, 0.5, -250)
 	panel.BackgroundColor3 = Color3.fromRGB(20, 25, 36)
 	panel.BackgroundTransparency = 0.05
 	panel.Visible = false
@@ -154,8 +173,19 @@ function CollectionUI.Create(
 	tabBar.Parent = panel
 
 	local activeTabId = "Kings"
+	local activeSubTabByTab: { [string]: string } = { Soldiers = "Infantry" }
 	local tabButtons: { [string]: TextButton } = {}
 	local tabW = 1 / #TABS
+
+	-- Sub-tab bar (visible only on tabs that define subTabs, e.g. Soldiers -> Piyade / Süvari)
+	local subTabBar = Instance.new("Frame")
+	subTabBar.Name = "SubTabBar"
+	subTabBar.Size = UDim2.new(1, -24, 0, 26)
+	subTabBar.Position = UDim2.new(0, 12, 0, 78)
+	subTabBar.BackgroundTransparency = 1
+	subTabBar.Visible = false
+	subTabBar.ZIndex = 7
+	subTabBar.Parent = panel
 
 	-- Roll & Odds summary box
 	local rollBox = Instance.new("Frame")
@@ -238,25 +268,92 @@ function CollectionUI.Create(
 		return TABS[1]
 	end
 
+	local function getActiveView(): (string, { string })
+		local tabDef = getActiveTabDef()
+		if tabDef.subTabs and #tabDef.subTabs > 0 then
+			local chosenId = activeSubTabByTab[tabDef.id] or tabDef.subTabs[1].id
+			for _, st in ipairs(tabDef.subTabs) do
+				if st.id == chosenId then
+					return st.tableId, st.itemIds
+				end
+			end
+			return tabDef.subTabs[1].tableId, tabDef.subTabs[1].itemIds
+		end
+		return tabDef.tableId :: string, tabDef.itemIds :: { string }
+	end
+
+	local function formatScaledSoldierCost(def: any): string
+		local base = def and def.baseType and Config.SOLDIER_TYPES and Config.SOLDIER_TYPES[def.baseType]
+		if not base or type(base.cost) ~= "table" then
+			return ""
+		end
+		local mult = (type(def.trainingCostMultiplier) == "number" and def.trainingCostMultiplier) or 1.0
+		local scaled: { [string]: number } = {}
+		for k, v in pairs(base.cost) do
+			if type(v) == "number" and v > 0 then
+				scaled[k] = math.max(1, math.round(v * mult))
+			end
+		end
+		return formatCost(scaled)
+	end
+
 	local function rebuildCards()
 		for _, child in ipairs(listScroll:GetChildren()) do
 			if child:IsA("Frame") then
 				child:Destroy()
 			end
 		end
+		for _, child in ipairs(subTabBar:GetChildren()) do
+			if child:IsA("TextButton") then
+				child:Destroy()
+			end
+		end
 
 		local tabDef = getActiveTabDef()
-		local tbl = ContentCatalog.TABLES[tabDef.tableId]
+		if tabDef.subTabs and #tabDef.subTabs > 0 then
+			subTabBar.Visible = true
+			rollBox.Position = UDim2.new(0, 12, 0, 108)
+			listScroll.Position = UDim2.new(0, 12, 0, 212)
+			listScroll.Size = UDim2.new(1, -24, 1, -222)
+			local curSub = activeSubTabByTab[tabDef.id] or tabDef.subTabs[1].id
+			local subW = 1 / #tabDef.subTabs
+			for sIdx, st in ipairs(tabDef.subTabs) do
+				local sb = Instance.new("TextButton")
+				sb.Name = "SubTab_" .. st.id
+				sb.Size = UDim2.new(subW, -4, 1, 0)
+				sb.Position = UDim2.new((sIdx - 1) * subW, 2, 0, 0)
+				sb.BackgroundColor3 = if st.id == curSub then Color3.fromRGB(78, 114, 178) else Color3.fromRGB(34, 42, 58)
+				sb.TextColor3 = Color3.fromRGB(242, 246, 255)
+				sb.Font = Enum.Font.GothamBold
+				sb.TextSize = 11
+				sb.Text = st.label
+				sb.ZIndex = 8
+				sb.Parent = subTabBar
+				addCorner(sb, 6)
+				sb.Activated:Connect(function()
+					activeSubTabByTab[tabDef.id] = st.id
+					rebuildCards()
+				end)
+			end
+		else
+			subTabBar.Visible = false
+			rollBox.Position = UDim2.new(0, 12, 0, 80)
+			listScroll.Position = UDim2.new(0, 12, 0, 184)
+			listScroll.Size = UDim2.new(1, -24, 1, -194)
+		end
+
+		local activeTableId, activeItemIds = getActiveView()
+		local tbl = ContentCatalog.TABLES[activeTableId]
 		local mergeCount = (lastState and lastState.persistentProfile and lastState.persistentProfile.mergeCount) or 0
-		oddsLabel.Text = buildOddsLine(tabDef.tableId, mergeCount)
+		oddsLabel.Text = buildOddsLine(activeTableId, mergeCount)
 		if tbl then
 			local reqM = (tbl.unlockRequirements and tbl.unlockRequirements.minMerge) or 0
 			if mergeCount < reqM then
 				rollBtn.BackgroundColor3 = Color3.fromRGB(68, 72, 86)
-				rollBtn.Text = string.format("%s · Kilitli (Merge %d Gerekli)", tbl.displayName or tabDef.tableId, reqM)
+				rollBtn.Text = string.format("%s · Kilitli (Merge %d Gerekli)", tbl.displayName or activeTableId, reqM)
 			else
 				rollBtn.BackgroundColor3 = Color3.fromRGB(146, 68, 204)
-				rollBtn.Text = string.format("%s (%s)", tbl.displayName or tabDef.tableId, formatCost(tbl.cost))
+				rollBtn.Text = string.format("%s (%s)", tbl.displayName or activeTableId, formatCost(tbl.cost))
 			end
 		end
 
@@ -275,7 +372,7 @@ function CollectionUI.Create(
 
 		shardLabel.Text = "Parça (Shard): " .. tostring(shards)
 
-		for idx, itemId in ipairs(tabDef.itemIds) do
+		for idx, itemId in ipairs(activeItemIds) do
 			local def = ContentCatalog.GetContentDef(itemId)
 			if not def or def.enabled == false then
 				continue
@@ -338,6 +435,9 @@ function CollectionUI.Create(
 			subLbl.TextColor3 = Color3.fromRGB(178, 192, 212)
 			if def.category == "WorkerVariant" then
 				subLbl.Text = "Yetiştirme: " .. formatCost(def.recruitCost) .. (if owned then " · İşçiler panelinden yetiştir" else "")
+			elseif def.category == "SoldierVariant" then
+				local lockNote = if lockedByMerge then string.format(" · Merge %d Gerekli", reqMerge) elseif owned then " · Ordu panelinden eğit" else ""
+				subLbl.Text = string.format("Eğitim: %s (x%.2f)%s", formatScaledSoldierCost(def), def.trainingCostMultiplier or 1, lockNote)
 			elseif lockedByMerge then
 				subLbl.Text = string.format("Gereksinim: Merge %d", reqMerge)
 			else
@@ -366,9 +466,9 @@ function CollectionUI.Create(
 				actionBtn.Text = "AKTİF"
 				actionBtn.Active = false
 			elseif owned then
-				if def.category == "WorkerVariant" then
+				if def.category == "WorkerVariant" or def.category == "SoldierVariant" or def.category == "BuildingVariant" then
 					actionBtn.BackgroundColor3 = Color3.fromRGB(46, 124, 118)
-					actionBtn.Text = "SAHİP"
+					actionBtn.Text = if lockedByMerge then string.format("SAHİP (M%d)", reqMerge) else "SAHİP"
 					actionBtn.Active = false
 				else
 					actionBtn.BackgroundColor3 = Color3.fromRGB(54, 108, 184)
@@ -443,11 +543,11 @@ function CollectionUI.Create(
 			return
 		end
 		rollBusy = true
-		local tabDef = getActiveTabDef()
+		local activeTableId = getActiveView()
 		local reqId = HttpService:GenerateGUID(false)
 		local civId = lastState and lastState.worldSession and lastState.worldSession.civilizationRunId or nil
 		local ok, res = pcall(function()
-			return remotes.rollTable:InvokeServer(tabDef.tableId, reqId, civId)
+			return remotes.rollTable:InvokeServer(activeTableId, reqId, civId)
 		end)
 		rollBusy = false
 		if ok and res and res.ok and res.roll then

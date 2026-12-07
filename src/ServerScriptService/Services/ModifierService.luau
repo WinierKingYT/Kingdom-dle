@@ -188,21 +188,68 @@ function ModifierService.GetEffectiveGoldPerMinute(player: Player, baseGoldPerMi
 	return baseGoldPerMinute * ModifierService.GetGoldIncomeMultiplier(player)
 end
 
--- W4 / G5.1 Military & Tower modifier hooks (bounded additive King bonus; no double-stacking)
-function ModifierService.GetSoldierDamage(player: Player, unitType: string): number
-	local def = Config.SOLDIER_TYPES[unitType] or Config.SOLDIER_TYPES.Infantry
-	local kingBonus = ModifierService.GetKingSoldierDamageBonus(player)
-	return math.max(1, math.round(def.damage * (1 + kingBonus)))
+-- W4 / G5.1 / G5.3 Military & SoldierVariant modifier hooks (bounded additive King + Variant; no double-stacking)
+local function getSoldierVariantModifiers(unitType: string, soldierVariantId: string?): { [string]: number }
+	if type(soldierVariantId) ~= "string" then
+		return {}
+	end
+	local def = Config.RNG.SOLDIER_VARIANTS and Config.RNG.SOLDIER_VARIANTS[soldierVariantId]
+	if not def or def.baseType ~= unitType or def.enabled == false then
+		return {}
+	end
+	return def.modifiers or {}
 end
 
-function ModifierService.GetSoldierMaxHealth(_player: Player, unitType: string): number
-	local def = Config.SOLDIER_TYPES[unitType] or Config.SOLDIER_TYPES.Infantry
-	return def.maxHp
+function ModifierService.GetSoldierEffectiveStats(player: Player, unitType: string, soldierVariantId: string?)
+	local base = Config.SOLDIER_TYPES[unitType] or Config.SOLDIER_TYPES.Infantry
+	local m = getSoldierVariantModifiers(base.id, soldierVariantId)
+	local kingDmgBonus = ModifierService.GetKingSoldierDamageBonus(player)
+	local dmgMult = math.clamp(1 + kingDmgBonus + (m.damageBonus or 0), 0.5, 3.0)
+	local hpMult = math.clamp(1 + (m.healthBonus or 0), 0.5, 3.0)
+	local spdMult = math.clamp(1 + (m.moveSpeedBonus or 0), 0.5, 2.5)
+	return {
+		damage = math.max(1, math.round(base.damage * dmgMult)),
+		maxHp = math.max(10, math.round(base.maxHp * hpMult)),
+		moveSpeed = math.max(6, math.round(base.moveSpeed * spdMult * 10) / 10),
+		range = base.range,
+		attackInterval = base.attackInterval,
+	}
 end
 
-function ModifierService.GetSoldierMoveSpeed(_player: Player, unitType: string): number
-	local def = Config.SOLDIER_TYPES[unitType] or Config.SOLDIER_TYPES.Infantry
-	return def.moveSpeed
+function ModifierService.GetSoldierDamage(player: Player, unitType: string, soldierVariantId: string?): number
+	return ModifierService.GetSoldierEffectiveStats(player, unitType, soldierVariantId).damage
+end
+
+function ModifierService.GetSoldierMaxHealth(player: Player, unitType: string, soldierVariantId: string?): number
+	return ModifierService.GetSoldierEffectiveStats(player, unitType, soldierVariantId).maxHp
+end
+
+function ModifierService.GetSoldierMoveSpeed(player: Player, unitType: string, soldierVariantId: string?): number
+	return ModifierService.GetSoldierEffectiveStats(player, unitType, soldierVariantId).moveSpeed
+end
+
+-- G5.3 Cost composition order: EffectiveCost = max(1, round(BaseCost * KeepSoldierCostMult * VariantTrainingCostMultiplier))
+function ModifierService.GetSoldierTrainingCost(player: Player, unitType: string, soldierVariantId: string?): { [string]: number }
+	local base = Config.SOLDIER_TYPES[unitType]
+	if not base then
+		return {}
+	end
+	local keepMult = ModifierService.GetSoldierCostMult(player)
+	local varMult = 1.0
+	if type(soldierVariantId) == "string" then
+		local vDef = Config.RNG.SOLDIER_VARIANTS and Config.RNG.SOLDIER_VARIANTS[soldierVariantId]
+		if vDef and vDef.baseType == base.id and type(vDef.trainingCostMultiplier) == "number" and vDef.trainingCostMultiplier > 0 then
+			varMult = vDef.trainingCostMultiplier
+		end
+	end
+	local combinedMult = keepMult * varMult
+	local out: { [string]: number } = {}
+	for currKey, rawAmt in pairs(base.cost or {}) do
+		if type(rawAmt) == "number" and rawAmt > 0 then
+			out[currKey] = math.max(1, math.round(rawAmt * combinedMult))
+		end
+	end
+	return out
 end
 
 function ModifierService.GetCampGuardCapacity(_player: Player, definitionId: string): number

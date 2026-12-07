@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ContentCatalog = require(Shared:WaitForChild("ContentCatalog"))
 local UnitCommands = require(Shared:WaitForChild("UnitCommands"))
 local PlotService = require(script.Parent.PlotService)
 local EconomyService = require(script.Parent.EconomyService)
@@ -21,7 +22,9 @@ local CombatService = {}
 type SoldierRecord = {
 	id: string,
 	persistentId: string,
-	unitType: string, -- "Infantry" | "Archer"
+	unitType: string, -- "Infantry" | "Cavalry" | "Archer"
+	soldierVariantId: string?, -- G5.3 RNG collection variant for baseType
+	effectiveStats: { maxHp: number, damage: number, moveSpeed: number, range: number, attackInterval: number },
 	squadId: number,
 	ownerUserId: number,
 	hp: number,
@@ -381,10 +384,16 @@ function CombatService.SetPlayerFrozen(player: Player, frozen: boolean)
 	frozenUsers[player.UserId] = if frozen then true else nil
 end
 
--- G5.1: Recompute living soldiers' effective damage from ModifierService (no double-stacking on King swap)
+-- G5.1 / G5.3: Recompute living soldiers' effective stats preserving each soldier's variant bonus (never heals, never double-stacks)
 function CombatService.RefreshSoldierStats(player: Player)
 	for _, s in ipairs(playerSoldiers[player.UserId] or {}) do
-		s.damage = ModifierService.GetSoldierDamage(player, s.unitType)
+		local stats = ModifierService.GetSoldierEffectiveStats(player, s.unitType, s.soldierVariantId)
+		s.damage = stats.damage
+		s.maxHp = stats.maxHp
+		s.moveSpeed = stats.moveSpeed
+		s.effectiveStats = stats
+		-- Never heal on stat refresh / King swap (G5.3 Section 9)
+		s.hp = math.min(s.hp, s.maxHp)
 	end
 end
 
@@ -1363,32 +1372,44 @@ local function createSoldierRecord(
 	listCount: number,
 	typeKey: string,
 	squadId: number?,
-	forcedPersistentId: string?
+	forcedPersistentId: string?,
+	soldierVariantId: string?
 ): SoldierRecord
 	local def = Config.SOLDIER_TYPES[typeKey] or Config.SOLDIER_TYPES.Infantry
+	local resolvedVariantId: string? = nil
+	local vDef = if type(soldierVariantId) == "string" and Config.RNG.SOLDIER_VARIANTS then Config.RNG.SOLDIER_VARIANTS[soldierVariantId] else nil
+	if vDef and vDef.baseType == def.id and vDef.enabled ~= false then
+		resolvedVariantId = vDef.id
+	else
+		resolvedVariantId = ContentCatalog.GetDefaultSoldierVariant(def.id)
+		vDef = resolvedVariantId and Config.RNG.SOLDIER_VARIANTS and Config.RNG.SOLDIER_VARIANTS[resolvedVariantId] or nil
+	end
+
 	nextSoldierSeq += 1
 	local sid = "Soldier_" .. tostring(nextSoldierSeq)
 	local pid = forcedPersistentId or ("S_" .. tostring(player.UserId) .. "_" .. tostring(nextSoldierSeq))
 	local angle = listCount * 0.8
 	local homePos = plotOrigin + Vector3.new(math.cos(angle) * 5, 0.5, -10 + math.sin(angle) * 3)
-	local model = spawnSoldierModel(player.UserId, sid, homePos, def.armorColor, def.id)
-	local maxHp = ModifierService.GetSoldierMaxHealth(player, def.id)
-	local dmg = ModifierService.GetSoldierDamage(player, def.id)
-	local spd = ModifierService.GetSoldierMoveSpeed(player, def.id)
+	local armorColor = (vDef and vDef.visualRef and vDef.visualRef.armorColor) or def.armorColor
+	local model = spawnSoldierModel(player.UserId, sid, homePos, armorColor, def.id)
+	model:SetAttribute("SoldierVariantId", resolvedVariantId or "")
+	local stats = ModifierService.GetSoldierEffectiveStats(player, def.id, resolvedVariantId)
 	local cg = Config.CAMP_GUARD
 
 	return {
 		id = sid,
 		persistentId = pid,
 		unitType = def.id,
+		soldierVariantId = resolvedVariantId,
+		effectiveStats = stats,
 		squadId = squadId or def.defaultSquad,
 		ownerUserId = player.UserId,
-		hp = maxHp,
-		maxHp = maxHp,
-		damage = dmg,
-		range = def.range,
-		moveSpeed = spd,
-		attackInterval = def.attackInterval,
+		hp = stats.maxHp,
+		maxHp = stats.maxHp,
+		damage = stats.damage,
+		range = stats.range,
+		moveSpeed = stats.moveSpeed,
+		attackInterval = stats.attackInterval,
 		state = "Idle",
 		targetId = nil,
 		targetGen = nil,
@@ -1653,13 +1674,15 @@ function CombatService.InitPlayer(player: Player, savedCombat: any?)
 				local list = playerSoldiers[player.UserId]
 				for _, sData in ipairs(savedCombat.soldiers) do
 					local typeKey = if type(sData.unitType) == "string" and Config.SOLDIER_TYPES[sData.unitType] then sData.unitType else "Infantry"
+					local savedVarId = if type(sData.soldierVariantId) == "string" then sData.soldierVariantId else nil
 					local rec = createSoldierRecord(
 						player,
 						plot.origin,
 						#list,
 						typeKey,
 						tonumber(sData.squadId),
-						if type(sData.id) == "string" then sData.id else nil
+						if type(sData.id) == "string" then sData.id else nil,
+						savedVarId
 					)
 					table.insert(list, rec)
 					-- Restore persistent camp guard intent cleanly (including pendingPlacement camps — W4 Section 15)
@@ -1686,6 +1709,7 @@ function CombatService.Serialize(player: Player)
 			table.insert(savedSoldiers, {
 				id = s.persistentId,
 				unitType = s.unitType,
+				soldierVariantId = s.soldierVariantId,
 				squadId = s.squadId,
 				assignedGuardCampId = s.assignedGuardCampId,
 				autoEnabled = s.autoEnabled,
@@ -1733,19 +1757,29 @@ function CombatService.GetSummary(player: Player)
 	local list = playerSoldiers[player.UserId] or {}
 	local soldiers = {}
 	local countsByType: { [string]: number } = {}
+	local countsByVariant: { [string]: number } = {}
 	for typeId in pairs(Config.SOLDIER_TYPES) do
 		countsByType[typeId] = 0
 	end
 	for _, s in ipairs(list) do
 		countsByType[s.unitType] = (countsByType[s.unitType] or 0) + 1
+		if s.soldierVariantId then
+			countsByVariant[s.soldierVariantId] = (countsByVariant[s.soldierVariantId] or 0) + 1
+		end
+		local vDef = s.soldierVariantId and Config.RNG.SOLDIER_VARIANTS and Config.RNG.SOLDIER_VARIANTS[s.soldierVariantId]
 		table.insert(soldiers, {
 			id = s.id,
 			persistentId = s.persistentId,
 			unitType = s.unitType,
+			soldierVariantId = s.soldierVariantId,
+			soldierVariantName = if vDef then (vDef.displayName or vDef.name) else nil,
 			squadId = s.squadId,
 			state = s.state,
 			hp = s.hp,
 			maxHp = s.maxHp,
+			damage = s.damage,
+			moveSpeed = s.moveSpeed,
+			effectiveStats = s.effectiveStats,
 			pos = s.pos,
 			assignedGuardCampId = s.assignedGuardCampId,
 			guardPosition = s.guardPosition,
@@ -1759,6 +1793,7 @@ function CombatService.GetSummary(player: Player)
 		soldierCount = #list,
 		armyCap = BuildingService.GetArmyCapacity(player),
 		countsByType = countsByType,
+		countsByVariant = countsByVariant,
 		infantryCount = countsByType.Infantry or 0,
 		cavalryCount = countsByType.Cavalry or 0,
 		archerCount = countsByType.Archer or 0,
@@ -1769,8 +1804,8 @@ function CombatService.GetSummary(player: Player)
 	}
 end
 
--- M1 Section 16: Data-driven soldier training (strict unitType, Merge unlock, requiredBuilding, armyCap, multi-currency cost & plot check before spending)
-function CombatService.TrainSoldier(player: Player, unitType: any?): (boolean, string?)
+-- M1 / G5.3: Data-driven soldier training with strict SoldierVariant ownership, BaseType match, Merge unlock, building, cap, plot & scaled cost checks
+function CombatService.TrainSoldier(player: Player, unitType: any?, variantId: any?): (boolean, string?)
 	if frozenUsers[player.UserId] then
 		return false, "Dünya geçişi sırasında asker eğitilemez"
 	end
@@ -1778,6 +1813,31 @@ function CombatService.TrainSoldier(player: Player, unitType: any?): (boolean, s
 		return false, "Geçersiz asker türü"
 	end
 	local def = Config.SOLDIER_TYPES[unitType]
+
+	-- Resolve & strictly validate SoldierVariant (explicit invalid variantId NEVER silently falls back to Standard!)
+	local chosenVariantId: string? = nil
+	if variantId ~= nil then
+		if type(variantId) ~= "string" or variantId == "" then
+			return false, "Geçersiz asker varyantı"
+		end
+		local vDef = Config.RNG.SOLDIER_VARIANTS and Config.RNG.SOLDIER_VARIANTS[variantId]
+		if not vDef or vDef.enabled == false then
+			return false, "Bilinmeyen veya devre dışı asker varyantı"
+		end
+		if vDef.baseType ~= def.id then
+			return false, "Asker varyantı seçilen temel sınıfla uyuşmuyor"
+		end
+		if not RNGService.HasContent(player, variantId) then
+			return false, "Bu asker varyantına sahip değilsin"
+		end
+		local vUnlockOk, vUnlockReason = BuildingService.CheckUnlockAccess(player, vDef)
+		if not vUnlockOk then
+			return false, vUnlockReason
+		end
+		chosenVariantId = vDef.id
+	else
+		chosenVariantId = ContentCatalog.GetDefaultSoldierVariant(def.id)
+	end
 
 	local unlockOk, unlockReason = BuildingService.CheckUnlockAccess(player, def)
 	if not unlockOk then
@@ -1802,13 +1862,7 @@ function CombatService.TrainSoldier(player: Player, unitType: any?): (boolean, s
 		return false, "Plot bulunamadı"
 	end
 
-	local mult = RNGService.GetModifiers(player).soldierCostMult
-	local scaledCost: { [string]: number } = {}
-	for currKey, rawAmt in pairs(def.cost or {}) do
-		if type(rawAmt) == "number" and rawAmt > 0 then
-			scaledCost[currKey] = math.max(1, math.round(rawAmt * mult))
-		end
-	end
+	local scaledCost = ModifierService.GetSoldierTrainingCost(player, def.id, chosenVariantId)
 	if not EconomyService.TrySpend(player, scaledCost) then
 		local parts = {}
 		local labels = { Wood = "Odun", Stone = "Taş", Food = "Gıda", Gold = "Altın" }
@@ -1826,7 +1880,7 @@ function CombatService.TrainSoldier(player: Player, unitType: any?): (boolean, s
 		playerSoldiers[player.UserId] = targetList
 	end
 
-	local rec = createSoldierRecord(player, plot.origin, #targetList, def.id, def.defaultSquad, nil)
+	local rec = createSoldierRecord(player, plot.origin, #targetList, def.id, def.defaultSquad, nil, chosenVariantId)
 	table.insert(targetList, rec)
 	return true, nil
 end

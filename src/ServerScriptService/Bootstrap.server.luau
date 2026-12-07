@@ -313,6 +313,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 			nextLevelXP = nextLvXp,
 			maxLevel = (Config.PLAYER_LEVEL and Config.PLAYER_LEVEL.MAX_LEVEL) or 50,
 			levelBonusPct = lvBonusPct,
+			highestTowerFloor = PlayerStateService.GetHighestTowerFloor(player),
 		},
 		rng = RNGService.GetSummary(player),
 		persistentProfile = PlayerStateService.GetPersistentProfile(player),

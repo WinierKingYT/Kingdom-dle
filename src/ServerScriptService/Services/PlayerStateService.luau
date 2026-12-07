@@ -30,6 +30,7 @@ export type PersistentProfile = {
 	mergeCount: number,
 	playerLevel: number,
 	playerXP: number,
+	highestTowerFloor: number,
 	permanentUnlocks: { [string]: boolean },
 }
 
@@ -156,6 +157,7 @@ local function ensureProfileDefaults(prof: any)
 	prof.mergeCount = math.max(0, math.floor(tonumber(prof.mergeCount) or 0))
 	prof.playerLevel = math.clamp(math.floor(tonumber(prof.playerLevel) or 1), 1, maxLv)
 	prof.playerXP = if prof.playerLevel >= maxLv then 0 else math.max(0, math.floor(tonumber(prof.playerXP) or 0))
+	prof.highestTowerFloor = math.max(0, math.floor(tonumber(prof.highestTowerFloor) or 0))
 	if type(prof.permanentUnlocks) ~= "table" then
 		prof.permanentUnlocks = {}
 	end
@@ -422,6 +424,30 @@ function PlayerStateService.GetPlayerXP(player: Player): number
 	return if prof then prof.playerXP else 0
 end
 
+function PlayerStateService.GetHighestTowerFloor(player: Player): number
+	local prof = persistentProfiles[player.UserId]
+	return if prof then (prof.highestTowerFloor or 0) else 0
+end
+
+function PlayerStateService.RecordHighestTowerFloor(player: Player, floor: number): boolean
+	if not PlayerStateService.IsSessionActive(player) or PlayerStateService.IsTransitionUnknown(player) then
+		return false
+	end
+	if type(floor) ~= "number" or floor ~= floor or floor <= 0 then
+		return false
+	end
+	local prof = persistentProfiles[player.UserId]
+	if not prof then
+		return false
+	end
+	local f = math.floor(floor)
+	if f > (prof.highestTowerFloor or 0) then
+		prof.highestTowerFloor = f
+		return true
+	end
+	return false
+end
+
 -- G6.0 Persistent XP & Level progression (supports multi-level-up & max level cap; never heals King HP)
 function PlayerStateService.AddPlayerXP(player: Player, amount: number, _source: string?): (boolean, string?, { xpGained: number, levelsGained: number, playerLevel: number, playerXP: number, nextLevelXP: number }?)
 	if not PlayerStateService.IsSessionActive(player) or PlayerStateService.IsTransitionUnknown(player) then
@@ -433,7 +459,7 @@ function PlayerStateService.AddPlayerXP(player: Player, amount: number, _source:
 	local userId = player.UserId
 	local prof = persistentProfiles[userId]
 	if not prof then
-		prof = { mergeCount = 0, playerLevel = 1, playerXP = 0, permanentUnlocks = {} }
+		prof = { mergeCount = 0, playerLevel = 1, playerXP = 0, highestTowerFloor = 0, permanentUnlocks = {} }
 		persistentProfiles[userId] = prof
 	end
 	local maxLv = (Config.PLAYER_LEVEL and Config.PLAYER_LEVEL.MAX_LEVEL) or 50
@@ -510,7 +536,7 @@ end
 function PlayerStateService.GetPersistentProfile(player: Player): PersistentProfile
 	local prof = persistentProfiles[player.UserId]
 	if not prof then
-		return { mergeCount = 0, playerLevel = 1, playerXP = 0, permanentUnlocks = {} }
+		return { mergeCount = 0, playerLevel = 1, playerXP = 0, highestTowerFloor = 0, permanentUnlocks = {} }
 	end
 	local unlocksCopy: { [string]: boolean } = {}
 	for k, v in pairs(prof.permanentUnlocks) do
@@ -520,6 +546,7 @@ function PlayerStateService.GetPersistentProfile(player: Player): PersistentProf
 		mergeCount = prof.mergeCount,
 		playerLevel = prof.playerLevel,
 		playerXP = prof.playerXP,
+		highestTowerFloor = prof.highestTowerFloor or 0,
 		permanentUnlocks = unlocksCopy,
 	}
 end
@@ -703,6 +730,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 					mergeCount = prof.mergeCount,
 					playerLevel = prof.playerLevel,
 					playerXP = prof.playerXP,
+					highestTowerFloor = prof.highestTowerFloor or 0,
 					permanentUnlocks = deepCopy(prof.permanentUnlocks),
 				}
 				local offlineGain = computedOfflineGain or { seconds = 0, Wood = 0, Stone = 0, Food = 0 }
@@ -730,6 +758,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 					mergeCount = prof.mergeCount,
 					playerLevel = prof.playerLevel,
 					playerXP = prof.playerXP,
+					highestTowerFloor = prof.highestTowerFloor or 0,
 					permanentUnlocks = deepCopy(prof.permanentUnlocks),
 				}
 				local newCivId = "Civ_" .. HttpService:GenerateGUID(false)
@@ -824,11 +853,12 @@ function PlayerStateService.ReleaseSessionLockOnly(player: Player): (boolean, st
 end
 
 local function buildPersistentProfilePayload(player: Player)
-	local prof = persistentProfiles[player.UserId] or { mergeCount = 0, playerLevel = 1, playerXP = 0, permanentUnlocks = {} }
+	local prof = persistentProfiles[player.UserId] or { mergeCount = 0, playerLevel = 1, playerXP = 0, highestTowerFloor = 0, permanentUnlocks = {} }
 	return {
 		mergeCount = prof.mergeCount,
 		playerLevel = prof.playerLevel,
 		playerXP = prof.playerXP or 0,
+		highestTowerFloor = prof.highestTowerFloor or 0,
 		rng = RNGService.Serialize(player) or defaultRNGData(),
 		permanentUnlocks = deepCopy(prof.permanentUnlocks),
 	}
@@ -1175,6 +1205,7 @@ function PlayerStateService.CommitCivilizationTransition(
 		mergeCount = profPayload.mergeCount,
 		playerLevel = profPayload.playerLevel,
 		playerXP = profPayload.playerXP or 0,
+		highestTowerFloor = profPayload.highestTowerFloor or 0,
 		permanentUnlocks = deepCopy(profPayload.permanentUnlocks),
 	}
 	activeCivMeta[userId] = {
@@ -1230,6 +1261,7 @@ function PlayerStateService.SyncFromAuthoritativeRecord(player: Player, record: 
 		mergeCount = prof.mergeCount,
 		playerLevel = prof.playerLevel,
 		playerXP = prof.playerXP or 0,
+		highestTowerFloor = prof.highestTowerFloor or 0,
 		permanentUnlocks = deepCopy(prof.permanentUnlocks),
 	}
 	activeCivMeta[userId] = {

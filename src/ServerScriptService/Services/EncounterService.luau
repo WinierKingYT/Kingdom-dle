@@ -469,6 +469,40 @@ function EncounterService.GetOccupiedSlotCount(): number
 	return n
 end
 
+-- Read-only boss state inspection helper for HUD/diagnostics/tests
+function EncounterService.GetActiveBossSnapshot(userId: number)
+	local run = activeRunsByUser[userId]
+	if not run then
+		return nil
+	end
+	for _, e in pairs(run.enemies) do
+		if e.alive and e.isBoss and e.stageIndex == run.stageIndex then
+			return {
+				id = e.id,
+				defId = e.defId,
+				name = e.name,
+				hp = e.hp,
+				maxHp = e.maxHp,
+				damage = e.damage,
+				attackInterval = e.attackInterval,
+				pos = e.pos,
+				enraged = e.enraged == true,
+				triggeredPhases = e.triggeredPhases,
+				telegraph = if e.activeTelegraph
+					then {
+						abilityId = e.activeTelegraph.abilityId,
+						centerPos = e.activeTelegraph.centerPos,
+						radius = e.activeTelegraph.radius,
+						damage = e.activeTelegraph.damage,
+						remaining = e.activeTelegraph.remaining,
+					}
+					else nil,
+			}
+		end
+	end
+	return nil
+end
+
 -- Start a Dungeon or BattleTower encounter (never mutates player/civ state if slots are full or checks fail)
 function EncounterService.StartEncounter(player: Player, encounterId: any): (boolean, string?, any?)
 	local okElig, errElig = EncounterService.CheckEligibility(player, encounterId)
@@ -550,6 +584,11 @@ local function handleStageCleared(player: Player, run: EncounterRun)
 
 	run.clearedStages[run.stageIndex] = true
 	run.state = "StageCleared"
+
+	-- G6.2 Record highest cleared BattleTower floor on PersistentProfile (preserved across Merge)
+	if run.kind == "BattleTower" and isPlayerSessionValid(player) and isRunCivStillValid(player, run) then
+		PlayerStateService.RecordHighestTowerFloor(player, run.stageIndex)
+	end
 
 	-- Optional per-stage reward (e.g. BattleTower floor reward in G6.3)
 	if stageRewardCallback and not run.stageRewardsGranted[run.stageIndex] then

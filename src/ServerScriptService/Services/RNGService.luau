@@ -2,6 +2,7 @@
 -- Server-authoritative RNG rolls, unified ContentCatalog ownership, universal Shard unlock & transition/session safety (G5.0)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local ContentCatalog = require(Shared:WaitForChild("ContentCatalog"))
@@ -32,6 +33,8 @@ end
 local mergeCountProvider: ((Player) -> number)? = nil
 local sessionGuardProvider: ((Player) -> (boolean, string?))? = nil
 local civGenProvider: ((Player) -> number)? = nil
+local civRunIdProvider: ((Player) -> string?)? = nil
+local studioFaultInjector: ((string, Player) -> ())? = nil
 
 function RNGService.SetMergeCountProvider(fn: ((Player) -> number)?)
 	mergeCountProvider = fn
@@ -43,6 +46,48 @@ end
 
 function RNGService.SetCivGenProvider(fn: ((Player) -> number)?)
 	civGenProvider = fn
+end
+
+function RNGService.SetCivRunIdProvider(fn: ((Player) -> string?)?)
+	civRunIdProvider = fn
+end
+
+function RNGService.SetStudioFaultInjector(fn: ((string, Player) -> ())?)
+	if RunService:IsStudio() then
+		studioFaultInjector = fn
+	end
+end
+
+local function getActiveCivRunId(player: Player): string
+	if civRunIdProvider then
+		local cid = civRunIdProvider(player)
+		if type(cid) == "string" and cid ~= "" then
+			return cid
+		end
+	end
+	local gen = if civGenProvider then civGenProvider(player) else 0
+	return "gen_" .. tostring(gen)
+end
+
+local function validateSourceCivId(player: Player, expectedSourceCivId: any?, requireExplicit: boolean?): (boolean, string?, string)
+	local activeCid = getActiveCivRunId(player)
+	if requireExplicit then
+		if type(expectedSourceCivId) ~= "string" or expectedSourceCivId == "" then
+			return false, "Geçerli medeniyet kimliği (civilizationRunId) zorunludur", activeCid
+		end
+		if expectedSourceCivId ~= activeCid then
+			return false, "Eski medeniyete ait gecikmiş RNG isteği reddedildi", activeCid
+		end
+	elseif expectedSourceCivId ~= nil then
+		if type(expectedSourceCivId) ~= "string" or expectedSourceCivId == "" or expectedSourceCivId ~= activeCid then
+			return false, "Eski medeniyete ait gecikmiş RNG isteği reddedildi", activeCid
+		end
+	end
+	return true, nil, activeCid
+end
+
+local function getPlayerContext(player: Player): { mergeCount: number }
+	return { mergeCount = if mergeCountProvider then mergeCountProvider(player) else 0 }
 end
 
 local function checkSessionAllowed(player: Player): (boolean, string?)
@@ -67,9 +112,8 @@ local function isValidNumber(n: any): boolean
 	return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
 end
 
-local function makeDedupKey(player: Player, scope: string, requestId: string): string
-	local gen = if civGenProvider then civGenProvider(player) else 0
-	return scope .. ":" .. tostring(gen) .. ":" .. requestId
+local function makeDedupKey(civRunId: string, scope: string, requestId: string): string
+	return scope .. ":" .. civRunId .. ":" .. requestId
 end
 
 local function isDuplicateKey(userId: number, dedupKey: string): boolean
@@ -287,8 +331,9 @@ function RNGService.AddShards(player: Player, amount: number)
 	end
 end
 
--- G5.0 Hardened unified RollTable (strict requestId, pre-spend table validation, session/transition guard, safe lock release)
-function RNGService.RollTable(player: Player, tableId: any, requestId: any?, rngFn: (() -> number)?)
+-- G5.2.1 Hardened transactional RollTable (strict requestId, source CivilizationRunId binding, eligible-entry filtering, full post-spend rollback safety)
+-- Note: rngFn is strictly Studio-only and NEVER accepted over client Remotes.
+function RNGService.RollTable(player: Player, tableId: any, requestId: any?, expectedSourceCivIdOrRngFn: any?, maybeRngFn: any?, requireExplicitCivId: boolean?)
 	local userId = player.UserId
 	local sessOk, sessErr = checkSessionAllowed(player)
 	if not sessOk then
@@ -303,6 +348,24 @@ function RNGService.RollTable(player: Player, tableId: any, requestId: any?, rng
 	if type(tableId) ~= "string" then
 		return false, "Geçersiz Roll tablosu", nil
 	end
+
+	-- Backward-compatible parameter parsing for Studio unit tests (client remotes always pass requireExplicitCivId=true and nil rngFn)
+	local expectedSourceCivId: any = expectedSourceCivIdOrRngFn
+	local rngFn: (() -> number)? = nil
+	if type(expectedSourceCivIdOrRngFn) == "function" then
+		if RunService:IsStudio() and not requireExplicitCivId then
+			rngFn = expectedSourceCivIdOrRngFn
+		end
+		expectedSourceCivId = nil
+	elseif type(maybeRngFn) == "function" and RunService:IsStudio() and not requireExplicitCivId then
+		rngFn = maybeRngFn
+	end
+
+	local civOk, civErr, activeCivId = validateSourceCivId(player, expectedSourceCivId, requireExplicitCivId)
+	if not civOk then
+		return false, civErr, nil
+	end
+
 	local tbl = Config.RNG.TABLES[tableId]
 	local validTbl, tblErr = RNGService.ValidateTableDef(tbl, true)
 	if not validTbl then
@@ -313,7 +376,14 @@ function RNGService.RollTable(player: Player, tableId: any, requestId: any?, rng
 		return false, unlockErr, nil
 	end
 
-	local dedupKey = makeDedupKey(player, "roll:" .. tableId, requestId)
+	-- G5.2.1: Enforce individual content eligibility inside unlocked tables so displayed odds match selectable pool 1:1
+	local pCtx = getPlayerContext(player)
+	local eligible = ContentCatalog.GetEligibleTableEntries(tbl, pCtx)
+	if #eligible == 0 then
+		return false, "Bu tabloda mevcut seviyeniz için açık içerik yok", nil
+	end
+
+	local dedupKey = makeDedupKey(activeCivId, "roll:" .. tableId, requestId)
 	if isDuplicateKey(userId, dedupKey) then
 		return false, "Mükerrer Roll isteği reddedildi", nil
 	end
@@ -323,28 +393,44 @@ function RNGService.RollTable(player: Player, tableId: any, requestId: any?, rng
 	end
 
 	rollLocks[userId] = true
+	local spent = false
+	local committed = false
+	local prevShards = st.shards
+	local mutatedContentId: string? = nil
+	local prevOwned: boolean? = nil
+
 	local okExec, resOk, resErr, resPayload = pcall(function()
 		if not EconomyService.TrySpend(player, tbl.cost) then
 			return false, "Yetersiz kaynak", nil
 		end
+		spent = true
 
-		recordDedupKey(userId, dedupKey)
+		if RunService:IsStudio() and studioFaultInjector then
+			studioFaultInjector("RollTablePostSpend", player)
+		end
 
-		local chosenId = ContentCatalog.PickWeightedEntry(tbl, rngFn)
+		local chosenId = ContentCatalog.PickWeightedEntry(tbl, rngFn, pCtx)
 		local chosen = chosenId and Config.GetContentDef(chosenId) or nil
-		if not chosen then
-			-- Refund defensively if selection unexpectedly failed
-			EconomyService.AddResources(player, tbl.cost)
+		if not chosen or not ContentCatalog.IsContentEligible(chosen, pCtx) then
 			return false, "İçerik seçimi başarısız", nil
 		end
 
 		local isDuplicate = st.collection[chosen.id] == true
 		local dupShards = tbl.duplicateShards or Config.RNG.DUPLICATE_SHARDS
+		mutatedContentId = chosen.id
+		prevOwned = st.collection[chosen.id]
 		if isDuplicate then
 			st.shards += dupShards
 		else
 			st.collection[chosen.id] = true
 		end
+
+		if RunService:IsStudio() and studioFaultInjector then
+			studioFaultInjector("RollTablePostMutate", player)
+		end
+
+		recordDedupKey(userId, dedupKey)
+		committed = true
 
 		return true, nil, {
 			contentId = chosen.id,
@@ -356,11 +442,20 @@ function RNGService.RollTable(player: Player, tableId: any, requestId: any?, rng
 			shardsGained = if isDuplicate then dupShards else 0,
 		}
 	end)
+
+	-- Full transactional rollback whenever spend occurred without commit (handles both runtime errors and early nil-selection failure)
+	if spent and not committed then
+		st.shards = prevShards
+		if mutatedContentId ~= nil then
+			st.collection[mutatedContentId] = prevOwned
+		end
+		EconomyService.AddResources(player, tbl.cost)
+	end
 	rollLocks[userId] = nil
 
 	if not okExec then
-		warn("[IdleKingdoms] RollTable execution error:", resOk)
-		return false, "Roll işlemi sırasında sunucu hatası", nil
+		warn("[IdleKingdoms] RollTable execution error (rolled back):", resOk)
+		return false, "Roll işlemi sırasında sunucu hatası (kaynak iade edildi)", nil
 	end
 	return resOk, resErr, resPayload
 end
@@ -375,9 +470,16 @@ function RNGService.GrantMobLoot(player: Player, tableId: string)
 	if not validTbl or not st then
 		return nil
 	end
-	local chosenId = ContentCatalog.PickWeightedEntry(tbl, nil)
+	local unlockOk = checkContentUnlock(player, tbl)
+	if not unlockOk then
+		return nil
+	end
+	local pCtx = getPlayerContext(player)
+	local chosenId = ContentCatalog.PickWeightedEntry(tbl, nil, pCtx)
 	local chosen = chosenId and Config.GetContentDef(chosenId) or nil
-	if not chosen then return nil end
+	if not chosen or not ContentCatalog.IsContentEligible(chosen, pCtx) then
+		return nil
+	end
 	local isDup = st.collection[chosen.id] == true
 	if isDup then st.shards += (tbl.duplicateShards or 10) else st.collection[chosen.id] = true end
 	return { id = chosen.id, name = chosen.displayName or chosen.name, isDuplicate = isDup }
@@ -410,12 +512,12 @@ function RNGService.EquipItem(player: Player, slot: any, contentId: any): (boole
 	return true, nil
 end
 
-function RNGService.RollKeepVariant(player: Player, requestId: any?)
-	return RNGService.RollTable(player, "KeepVariantBanner", requestId)
+function RNGService.RollKeepVariant(player: Player, requestId: any?, expectedSourceCivId: any?, requireExplicitCivId: boolean?)
+	return RNGService.RollTable(player, "KeepVariantBanner", requestId, expectedSourceCivId, nil, requireExplicitCivId)
 end
 
--- G5.0 Universal Shard unlock across ContentCatalog (KeepVariant, King, WorkerVariant, Weapon, Armor)
-function RNGService.UnlockWithShards(player: Player, contentId: any, requestId: any?): (boolean, string?)
+-- G5.2.1 Universal Shard unlock (strict mandatory requestId, source CivilizationRunId check, dedup & rollback safety)
+function RNGService.UnlockWithShards(player: Player, contentId: any, requestId: any?, expectedSourceCivId: any?, requireExplicitCivId: boolean?): (boolean, string?)
 	local userId = player.UserId
 	local sessOk, sessErr = checkSessionAllowed(player)
 	if not sessOk then
@@ -427,11 +529,16 @@ function RNGService.UnlockWithShards(player: Player, contentId: any, requestId: 
 	if type(contentId) ~= "string" or contentId == "" then
 		return false, "Geçersiz içerik kimliği"
 	end
-	if requestId ~= nil and (type(requestId) ~= "string" or requestId == "" or #requestId > 64) then
-		return false, "Geçersiz işlem kimliği"
+	if type(requestId) ~= "string" or requestId == "" or #requestId > 64 then
+		return false, "Geçerli işlem kimliği (requestId) zorunludur"
 	end
-	local dedupKey = if type(requestId) == "string" then makeDedupKey(player, "shard:" .. contentId, requestId) else nil
-	if dedupKey and isDuplicateKey(userId, dedupKey) then
+	local civOk, civErr, activeCivId = validateSourceCivId(player, expectedSourceCivId, requireExplicitCivId)
+	if not civOk then
+		return false, civErr
+	end
+
+	local dedupKey = makeDedupKey(activeCivId, "shard:" .. contentId, requestId)
+	if isDuplicateKey(userId, dedupKey) then
 		return false, "Mükerrer Parça açma isteği reddedildi"
 	end
 
@@ -458,12 +565,27 @@ function RNGService.UnlockWithShards(player: Player, contentId: any, requestId: 
 	end
 
 	rollLocks[userId] = true
-	if dedupKey then
+	local prevShards = st.shards
+	local prevOwned = st.collection[contentId]
+	local committed = false
+	local okExec, errExec = pcall(function()
+		st.shards -= def.shardUnlockCost
+		st.collection[contentId] = true
+		if RunService:IsStudio() and studioFaultInjector then
+			studioFaultInjector("UnlockWithShardsPostMutate", player)
+		end
 		recordDedupKey(userId, dedupKey)
+		committed = true
+	end)
+	if not committed then
+		st.shards = prevShards
+		st.collection[contentId] = prevOwned
 	end
-	st.shards -= def.shardUnlockCost
-	st.collection[contentId] = true
 	rollLocks[userId] = nil
+	if not okExec then
+		warn("[IdleKingdoms] UnlockWithShards error (rolled back):", errExec)
+		return false, "Parça açma sırasında sunucu hatası"
+	end
 	return true, nil
 end
 

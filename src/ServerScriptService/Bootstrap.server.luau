@@ -94,6 +94,10 @@ BuildingService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
 SkillService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
 RNGService.SetMergeCountProvider(PlayerStateService.GetMergeCount)
 RNGService.SetCivGenProvider(PlayerStateService.GetCivGeneration)
+RNGService.SetCivRunIdProvider(function(p: Player): string?
+	local meta = PlayerStateService.GetActiveCivilizationMeta(p)
+	return meta and meta.civilizationRunId or nil
+end)
 PlayerStateService.SetServerWorldRunId(WorldSessionService.GetServerWorldRunId())
 UnitService.SetCivGenProvider(PlayerStateService.GetCivGeneration)
 
@@ -686,10 +690,10 @@ simpleAutoBalanceFunc.OnServerInvoke = function(player: Player)
 	return { ok = ok, reason = reason, state = st }
 end
 
-rollKeepVariantFunc.OnServerInvoke = function(player: Player, requestId: any)
+rollKeepVariantFunc.OnServerInvoke = function(player: Player, requestId: any, expectedSourceCivId: any)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
-	local ok, reason, rollResult = RNGService.RollKeepVariant(player, requestId)
+	local ok, reason, rollResult = RNGService.RollKeepVariant(player, requestId, expectedSourceCivId, true)
 	local st = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, st)
@@ -697,10 +701,11 @@ rollKeepVariantFunc.OnServerInvoke = function(player: Player, requestId: any)
 	return { ok = ok, reason = reason, roll = rollResult, state = st }
 end
 
-rollTableFunc.OnServerInvoke = function(player: Player, tableId: any, requestId: any)
+rollTableFunc.OnServerInvoke = function(player: Player, tableId: any, requestId: any, expectedSourceCivId: any)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
-	local ok, reason, rollResult = RNGService.RollTable(player, tableId, requestId)
+	-- Never accept or forward any client-supplied RNG function, cost, or result (G5.2.1)
+	local ok, reason, rollResult = RNGService.RollTable(player, tableId, requestId, expectedSourceCivId, nil, true)
 	local st = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, st)
@@ -739,10 +744,10 @@ equipKingFunc.OnServerInvoke = function(player: Player, kingId: any)
 	return { ok = ok, reason = reason, state = st }
 end
 
-unlockVariantWithShardsFunc.OnServerInvoke = function(player: Player, variantId: any, requestId: any?)
+unlockVariantWithShardsFunc.OnServerInvoke = function(player: Player, variantId: any, requestId: any, expectedSourceCivId: any)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
-	local ok, reason = RNGService.UnlockWithShards(player, variantId, requestId)
+	local ok, reason = RNGService.UnlockWithShards(player, variantId, requestId, expectedSourceCivId, true)
 	local st = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, st)
@@ -750,10 +755,10 @@ unlockVariantWithShardsFunc.OnServerInvoke = function(player: Player, variantId:
 	return { ok = ok, reason = reason, state = st }
 end
 
-rollEquipmentFunc.OnServerInvoke = function(player: Player, requestId: any)
+rollEquipmentFunc.OnServerInvoke = function(player: Player, requestId: any, expectedSourceCivId: any)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
-	local ok, reason, rollResult = RNGService.RollTable(player, "EquipmentBanner", requestId)
+	local ok, reason, rollResult = RNGService.RollTable(player, "EquipmentBanner", requestId, expectedSourceCivId, nil, true)
 	local st = buildStatePayload(player, nil)
 	if ok then
 		stateUpdatedEvent:FireClient(player, st)

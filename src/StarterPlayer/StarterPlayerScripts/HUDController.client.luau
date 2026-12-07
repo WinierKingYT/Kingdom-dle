@@ -178,8 +178,9 @@ equipBtn.Activated:Connect(function()
 end)
 
 rollEquipBtn.Activated:Connect(function()
-	local reqId = "eq_" .. tostring(math.floor(os.clock() * 1000)) .. "_" .. tostring(math.random(1000, 9999))
-	local ok, res = pcall(function() return rollEquipmentFunc:InvokeServer(reqId) end)
+	local reqId = HttpService:GenerateGUID(false)
+	local civId = currentState and currentState.worldSession and currentState.worldSession.civilizationRunId or nil
+	local ok, res = pcall(function() return rollEquipmentFunc:InvokeServer(reqId, civId) end)
 	if ok and res and res.ok and res.roll then
 		local r = res.roll
 		feedbackEvent:Fire({
@@ -371,7 +372,9 @@ for idx, vid in ipairs({ "Standard", "Economy", "Military" }) do
 				feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Kuşanılamadı" })
 			end
 		else
-			local ok, res = pcall(function() return unlockVariantWithShardsFunc:InvokeServer(vid) end)
+			local reqId = HttpService:GenerateGUID(false)
+			local civId = currentState and currentState.worldSession and currentState.worldSession.civilizationRunId or nil
+			local ok, res = pcall(function() return unlockVariantWithShardsFunc:InvokeServer(vid, reqId, civId) end)
 			if ok and res and res.ok then
 				feedbackEvent:Fire({ ok = true, text = def.name .. " Parça ile açıldı!" })
 			else
@@ -388,8 +391,9 @@ rngBtn.Activated:Connect(function()
 end)
 
 rollBtn.Activated:Connect(function()
-	local reqId = "roll_" .. tostring(math.floor(os.clock() * 1000)) .. "_" .. tostring(math.random(1000, 9999))
-	local ok, res = pcall(function() return rollKeepVariantFunc:InvokeServer(reqId) end)
+	local reqId = HttpService:GenerateGUID(false)
+	local civId = currentState and currentState.worldSession and currentState.worldSession.civilizationRunId or nil
+	local ok, res = pcall(function() return rollKeepVariantFunc:InvokeServer(reqId, civId) end)
 	if ok and res and res.ok and res.roll then
 		local r = res.roll
 		local msg = if r.isDuplicate

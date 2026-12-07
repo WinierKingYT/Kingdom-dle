@@ -62,13 +62,20 @@ local function formatPercent(pct: number): string
 	return string.format("%%%.1f", pct)
 end
 
-local function buildOddsLine(tableId: string): string
-	local odds = ContentCatalog.ComputeTableOdds(tableId)
+local function buildOddsLine(tableId: string, mergeCount: number?): string
+	local tbl = ContentCatalog.TABLES[tableId]
+	local reqMerge = (tbl and tbl.unlockRequirements and tbl.unlockRequirements.minMerge) or 0
+	local isTableLocked = (mergeCount or 0) < reqMerge
+	-- Show real eligible odds when unlocked; nominal preview + lock note when entire banner is locked (G5.2.1)
+	local odds = if isTableLocked
+		then ContentCatalog.ComputeTableOdds(tableId, nil)
+		else ContentCatalog.ComputeTableOdds(tableId, { mergeCount = mergeCount or 0 })
 	local parts = {}
 	for _, o in ipairs(odds) do
 		table.insert(parts, string.format("%s %s", o.name, formatPercent(o.percent)))
 	end
-	return "Oranlar: " .. table.concat(parts, " · ")
+	local prefix = if isTableLocked then string.format("[Merge %d Kilitli] Oranlar: ", reqMerge) else "Oranlar: "
+	return prefix .. table.concat(parts, " · ")
 end
 
 export type CollectionRemotes = {
@@ -240,9 +247,17 @@ function CollectionUI.Create(
 
 		local tabDef = getActiveTabDef()
 		local tbl = ContentCatalog.TABLES[tabDef.tableId]
-		oddsLabel.Text = buildOddsLine(tabDef.tableId)
+		local mergeCount = (lastState and lastState.persistentProfile and lastState.persistentProfile.mergeCount) or 0
+		oddsLabel.Text = buildOddsLine(tabDef.tableId, mergeCount)
 		if tbl then
-			rollBtn.Text = string.format("%s (%s)", tbl.displayName or tabDef.tableId, formatCost(tbl.cost))
+			local reqM = (tbl.unlockRequirements and tbl.unlockRequirements.minMerge) or 0
+			if mergeCount < reqM then
+				rollBtn.BackgroundColor3 = Color3.fromRGB(68, 72, 86)
+				rollBtn.Text = string.format("%s · Kilitli (Merge %d Gerekli)", tbl.displayName or tabDef.tableId, reqM)
+			else
+				rollBtn.BackgroundColor3 = Color3.fromRGB(146, 68, 204)
+				rollBtn.Text = string.format("%s (%s)", tbl.displayName or tabDef.tableId, formatCost(tbl.cost))
+			end
 		end
 
 		for tid, btn in pairs(tabButtons) do
@@ -257,7 +272,6 @@ function CollectionUI.Create(
 		local activeKing = rng.activeKing or "VillageKing"
 		local activeKeep = rng.activeVariant or "Standard"
 		local equipped = rng.equipped or {}
-		local mergeCount = (lastState and lastState.persistentProfile and lastState.persistentProfile.mergeCount) or 0
 
 		shardLabel.Text = "Parça (Shard): " .. tostring(shards)
 
@@ -386,7 +400,9 @@ function CollectionUI.Create(
 					actionBtn.BackgroundColor3 = if canAfford then Color3.fromRGB(186, 134, 38) else Color3.fromRGB(58, 64, 78)
 					actionBtn.Text = string.format("Aç (%d Parça)", cost)
 					actionBtn.Activated:Connect(function()
-						local ok, res = pcall(function() return remotes.unlockWithShards:InvokeServer(itemId) end)
+						local reqId = HttpService:GenerateGUID(false)
+						local civId = lastState and lastState.worldSession and lastState.worldSession.civilizationRunId or nil
+						local ok, res = pcall(function() return remotes.unlockWithShards:InvokeServer(itemId, reqId, civId) end)
 						if ok and res and res.ok then
 							feedbackEvent:Fire({ ok = true, text = (def.displayName or def.name) .. " Parça ile açıldı!" })
 						else
@@ -429,8 +445,9 @@ function CollectionUI.Create(
 		rollBusy = true
 		local tabDef = getActiveTabDef()
 		local reqId = HttpService:GenerateGUID(false)
+		local civId = lastState and lastState.worldSession and lastState.worldSession.civilizationRunId or nil
 		local ok, res = pcall(function()
-			return remotes.rollTable:InvokeServer(tabDef.tableId, reqId)
+			return remotes.rollTable:InvokeServer(tabDef.tableId, reqId, civId)
 		end)
 		rollBusy = false
 		if ok and res and res.ok and res.roll then

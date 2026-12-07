@@ -490,8 +490,8 @@ function Config.GetContentDef(contentId: string): any?
 	return ContentCatalog.GetContentDef(contentId)
 end
 
-function Config.ComputeTableOdds(tableId: string)
-	return ContentCatalog.ComputeTableOdds(tableId)
+function Config.ComputeTableOdds(tableId: string, playerContext: { mergeCount: number? }?)
+	return ContentCatalog.ComputeTableOdds(tableId, playerContext)
 end
 
 -- P1 Civilization Skill Tree (provisional balance values)

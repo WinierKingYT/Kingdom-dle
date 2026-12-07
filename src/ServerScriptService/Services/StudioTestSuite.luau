@@ -2462,25 +2462,50 @@ local function runG5VerifySuite(realPlayer: Player, ctx: any)
 	)
 	EconomyService.InitPlayer(m1, { Wood = 2500, Stone = 2000, Food = 2000, Gold = 0 })
 
-	-- G5-T08: Universal UnlockWithShards across King, WorkerVariant, Equipment, KeepVariant
-	local okUnlockPoor = RNGService.UnlockWithShards(m1, "MinerKing")
+	-- G5-T08: Universal UnlockWithShards across King, WorkerVariant, Equipment, KeepVariant (strict requestId + dedup)
+	local okUnlockNoReq = RNGService.UnlockWithShards(m1, "MinerKing", nil)
+	local okUnlockPoor = RNGService.UnlockWithShards(m1, "MinerKing", "g5_sh_poor")
 	RNGService.AddShards(m1, 500)
 	local shBeforeU = RNGService.GetSummary(m1).shards
-	local okUKing = RNGService.UnlockWithShards(m1, "MinerKing") -- 80
-	local okUWork = RNGService.UnlockWithShards(m1, "StrongCarrier") -- 75
-	local okUEq = RNGService.UnlockWithShards(m1, "IronSword") -- 60
-	local okUKeep = RNGService.UnlockWithShards(m1, "Economy") -- 100
-	local okUDup = RNGService.UnlockWithShards(m1, "MinerKing")
-	local okUBad = RNGService.UnlockWithShards(m1, "UnknownContentXYZ")
+	local okUKing = RNGService.UnlockWithShards(m1, "MinerKing", "g5_sh_1") -- 80
+	local okUDupReq = RNGService.UnlockWithShards(m1, "MinerKing", "g5_sh_1")
+	local okUWork = RNGService.UnlockWithShards(m1, "StrongCarrier", "g5_sh_2") -- 75
+	local okUEq = RNGService.UnlockWithShards(m1, "IronSword", "g5_sh_3") -- 60
+	local okUKeep = RNGService.UnlockWithShards(m1, "Economy", "g5_sh_4") -- 100
+	local okUDup = RNGService.UnlockWithShards(m1, "MinerKing", "g5_sh_5")
+	local okUBad = RNGService.UnlockWithShards(m1, "UnknownContentXYZ", "g5_sh_6")
 	local shAfterU = RNGService.GetSummary(m1).shards
 	out.T08_universalShardUnlock = (
-		not okUnlockPoor and okUKing and okUWork and okUEq and okUKeep and not okUDup and not okUBad
+		not okUnlockNoReq and not okUnlockPoor and okUKing and not okUDupReq and okUWork and okUEq and okUKeep and not okUDup and not okUBad
 		and (shBeforeU - shAfterU) == (80 + 75 + 60 + 100)
 		and RNGService.GetSummary(m1).collection.MinerKing == true
 		and RNGService.GetSummary(m1).collection.StrongCarrier == true
 		and RNGService.GetSummary(m1).collection.IronSword == true
 		and RNGService.GetSummary(m1).collection.Economy == true
 	)
+
+	-- G5.2.1 Safety Checks: Post-spend rollback on error, stale CivilizationRunId rejection, and locked entry exclusion from odds/picks
+	local wBeforeFault = EconomyService.GetResources(m1).Wood
+	local shBeforeFault = RNGService.GetSummary(m1).shards
+	RNGService.SetStudioFaultInjector(function(stage)
+		if stage == "RollTablePostMutate" then
+			error("Simulated post-spend failure")
+		end
+	end)
+	local okFaultRoll = RNGService.RollTable(m1, "KingBanner", "g521_fault_roll", nil, function() return 0.99 end)
+	RNGService.SetStudioFaultInjector(nil)
+	local rollbackOk = (
+		not okFaultRoll
+		and EconomyService.GetResources(m1).Wood == wBeforeFault
+		and RNGService.GetSummary(m1).shards == shBeforeFault
+		and RNGService.GetSummary(m1).collection.RoyalKing ~= true
+	)
+	local curCivG521 = (PlayerStateService.GetActiveCivilizationMeta(m1) or {}).civilizationRunId
+	local okStaleCivRoll = RNGService.RollTable(m1, "KingBanner", "g521_stale_roll", "Civ_Stale_Old_999", nil, true)
+	local okEmptyCivRoll = RNGService.RollTable(m1, "KingBanner", "g521_empty_roll", "", nil, true)
+	local okStaleCivShard = RNGService.UnlockWithShards(m1, "RoyalKing", "g521_stale_sh", "Civ_Stale_Old_999", true)
+	local okValidCivRoll = RNGService.RollTable(m1, "KingBanner", "g521_valid_civ", curCivG521, nil, true)
+	out.G521_rollbackAndStaleCivSafe = (rollbackOk and not okStaleCivRoll and not okEmptyCivRoll and not okStaleCivShard and okValidCivRoll)
 
 	-- G5-T09: Unknown/legacy collection IDs preserved across Load -> Save
 	initMock(m2, {
@@ -2536,9 +2561,9 @@ local function runG5VerifySuite(realPlayer: Player, ctx: any)
 	placeBuildingAnywhere(m1, "Barracks")
 	CombatService.TrainSoldier(m1, "Infantry")
 	RNGService.AddShards(m1, 700)
-	RNGService.UnlockWithShards(m1, "MerchantKing")
-	RNGService.UnlockWithShards(m1, "WarKing")
-	RNGService.UnlockWithShards(m1, "RoyalKing")
+	RNGService.UnlockWithShards(m1, "MerchantKing", "g5_t12_mk")
+	RNGService.UnlockWithShards(m1, "WarKing", "g5_t12_wk")
+	RNGService.UnlockWithShards(m1, "RoyalKing", "g5_t12_rk")
 
 	RNGService.EquipKing(m1, "VillageKing")
 	local baseWoodT = ModifierService.GetWorkerGatherTime(m1, "Wood", "StandardWorker")
@@ -2601,9 +2626,9 @@ local function runG5VerifySuite(realPlayer: Player, ctx: any)
 	-- G5-T15: Unlocking WorkerVariant spawns ZERO free worker NPCs
 	local workersBeforeUnlock = #UnitService.GetWorkersSummary(m1)
 	RNGService.AddShards(m1, 400)
-	local okU1 = RNGService.UnlockWithShards(m1, "SwiftLumberjack")
-	local okU2 = RNGService.UnlockWithShards(m1, "ExpertMiner")
-	local okU3 = RNGService.UnlockWithShards(m1, "MasterWorker")
+	local okU1 = RNGService.UnlockWithShards(m1, "SwiftLumberjack", "g5_t15_u1")
+	local okU2 = RNGService.UnlockWithShards(m1, "ExpertMiner", "g5_t15_u2")
+	local okU3 = RNGService.UnlockWithShards(m1, "MasterWorker", "g5_t15_u3")
 	local workersAfterUnlock = #UnitService.GetWorkersSummary(m1)
 	out.T15_workerUnlockSpawnsZeroFreeNpcs = (okU1 and okU2 and okU3 and workersAfterUnlock == workersBeforeUnlock)
 
@@ -2870,7 +2895,7 @@ local function runG5PlayableScenario(realPlayer: Player, ctx: any)
 
 	-- Step 7: Unlock ExpertMiner with Shards
 	RNGService.AddShards(realPlayer, 150)
-	local okUEM = RNGService.UnlockWithShards(realPlayer, "ExpertMiner")
+	local okUEM = RNGService.UnlockWithShards(realPlayer, "ExpertMiner", "scen_sh_em_" .. tostring(math.floor(os.clock() * 1000)))
 	steps.step07_shardUnlockExpertMiner = (okUEM and RNGService.GetSummary(realPlayer).collection.ExpertMiner == true)
 
 	-- Step 8: Expand popCap & recruit SwiftLumberjack + StrongCarrier via real 5s recruit timer
@@ -2924,7 +2949,7 @@ local function runG5PlayableScenario(realPlayer: Player, ctx: any)
 	-- Step 12: MerchantKing passive gold flush-before-swap check
 	SkillService.TryUpgrade(realPlayer, "Taxation")
 	RNGService.AddShards(realPlayer, 200)
-	RNGService.UnlockWithShards(realPlayer, "MerchantKing")
+	RNGService.UnlockWithShards(realPlayer, "MerchantKing", "scen_sh_mk_" .. tostring(math.floor(os.clock() * 1000)))
 	PassiveIncomeService.FlushNow(realPlayer)
 	local gPre = EconomyService.GetResources(realPlayer).Gold
 	RNGService.EquipKing(realPlayer, "MerchantKing")

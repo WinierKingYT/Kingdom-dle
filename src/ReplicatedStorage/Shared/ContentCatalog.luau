@@ -465,23 +465,57 @@ function ContentCatalog.GetRarityDef(rarityId: string): any
 	return ContentCatalog.RARITIES[rarityId] or ContentCatalog.RARITIES.Common
 end
 
-function ContentCatalog.ComputeTableOdds(tableId: string): { { contentId: string, name: string, rarity: string, weight: number, probability: number, percent: number } }
+function ContentCatalog.IsContentEligible(def: any, playerContext: { mergeCount: number? }?): boolean
+	if type(def) ~= "table" or def.enabled == false then
+		return false
+	end
+	if type(playerContext) == "table" then
+		local req = def.unlockRequirements
+		if type(req) == "table" and type(req.minMerge) == "number" and req.minMerge > 0 then
+			local mc = tonumber(playerContext.mergeCount) or 0
+			if mc < req.minMerge then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+function ContentCatalog.GetEligibleTableEntries(tbl: any, playerContext: { mergeCount: number? }?): { { contentId: string, weight: number, def: any } }
+	if type(tbl) ~= "table" or type(tbl.entries) ~= "table" then
+		return {}
+	end
+	local allowed = tbl.allowedCategories
+	local out = {}
+	for _, e in ipairs(tbl.entries) do
+		if type(e) == "table" and type(e.contentId) == "string" and type(e.weight) == "number" and e.weight == e.weight and e.weight ~= math.huge and e.weight > 0 then
+			local def = ContentCatalog.GetContentDef(e.contentId)
+			if def and ContentCatalog.IsContentEligible(def, playerContext) then
+				if type(allowed) ~= "table" or allowed[def.category] then
+					table.insert(out, { contentId = e.contentId, weight = e.weight, def = def })
+				end
+			end
+		end
+	end
+	return out
+end
+
+function ContentCatalog.ComputeTableOdds(tableId: string, playerContext: { mergeCount: number? }?): { { contentId: string, name: string, rarity: string, weight: number, probability: number, percent: number } }
 	local tbl = ContentCatalog.TABLES[tableId]
 	if not tbl or type(tbl.entries) ~= "table" then
 		return {}
 	end
+	local eligible = ContentCatalog.GetEligibleTableEntries(tbl, playerContext)
 	local totalWeight = 0
-	for _, e in ipairs(tbl.entries) do
-		if type(e.weight) == "number" and e.weight == e.weight and e.weight ~= math.huge and e.weight > 0 then
-			totalWeight += e.weight
-		end
+	for _, e in ipairs(eligible) do
+		totalWeight += e.weight
 	end
 	if totalWeight <= 0 then
 		return {}
 	end
 	local out = {}
-	for _, e in ipairs(tbl.entries) do
-		local def = ContentCatalog.GetContentDef(e.contentId)
+	for _, e in ipairs(eligible) do
+		local def = e.def
 		local prob = e.weight / totalWeight
 		table.insert(out, {
 			contentId = e.contentId,
@@ -496,12 +530,16 @@ function ContentCatalog.ComputeTableOdds(tableId: string): { { contentId: string
 end
 
 -- Pure weighted pick used by both RNGService and statistical distribution verification (zero side effects)
-function ContentCatalog.PickWeightedEntry(tbl: any, rngFn: (() -> number)?): string?
+function ContentCatalog.PickWeightedEntry(tbl: any, rngFn: (() -> number)?, playerContext: { mergeCount: number? }?): string?
 	if type(tbl) ~= "table" or type(tbl.entries) ~= "table" or #tbl.entries == 0 then
 		return nil
 	end
+	local pool = if playerContext ~= nil then ContentCatalog.GetEligibleTableEntries(tbl, playerContext) else tbl.entries
+	if #pool == 0 then
+		return nil
+	end
 	local totalWeight = 0
-	for _, e in ipairs(tbl.entries) do
+	for _, e in ipairs(pool) do
 		if type(e.weight) ~= "number" or e.weight ~= e.weight or e.weight == math.huge or e.weight <= 0 then
 			return nil
 		end
@@ -513,13 +551,13 @@ function ContentCatalog.PickWeightedEntry(tbl: any, rngFn: (() -> number)?): str
 	local u = if rngFn then rngFn() else math.random()
 	local target = u * totalWeight
 	local acc = 0
-	for _, e in ipairs(tbl.entries) do
+	for _, e in ipairs(pool) do
 		acc += e.weight
 		if target <= acc then
 			return e.contentId
 		end
 	end
-	return tbl.entries[#tbl.entries].contentId
+	return pool[#pool].contentId
 end
 
 return ContentCatalog

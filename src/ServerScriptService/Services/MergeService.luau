@@ -29,6 +29,13 @@ local FALLBACK_UNLOCK_LABELS: { [string]: string } = {
 	ArcherTowerBanner = "Okçu Kulesi Çekilişi",
 	ArcheryDamage = "Okçuluk",
 	TowerEngineering = "Kule Mühendisliği",
+	Mage = "Büyücü",
+	MageAcademy = "Büyücü Akademisi",
+	MageTower = "Büyü Kulesi",
+	MageBanner = "Büyücü Çekilişi",
+	MageTowerBanner = "Büyü Kulesi Çekilişi",
+	MagicMastery = "Büyü Ustalığı",
+	ArcaneEngineering = "Büyü Mühendisliği",
 }
 
 local function collectTierUnlockLabels(tier: any): { string }
@@ -146,6 +153,21 @@ local function evaluateTier(player: Player, tier: any): (boolean, { RequirementI
 		addItem(
 			"PlacedCamp_" .. cReq.id,
 			string.format("En az %d %s (%d/%d)", minC, cName, cnt, minC),
+			cnt,
+			minC,
+			cnt >= minC
+		)
+	end
+
+	for _, dReq in ipairs(req.minPlacedDefensesByType or {}) do
+		-- Physically placed defense structures ONLY (all variants of base type count; pendingPlacement excluded — M3.0 Section 3)
+		local cnt = BuildingService.GetPlacedDefenseCountByType(player, dReq.id)
+		local dDef = Config.BUILDINGS[dReq.id]
+		local dName = if dDef then dDef.name else dReq.id
+		local minC = tonumber(dReq.minCount) or 1
+		addItem(
+			"PlacedDefense_" .. dReq.id,
+			string.format("En az %d %s (%d/%d)", minC, dName, cnt, minC),
 			cnt,
 			minC,
 			cnt >= minC

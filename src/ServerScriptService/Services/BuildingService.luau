@@ -1122,6 +1122,16 @@ function BuildingService.GetAllActiveDefenses(): { DefenseRecord }
 	return out
 end
 
+function BuildingService.GetPlacedDefenseCountByType(player: Player, definitionId: string): number
+	local count = 0
+	for _, rec in ipairs(playerDefenses[player.UserId] or {}) do
+		if not rec.pendingPlacement and rec.definitionId == definitionId then
+			count += 1
+		end
+	end
+	return count
+end
+
 function BuildingService.GetNearbyOwnTowersCount(player: Player, regionId: string, centerPos: Vector3, radius: number): number
 	local count = 0
 	for _, rec in ipairs(playerDefenses[player.UserId] or {}) do

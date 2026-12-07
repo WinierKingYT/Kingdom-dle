@@ -197,7 +197,7 @@ Config.WORLD_SESSION = {
 	MAP_VERSION = 1,
 }
 
--- M1 / M2 Data-Driven Merge Tiers (provisional balance values — Merge 0 -> 1 -> 2 active; Merge 3 not yet active)
+-- M1 / M2 / M3 Data-Driven Merge Tiers (provisional balance values — Merge 0 -> 1 -> 2 -> 3 active; Merge 4 not yet active)
 Config.MERGE_TIERS = {
 	[1] = {
 		targetMerge = 1,
@@ -259,6 +259,51 @@ Config.MERGE_TIERS = {
 			"ArcherTowerBanner",
 			"ArcheryDamage",
 			"TowerEngineering",
+		},
+	},
+	[3] = {
+		targetMerge = 3,
+		requiredCurrentMerge = 2,
+		displayName = "Üçüncü Merge (Büyü Çağı)",
+		provisional = true,
+		requirements = {
+			minAge = 2,
+			minHouses = 8, -- All built House variants count toward base House requirement
+			minPlacedCampsByType = {
+				{ id = "LumberCamp", minCount = 1 },
+				{ id = "MiningCamp", minCount = 1 },
+			}, -- Physically placed camps ONLY (pendingPlacement excluded)
+			requiredBuildings = {
+				{ id = "Stable", minCount = 1 },
+				{ id = "ArcheryRange", minCount = 1 },
+			},
+			minPlacedDefensesByType = {
+				{ id = "ArcherTower", minCount = 1 },
+			}, -- Physically placed defenses ONLY (all ArcherTower variants count, pendingPlacement excluded)
+			requiredLivingSoldiers = {
+				{ unitType = "Archer", minCount = 2 }, -- All living Archer variants count
+			},
+			requiredSkills = {
+				{ id = "ArcheryDamage", minLevel = 2 },
+				{ id = "TowerEngineering", minLevel = 2 },
+			},
+			enemyCampConquered = true,
+			minGold = 500, -- Qualification threshold only; not separately deducted
+		},
+		unlocks = {
+			buildings = { "MageAcademy", "MageTower" },
+			soldiers = { "Mage" },
+			skills = { "MagicMastery", "ArcaneEngineering" },
+			banners = { "MageBanner", "MageTowerBanner" },
+		},
+		permanentUnlockIds = {
+			"Mage",
+			"MageAcademy",
+			"MageTower",
+			"MageBanner",
+			"MageTowerBanner",
+			"MagicMastery",
+			"ArcaneEngineering",
 		},
 	},
 }

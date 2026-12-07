@@ -480,7 +480,8 @@ function RNGService.RollTable(player: Player, tableId: any, requestId: any?, exp
 	return resOk, resErr, resPayload
 end
 
-function RNGService.GrantMobLoot(player: Player, tableId: string)
+-- G6.4 Deterministic pre-roll helper: selects loot contentId without mutating state so retries never re-randomize loot
+function RNGService.PreviewMobLoot(player: Player, tableId: string): { id: string, name: string, duplicateShards: number }?
 	if not checkSessionAllowed(player) then
 		return nil
 	end
@@ -500,9 +501,54 @@ function RNGService.GrantMobLoot(player: Player, tableId: string)
 	if not chosen or not ContentCatalog.IsContentEligible(chosen, pCtx) then
 		return nil
 	end
-	local isDup = st.collection[chosen.id] == true
-	if isDup then st.shards += (tbl.duplicateShards or 10) else st.collection[chosen.id] = true end
-	return { id = chosen.id, name = chosen.displayName or chosen.name, isDuplicate = isDup }
+	return {
+		id = chosen.id,
+		name = chosen.displayName or chosen.name,
+		duplicateShards = tbl.duplicateShards or 10,
+	}
+end
+
+-- G6.4 Apply a previously rolled loot choice atomically (supports rollback snapshot if caller fails)
+function RNGService.ApplyPreRolledLoot(player: Player, rolled: { id: string, name: string, duplicateShards: number }?): ({ id: string, name: string, isDuplicate: boolean, shardsAdded: number }?)
+	if not rolled or not checkSessionAllowed(player) then
+		return nil
+	end
+	local st = playerStates[player.UserId]
+	if not st then
+		return nil
+	end
+	local isDup = st.collection[rolled.id] == true
+	local shardsAdded = 0
+	if isDup then
+		shardsAdded = math.max(0, math.floor(tonumber(rolled.duplicateShards) or 10))
+		st.shards += shardsAdded
+	else
+		st.collection[rolled.id] = true
+	end
+	return { id = rolled.id, name = rolled.name, isDuplicate = isDup, shardsAdded = shardsAdded }
+end
+
+function RNGService.RollbackLootAndShards(player: Player, prevShards: number, removedContentId: string?)
+	local st = playerStates[player.UserId]
+	if not st then
+		return
+	end
+	st.shards = math.max(0, math.floor(tonumber(prevShards) or 0))
+	if type(removedContentId) == "string" and removedContentId ~= "" then
+		st.collection[removedContentId] = nil
+	end
+end
+
+function RNGService.GrantMobLoot(player: Player, tableId: string)
+	local rolled = RNGService.PreviewMobLoot(player, tableId)
+	if not rolled then
+		return nil
+	end
+	local applied = RNGService.ApplyPreRolledLoot(player, rolled)
+	if not applied then
+		return nil
+	end
+	return { id = applied.id, name = applied.name, isDuplicate = applied.isDuplicate }
 end
 
 function RNGService.EquipItem(player: Player, slot: any, contentId: any): (boolean, string?)

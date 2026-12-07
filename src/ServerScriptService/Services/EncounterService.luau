@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
 local EncounterCatalog = require(Shared:WaitForChild("EncounterCatalog"))
 
 local CombatService = require(script.Parent.CombatService)
@@ -74,6 +75,8 @@ export type EncounterRun = {
 	enemies: { [string]: EncounterEnemy },
 	stageAdvanceTimer: number,
 	rewardGranted: boolean,
+	hasEarnedAnyStageReward: boolean,
+	rolledLootByRewardId: { [string]: { dropTriggered: boolean, rolled: any? } },
 	startedAt: number,
 	lastRewardSummary: any?,
 }
@@ -87,10 +90,26 @@ local loopStarted = false
 
 local onStateChangedCallback: ((Player) -> ())? = nil
 local sessionValidator: ((number) -> boolean)? = nil
+local studioRewardFaultInjector: ((string, Player) -> ())? = nil
 local processedRewardIdsInMemory: { [number]: { [string]: boolean } } = {}
+local pendingPersistRewardIds: { [number]: { [string]: boolean } } = {}
 local stageRewardCallback: ((Player, EncounterRun, number) -> (boolean, string?, any?))? = nil
 local completionRewardCallback: ((Player, EncounterRun) -> (boolean, string?, any?))? = nil
 local cooldownProvider: ((Player, string) -> number)? = nil
+
+function EncounterService.SetStudioRewardFaultInjector(fn: ((string, Player) -> ())?)
+	if RunService:IsStudio() then
+		studioRewardFaultInjector = fn
+	end
+end
+
+-- G6.4 Dedicated server-side Encounter production gate (independent of Merge/NewWorld/ArcherTower flags)
+function EncounterService.IsEncountersAllowed(): boolean
+	if RunService:IsStudio() then
+		return true
+	end
+	return Config.WORLD_SESSION ~= nil and Config.WORLD_SESSION.ALLOW_ENCOUNTERS_IN_PROD == true
+end
 
 local function recordInMemoryRewardId(userId: number, rewardId: string)
 	local m = processedRewardIdsInMemory[userId]
@@ -106,10 +125,55 @@ local function isRewardAlreadyProcessed(player: Player, rewardId: string): boole
 	if m and m[rewardId] then
 		return true
 	end
+	local pend = pendingPersistRewardIds[player.UserId]
+	if pend and pend[rewardId] then
+		return true
+	end
 	return PlayerStateService.HasProcessedRewardId(player, rewardId)
 end
 
--- G6.3 Hardened Server-Authoritative Encounter Reward Settlement (idempotent, session/civ-bound, persistent)
+-- Verify whether a rewardId landed in the authoritative DataStore snapshot after an uncertain SavePlayer result
+local function verifyRewardInAuthoritativeStore(player: Player, rewardId: string): boolean
+	local vOk, authRec = PlayerStateService.VerifyAuthoritativeRecord(player)
+	if not vOk or type(authRec) ~= "table" then
+		return false
+	end
+	local prof = authRec.persistentProfile
+	if type(prof) == "table" and type(prof.recentRewardIds) == "table" then
+		for _, oldId in ipairs(prof.recentRewardIds) do
+			if oldId == rewardId then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Persist permanent reward + rewardId in the single authoritative player record; NEVER claim confirmed persistence if SavePlayer fails
+local function persistAndVerifyReward(player: Player, rewardId: string): (boolean, boolean, string?)
+	if PlayerStateService.IsTestSession(player) then
+		-- Studio synthetic test session intentionally skips live DataStore writes
+		return true, false, nil
+	end
+	local saveOk, saveErr = PlayerStateService.SavePlayer(player, false)
+	if saveOk then
+		return true, true, nil
+	end
+	-- Uncertain save outcome: verify authoritative record BEFORE reporting status (never re-apply reward!)
+	if verifyRewardInAuthoritativeStore(player, rewardId) then
+		return true, true, nil
+	end
+	-- Record remains unconfirmed in DataStore: block duplicate in-memory grants & report pending persistence honestly
+	local pend = pendingPersistRewardIds[player.UserId]
+	if not pend then
+		pend = {}
+		pendingPersistRewardIds[player.UserId] = pend
+	end
+	pend[rewardId] = true
+	return false, false, saveErr or "Kalıcı ödül kaydı doğrulanamadı"
+end
+
+-- G6.4 Hardened Server-Authoritative Stage Reward Settlement (pre-validated, rollback-safe, idempotent)
 local function defaultGrantStageReward(player: Player, run: EncounterRun, stageIndex: number): (boolean, string?, any?)
 	if not isPlayerSessionValid(player) then
 		return false, "Oturum ödül için uygun değil", nil
@@ -122,6 +186,9 @@ local function defaultGrantStageReward(player: Player, run: EncounterRun, stageI
 	local rawRew = stageDef and stageDef.floorReward
 	if type(rawRew) ~= "table" then
 		return true, nil, nil
+	end
+	if type(run.rewardId) ~= "string" or run.rewardId == "" then
+		return false, "Geçersiz ödül kimliği", nil
 	end
 	local rewardId = string.format("%s_S%d", run.rewardId, stageIndex)
 	if isRewardAlreadyProcessed(player, rewardId) then
@@ -138,24 +205,53 @@ local function defaultGrantStageReward(player: Player, run: EncounterRun, stageI
 	local gold = if (rawRew.Gold or 0) > 0 then math.max(1, math.floor(rawRew.Gold * mult)) else 0
 	local xp = if (rawRew.XP or 0) > 0 then math.max(1, math.floor(rawRew.XP * mult)) else 0
 
-	if not PlayerStateService.RecordProcessedRewardId(player, rewardId) then
-		return false, "Ödül kimliği zaten işlenmiş", nil
+	-- Snapshot before any mutation so partial error rolls back cleanly without marking rewardId completed
+	local walletSnap = EconomyService.GetResources(player)
+	local profileSnap = PlayerStateService.SnapshotPersistentProfile(player)
+	local committed = false
+	local xpInfo: any = nil
+
+	local okExec, errExec = pcall(function()
+		if not PlayerStateService.RecordProcessedRewardId(player, rewardId) then
+			error("Ödül kimliği kaydedilemedi")
+		end
+		if isFirstFloorClear then
+			PlayerStateService.MarkEncounterFirstClear(player, floorKey)
+		end
+		if wood > 0 or stone > 0 or food > 0 or gold > 0 then
+			if not EconomyService.AddResources(player, { Wood = wood, Stone = stone, Food = food, Gold = gold }) then
+				error("Kaynak kredisi başarısız")
+			end
+		end
+		if xp > 0 then
+			local xOk, xErr, xi = PlayerStateService.AddPlayerXP(player, xp, "EncounterStage:" .. run.encounterId)
+			if not xOk then
+				error(xErr or "XP kredisi başarısız")
+			end
+			xpInfo = xi
+		end
+		if RunService:IsStudio() and studioRewardFaultInjector then
+			studioRewardFaultInjector("StageRewardPostMutate", player)
+		end
+		committed = true
+	end)
+
+	if not committed then
+		EconomyService.RestoreWalletSnapshot(player, walletSnap)
+		PlayerStateService.RestorePersistentProfileSnapshot(player, profileSnap)
+		KingService.RefreshStats(player)
+		return false, "Kat ödülü sırasında hata (geri alındı): " .. tostring(errExec), nil
 	end
+
 	recordInMemoryRewardId(player.UserId, rewardId)
-	if isFirstFloorClear then
-		PlayerStateService.MarkEncounterFirstClear(player, floorKey)
+	run.hasEarnedAnyStageReward = true
+	-- Stamp BattleTower cooldown immediately upon earning any stage reward so death/disconnect/early leave NEVER bypasses cooldown (G6.4)
+	if type(def.reentryCooldown) == "number" and def.reentryCooldown > 0 then
+		PlayerStateService.SetEncounterCooldown(player, def.id, def.reentryCooldown)
 	end
 
-	if wood > 0 or stone > 0 or food > 0 or gold > 0 then
-		EconomyService.AddResources(player, { Wood = wood, Stone = stone, Food = food, Gold = gold })
-	end
-	local xpInfo = nil
-	if xp > 0 then
-		local _, _, xi = PlayerStateService.AddPlayerXP(player, xp, "EncounterStage:" .. run.encounterId)
-		xpInfo = xi
-	end
-
-	return true, nil, {
+	local persistedOk, wroteStore, persistErr = persistAndVerifyReward(player, rewardId)
+	return true, persistErr, {
 		rewardId = rewardId,
 		kind = "StageFloor",
 		stageIndex = stageIndex,
@@ -168,15 +264,24 @@ local function defaultGrantStageReward(player: Player, run: EncounterRun, stageI
 		XP = xp,
 		levelsGained = xpInfo and xpInfo.levelsGained or 0,
 		equipmentLoot = nil,
+		persisted = persistedOk,
+		wroteDataStore = wroteStore,
+		persistenceUncertain = not persistedOk,
 	}
 end
 
+-- G6.4 Hardened Server-Authoritative Completion Reward Settlement
+-- Pre-validates everything, caches deterministic loot decision per rewardId (retries never re-roll loot),
+-- rolls back completely on partial error, and checks/verifies SavePlayer before reporting permanent completion.
 local function defaultGrantCompletionReward(player: Player, run: EncounterRun): (boolean, string?, any?)
 	if not isPlayerSessionValid(player) then
 		return false, "Oturum ödül için uygun değil", nil
 	end
 	if not isRunCivStillValid(player, run) then
 		return false, "Eski medeniyete ait karşılaşma ödülü reddedildi", nil
+	end
+	if type(run.rewardId) ~= "string" or run.rewardId == "" then
+		return false, "Geçersiz ödül kimliği", nil
 	end
 	if isRewardAlreadyProcessed(player, run.rewardId) then
 		return false, "Mükerrer karşılaşma ödülü reddedildi", nil
@@ -187,68 +292,121 @@ local function defaultGrantCompletionReward(player: Player, run: EncounterRun): 
 		return false, "Karşılaşma tanımı bulunamadı", nil
 	end
 
-	if not PlayerStateService.RecordProcessedRewardId(player, run.rewardId) then
-		return false, "Ödül kimliği zaten işlenmiş", nil
-	end
-	recordInMemoryRewardId(player.UserId, run.rewardId)
-
+	-- Determine reward amounts & deterministic pre-rolled loot BEFORE mutating state (retries reuse exact same loot outcome)
 	local wood, stone, food, gold, shards, xp = 0, 0, 0, 0, 0, 0
-	local equipLoot: any = nil
-	local firstClearTriggered = false
+	local firstClearKey: string? = nil
+	local shouldRollEquip = false
+	local equipTableId: string? = nil
+	local equipChance = 0
 
 	if def.completionReward then
 		local r = def.completionReward
-		firstClearTriggered = PlayerStateService.MarkEncounterFirstClear(player, def.id)
+		if not PlayerStateService.HasEncounterFirstClear(player, def.id) then
+			firstClearKey = def.id
+		end
 		wood = r.Wood or 0
 		stone = r.Stone or 0
 		food = r.Food or 0
 		gold = r.Gold or 0
 		shards = r.Shards or 0
 		xp = r.XP or 0
-		if r.equipDropTable and (r.equipDropChance or 0) > 0 and math.random() <= r.equipDropChance then
-			equipLoot = RNGService.GrantMobLoot(player, r.equipDropTable)
+		if r.equipDropTable and (r.equipDropChance or 0) > 0 then
+			shouldRollEquip = true
+			equipTableId = r.equipDropTable
+			equipChance = r.equipDropChance
 		end
 	elseif def.firstClearMilestone then
 		local m = def.firstClearMilestone
 		if not PlayerStateService.HasEncounterFirstClear(player, m.id) then
-			firstClearTriggered = PlayerStateService.MarkEncounterFirstClear(player, m.id)
+			firstClearKey = m.id
 			shards = m.Shards or 0
 			if m.guaranteedEquip and m.equipDropTable then
-				equipLoot = RNGService.GrantMobLoot(player, m.equipDropTable)
+				shouldRollEquip = true
+				equipTableId = m.equipDropTable
+				equipChance = 1.0
 			end
 		elseif def.repeatCompletionReward then
 			local rep = def.repeatCompletionReward
 			shards = rep.Shards or 0
-			if rep.equipDropTable and (rep.equipDropChance or 0) > 0 and math.random() <= rep.equipDropChance then
-				equipLoot = RNGService.GrantMobLoot(player, rep.equipDropTable)
+			if rep.equipDropTable and (rep.equipDropChance or 0) > 0 then
+				shouldRollEquip = true
+				equipTableId = rep.equipDropTable
+				equipChance = rep.equipDropChance
 			end
 		end
 	end
 
-	if wood > 0 or stone > 0 or food > 0 or gold > 0 then
-		EconomyService.AddResources(player, { Wood = wood, Stone = stone, Food = food, Gold = gold })
-	end
-	if shards > 0 then
-		RNGService.AddShards(player, shards)
-	end
-	local xpInfo = nil
-	if xp > 0 then
-		local _, _, xi = PlayerStateService.AddPlayerXP(player, xp, "EncounterComplete:" .. run.encounterId)
-		xpInfo = xi
+	run.rolledLootByRewardId = run.rolledLootByRewardId or {}
+	local cachedLoot = run.rolledLootByRewardId[run.rewardId]
+	if not cachedLoot then
+		local triggered = shouldRollEquip and equipTableId ~= nil and (equipChance >= 1.0 or math.random() <= equipChance)
+		local preview = if triggered and equipTableId then RNGService.PreviewMobLoot(player, equipTableId) else nil
+		cachedLoot = { dropTriggered = triggered and preview ~= nil, rolled = preview }
+		run.rolledLootByRewardId[run.rewardId] = cachedLoot
 	end
 
-	if type(def.reentryCooldown) == "number" and def.reentryCooldown > 0 then
-		PlayerStateService.SetEncounterCooldown(player, def.id, def.reentryCooldown)
-	end
+	-- Snapshot ALL mutable state before applying changes so partial failure leaves zero partial mutation or orphan rewardId
+	local walletSnap = EconomyService.GetResources(player)
+	local profileSnap = PlayerStateService.SnapshotPersistentProfile(player)
+	local prevShards = RNGService.GetSummary(player).shards
+	local lootTargetId = if cachedLoot.dropTriggered and cachedLoot.rolled then cachedLoot.rolled.id else nil
+	local hadLootBefore = if lootTargetId then RNGService.HasContent(player, lootTargetId) else true
 
-	-- Persist permanent XP, Shards, Equipment, FirstClear, RewardId & Cooldown via existing single-record UpdateAsync
-	task.spawn(function()
-		if PlayerStateService.IsSessionActive(player) and not PlayerStateService.IsTransitionUnknown(player) then
-			PlayerStateService.SavePlayer(player, false)
+	local committed = false
+	local equipLoot: any = nil
+	local xpInfo: any = nil
+	local firstClearTriggered = false
+
+	local okExec, errExec = pcall(function()
+		if not PlayerStateService.RecordProcessedRewardId(player, run.rewardId) then
+			error("Ödül kimliği kaydedilemedi")
 		end
+		if firstClearKey then
+			firstClearTriggered = PlayerStateService.MarkEncounterFirstClear(player, firstClearKey)
+		end
+		if wood > 0 or stone > 0 or food > 0 or gold > 0 then
+			if not EconomyService.AddResources(player, { Wood = wood, Stone = stone, Food = food, Gold = gold }) then
+				error("Kaynak kredisi başarısız")
+			end
+		end
+		if shards > 0 then
+			RNGService.AddShards(player, shards)
+		end
+		if cachedLoot.dropTriggered and cachedLoot.rolled then
+			local applied = RNGService.ApplyPreRolledLoot(player, cachedLoot.rolled)
+			if applied then
+				equipLoot = { id = applied.id, name = applied.name, isDuplicate = applied.isDuplicate }
+			end
+		end
+		if xp > 0 then
+			local xOk, xErr, xi = PlayerStateService.AddPlayerXP(player, xp, "EncounterComplete:" .. run.encounterId)
+			if not xOk then
+				error(xErr or "XP kredisi başarısız")
+			end
+			xpInfo = xi
+		end
+		if type(def.reentryCooldown) == "number" and def.reentryCooldown > 0 then
+			PlayerStateService.SetEncounterCooldown(player, def.id, def.reentryCooldown)
+		end
+		if RunService:IsStudio() and studioRewardFaultInjector then
+			studioRewardFaultInjector("CompletionRewardPostMutate", player)
+		end
+		committed = true
 	end)
 
-	return true, nil, {
+	if not committed then
+		-- Full atomic in-memory rollback: rewardId is NOT recorded as completed; cachedLoot stays deterministic for safe retry
+		EconomyService.RestoreWalletSnapshot(player, walletSnap)
+		PlayerStateService.RestorePersistentProfileSnapshot(player, profileSnap)
+		RNGService.RollbackLootAndShards(player, prevShards, if not hadLootBefore then lootTargetId else nil)
+		KingService.RefreshStats(player)
+		return false, "Tamamlama ödülü sırasında hata (geri alındı): " .. tostring(errExec), nil
+	end
+
+	recordInMemoryRewardId(player.UserId, run.rewardId)
+	local persistedOk, wroteStore, persistErr = persistAndVerifyReward(player, run.rewardId)
+
+	return true, persistErr, {
 		rewardId = run.rewardId,
 		kind = "Completion",
 		encounterId = run.encounterId,
@@ -261,6 +419,9 @@ local function defaultGrantCompletionReward(player: Player, run: EncounterRun): 
 		XP = xp,
 		levelsGained = xpInfo and xpInfo.levelsGained or 0,
 		equipmentLoot = equipLoot,
+		persisted = persistedOk,
+		wroteDataStore = wroteStore,
+		persistenceUncertain = not persistedOk,
 	}
 end
 
@@ -579,6 +740,15 @@ local function allocateArenaSlot(runId: string): (number?, Vector3?, KingService
 end
 
 local function releaseRunResources(run: EncounterRun, finalState: string, rewardSummary: any?)
+	-- G6.4 Enforce re-entry cooldown on ANY exit path (leave, death, disconnect) whenever BattleTower stage rewards were already earned
+	if run.hasEarnedAnyStageReward then
+		local p = getPlayerRef(run.ownerUserId)
+		local pRef: any = p or { UserId = run.ownerUserId }
+		local def = EncounterCatalog.ENCOUNTERS[run.encounterId]
+		if def and type(def.reentryCooldown) == "number" and def.reentryCooldown > 0 then
+			PlayerStateService.SetEncounterCooldown(pRef, def.id, def.reentryCooldown)
+		end
+	end
 	run.state = finalState
 	clearRunEnemies(run)
 	if run.arenaModel then
@@ -604,6 +774,9 @@ end
 
 -- Check eligibility for an encounter (does NOT mutate any state)
 function EncounterService.CheckEligibility(player: Player, encounterId: any): (boolean, string?, number)
+	if not EncounterService.IsEncountersAllowed() then
+		return false, "Zindan ve Savaş Kulesi erişimi üretim ortamında henüz etkinleştirilmedi", 0
+	end
 	if type(encounterId) ~= "string" then
 		return false, "Geçersiz karşılaşma kimliği", 0
 	end
@@ -727,6 +900,8 @@ function EncounterService.StartEncounter(player: Player, encounterId: any): (boo
 		enemies = {},
 		stageAdvanceTimer = 0,
 		rewardGranted = false,
+		hasEarnedAnyStageReward = false,
+		rolledLootByRewardId = {},
 		startedAt = os.time(),
 		lastRewardSummary = nil,
 	}
@@ -797,7 +972,9 @@ local function handleStageCleared(player: Player, run: EncounterRun)
 					run.rewardGranted = true
 					finalReward = rInfo
 					run.lastRewardSummary = rInfo
-					releaseRunResources(run, "Rewarded", finalReward)
+					-- G6.4: Only report "Rewarded" when DataStore persistence succeeded (or Studio test session); keep "RewardPending" if uncertain
+					local endState = if type(rInfo) == "table" and rInfo.persistenceUncertain then "RewardPending" else "Rewarded"
+					releaseRunResources(run, endState, finalReward)
 					return
 				end
 			end
@@ -886,6 +1063,7 @@ function EncounterService.CleanupPlayer(player: Player)
 	end
 	lastOutcomeByUser[player.UserId] = nil
 	processedRewardIdsInMemory[player.UserId] = nil
+	pendingPersistRewardIds[player.UserId] = nil
 end
 
 -- KingService Encounter combat hooks (strictly scoped to ownerUserId + active encounterRunId + current stageIndex)

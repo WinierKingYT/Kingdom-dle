@@ -784,6 +784,22 @@ function PlayerStateService.MarkTestSession(player: Player)
 	testSeededUsers[player.UserId] = true
 end
 
+function PlayerStateService.IsTestSession(player: Player): boolean
+	return testSeededUsers[player.UserId] == true
+end
+
+-- G6.4 Snapshot/Restore persistent profile fields for transactional rollback on partial reward failure
+function PlayerStateService.SnapshotPersistentProfile(player: Player): any?
+	local prof = persistentProfiles[player.UserId]
+	return if prof then deepCopy(prof) else nil
+end
+
+function PlayerStateService.RestorePersistentProfileSnapshot(player: Player, snap: any?)
+	if type(snap) == "table" then
+		persistentProfiles[player.UserId] = deepCopy(snap)
+	end
+end
+
 function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (string, any?, any?, string?)
 	local userId = player.UserId
 	playerAges[userId] = 1

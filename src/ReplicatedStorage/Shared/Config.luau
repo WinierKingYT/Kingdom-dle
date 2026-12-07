@@ -228,10 +228,11 @@ Config.PROTOTYPE_ACCESS = {
 	STUDIO_TEST_UNLOCK_BYPASS = false, -- Studio-only isolated regression helper; ignored outside RunService:IsStudio()
 }
 
--- W6 / M1 World Session & Merge Policy (production resets disabled until cross-server validation & user approval)
+-- W6 / M1 / G6.4 World Session, Merge & Encounter Prod Policy (production resets/encounters disabled until live verification & approval)
 Config.WORLD_SESSION = {
 	ALLOW_NEW_WORLD_IN_PROD = false,
 	ALLOW_MERGE_IN_PROD = false,
+	ALLOW_ENCOUNTERS_IN_PROD = false, -- G6.4 explicit server-side Encounter production gate
 	MAP_DEFINITION_ID = "DefaultKingdoms",
 	MAP_VERSION = 1,
 }

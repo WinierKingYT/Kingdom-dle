@@ -92,6 +92,18 @@ function EconomyService.HasWallet(userId: number): boolean
 	return wallets[userId] ~= nil
 end
 
+function EconomyService.RestoreWalletSnapshot(player: Player, snap: { [string]: number }?)
+	local w = wallets[player.UserId]
+	if not w or type(snap) ~= "table" then
+		return
+	end
+	for k, v in pairs(snap) do
+		if VALID_CURRENCIES[k] and isFiniteNonNegative(v) then
+			(w :: any)[k] = math.floor(v)
+		end
+	end
+end
+
 function EconomyService.GetResources(player: Player): ResourceWallet
 	local w = wallets[player.UserId]
 	if not w then

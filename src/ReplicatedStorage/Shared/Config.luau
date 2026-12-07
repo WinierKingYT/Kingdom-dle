@@ -124,6 +124,20 @@ Config.PASSIVE_INCOME = {
 	TICK_INTERVAL = 1.0, -- Centralized server economy tick interval (seconds)
 }
 
+-- G7.1 NPC Trade Center Fixed Bundle Rates (all values provisional; buyGold = 2x sellGold -> zero infinite Gold arbitrage)
+Config.TRADE = {
+	BUNDLE_SIZE = 10,
+	MAX_BUNDLES_PER_TX = 20,
+	RATES = {
+		Wood = { resourceId = "Wood", displayName = "Odun", sellGold = 4, buyGold = 8, minAge = 2, order = 1 },
+		Stone = { resourceId = "Stone", displayName = "Taş", sellGold = 5, buyGold = 10, minAge = 2, order = 2 },
+		Food = { resourceId = "Food", displayName = "Gıda", sellGold = 3, buyGold = 6, minAge = 2, order = 3 },
+		IronOre = { resourceId = "IronOre", displayName = "Demir Cevheri", sellGold = 8, buyGold = 16, minAge = 3, order = 4 },
+		Iron = { resourceId = "Iron", displayName = "Demir", sellGold = 20, buyGold = 40, minAge = 3, order = 5 },
+	},
+	provisional = true,
+}
+
 Config.BUILDINGS = {
 	Keep = {
 		id = "Keep",
@@ -205,6 +219,19 @@ Config.BUILDINGS = {
 		cost = { Wood = 180, Stone = 120, Food = 0, Gold = 100 },
 		maxCount = 1,
 		unlockRequirements = { minMerge = 3 },
+		buildable = true,
+		provisional = true,
+	},
+	-- G7.1 Trade Center (NPC buy/sell access, Age 2, Merge 0, provisional)
+	Market = {
+		id = "Market",
+		name = "Ticaret Merkezi",
+		sizeX = 2,
+		sizeZ = 2,
+		populationBonus = 0,
+		cost = { Wood = 100, Stone = 60, Food = 0, Gold = 0 },
+		maxCount = 1,
+		unlockRequirements = { minAge = 2, minMerge = 0 },
 		buildable = true,
 		provisional = true,
 	},

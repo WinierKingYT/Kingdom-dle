@@ -57,6 +57,7 @@ local startEncounterFunc = ensureRemote("RemoteFunction", "StartEncounter") :: R
 local advanceEncounterStageFunc = ensureRemote("RemoteFunction", "AdvanceEncounterStage") :: RemoteFunction
 local leaveEncounterFunc = ensureRemote("RemoteFunction", "LeaveEncounter") :: RemoteFunction
 local requestEncounterStateFunc = ensureRemote("RemoteFunction", "RequestEncounterState") :: RemoteFunction
+local executeTradeFunc = ensureRemote("RemoteFunction", "ExecuteTrade") :: RemoteFunction
 local placeWorldCampFunc = ensureRemote("RemoteFunction", "PlaceWorldCamp") :: RemoteFunction
 local relocatePendingCampFunc = ensureRemote("RemoteFunction", "RelocatePendingCamp") :: RemoteFunction
 local placeDefenseFunc = ensureRemote("RemoteFunction", "PlaceDefenseStructure") :: RemoteFunction
@@ -90,6 +91,7 @@ local NavigationService = require(script.Parent.Services.NavigationService)
 local WorldSessionService = require(script.Parent.Services.WorldSessionService)
 local MergeService = require(script.Parent.Services.MergeService)
 local EncounterService = require(script.Parent.Services.EncounterService)
+local TradeService = require(script.Parent.Services.TradeService)
 local RunService = game:GetService("RunService")
 
 PlotService.Init()
@@ -304,6 +306,8 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 			ArcheryRangeCap = BuildingService.GetBuildingLimit(player, "ArcheryRange") or 1,
 			MageAcademy = BuildingService.GetBuildingCount(player, "MageAcademy"),
 			MageAcademyCap = BuildingService.GetBuildingLimit(player, "MageAcademy") or 1,
+			Market = BuildingService.GetBuildingCount(player, "Market"),
+			MarketCap = BuildingService.GetBuildingLimit(player, "Market") or 1,
 			ArcherTower = BuildingService.GetBuildingCount(player, "ArcherTower"),
 			ArcherTowerCap = ModifierService.GetTowerCapacity(player, "ArcherTower"),
 			MageTower = BuildingService.GetBuildingCount(player, "MageTower"),
@@ -326,6 +330,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		worldSession = WorldSessionService.GetSummary(player),
 		merge = MergeService.GetSummary(player),
 		encounter = EncounterService.GetSummary(player),
+		trade = TradeService.GetSummary(player),
 		plotId = myPlot and myPlot.plotId or nil,
 		occupiedCells = myPlot and myPlot.occupiedCells or {},
 		offlineGain = offlineGain,
@@ -421,6 +426,7 @@ end)
 
 local function cleanupAllPlayerServices(player: Player)
 	EncounterService.CleanupPlayer(player)
+	TradeService.CleanupPlayer(player)
 	WorldSessionService.CleanupPlayer(player)
 	PassiveIncomeService.CleanupPlayer(player)
 	KingService.CleanupPlayer(player)
@@ -948,6 +954,17 @@ requestEncounterStateFunc.OnServerInvoke = function(player: Player)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
 	return { ok = true, encounter = EncounterService.GetSummary(player) }
+end
+
+executeTradeFunc.OnServerInvoke = function(player: Player, action: any, resourceId: any, bundleCount: any, requestId: any, expectedSourceCivId: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, info = TradeService.ExecuteTrade(player, action, resourceId, bundleCount, requestId, expectedSourceCivId, true)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, trade = info, state = st }
 end
 
 placeWorldCampFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any, variantId: any?)

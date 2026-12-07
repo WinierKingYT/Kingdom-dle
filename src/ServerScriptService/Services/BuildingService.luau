@@ -332,6 +332,32 @@ local function spawnMageAcademyModel(parentFolder: Instance, worldPos: Vector3, 
 	return model
 end
 
+local function spawnMarketModel(parentFolder: Instance, worldPos: Vector3, buildingId: string): Model
+	local model = Instance.new("Model")
+	model.Name = buildingId
+
+	local base = makePart({
+		Name = "Base",
+		Size = Vector3.new(10.0, 3.2, 10.0),
+		Position = worldPos + Vector3.new(0, 1.6, 0),
+		Color = Color3.fromRGB(168, 134, 88),
+		Material = Enum.Material.WoodPlanks,
+		Parent = model,
+	})
+	makePart({
+		Name = "Roof",
+		Size = Vector3.new(11.0, 1.4, 11.0),
+		Position = base.Position + Vector3.new(0, 2.3, 0),
+		Color = Color3.fromRGB(198, 152, 42),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = model,
+	})
+
+	model.PrimaryPart = base
+	model.Parent = parentFolder
+	return model
+end
+
 local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3, def: any, gx: number, gz: number, level: number?, buildingVariantId: string?): boolean
 	nextBuildingSeq += 1
 	local buildingId = def.id .. "_" .. tostring(nextBuildingSeq)
@@ -361,6 +387,8 @@ local function placeInternal(player: Player, plotId: number, plotOrigin: Vector3
 			spawnedModel = spawnArcheryRangeModel(buildingsFolder, worldPos, buildingId)
 		elseif def.id == "MageAcademy" then
 			spawnedModel = spawnMageAcademyModel(buildingsFolder, worldPos, buildingId)
+		elseif def.id == "Market" then
+			spawnedModel = spawnMarketModel(buildingsFolder, worldPos, buildingId)
 		else
 			spawnedModel = spawnHouseModel(buildingsFolder, worldPos, buildingId)
 			applyHouseLevelVisual(spawnedModel, lv)

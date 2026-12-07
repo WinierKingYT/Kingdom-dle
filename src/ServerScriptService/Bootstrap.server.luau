@@ -53,6 +53,10 @@ local kingMoveEvent = ensureRemote("RemoteEvent", "KingMoveInput") :: RemoteEven
 local kingGatherFunc = ensureRemote("RemoteFunction", "KingGather") :: RemoteFunction
 local kingAttackFunc = ensureRemote("RemoteFunction", "KingAttack") :: RemoteFunction
 local kingUseAbilityFunc = ensureRemote("RemoteFunction", "KingUseAbility") :: RemoteFunction
+local startEncounterFunc = ensureRemote("RemoteFunction", "StartEncounter") :: RemoteFunction
+local advanceEncounterStageFunc = ensureRemote("RemoteFunction", "AdvanceEncounterStage") :: RemoteFunction
+local leaveEncounterFunc = ensureRemote("RemoteFunction", "LeaveEncounter") :: RemoteFunction
+local requestEncounterStateFunc = ensureRemote("RemoteFunction", "RequestEncounterState") :: RemoteFunction
 local placeWorldCampFunc = ensureRemote("RemoteFunction", "PlaceWorldCamp") :: RemoteFunction
 local relocatePendingCampFunc = ensureRemote("RemoteFunction", "RelocatePendingCamp") :: RemoteFunction
 local placeDefenseFunc = ensureRemote("RemoteFunction", "PlaceDefenseStructure") :: RemoteFunction
@@ -85,6 +89,7 @@ local PassiveIncomeService = require(script.Parent.Services.PassiveIncomeService
 local NavigationService = require(script.Parent.Services.NavigationService)
 local WorldSessionService = require(script.Parent.Services.WorldSessionService)
 local MergeService = require(script.Parent.Services.MergeService)
+local EncounterService = require(script.Parent.Services.EncounterService)
 local RunService = game:GetService("RunService")
 
 PlotService.Init()
@@ -152,6 +157,8 @@ KingService.SetCivRunIdProvider(function(p: Player): string?
 	local meta = PlayerStateService.GetActiveCivilizationMeta(p)
 	return meta and meta.civilizationRunId or nil
 end)
+EncounterService.SetSessionValidator(isCombatSessionValid)
+WorldSessionService.SetActiveEncounterChecker(EncounterService.HasActiveEncounter)
 
 local function requireSession(player: Player): (boolean, string?)
 	if not PlayerStateService.IsSessionActive(player) or not PlayerStateService.IsInitialized(player) then
@@ -311,6 +318,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		persistentProfile = PlayerStateService.GetPersistentProfile(player),
 		worldSession = WorldSessionService.GetSummary(player),
 		merge = MergeService.GetSummary(player),
+		encounter = EncounterService.GetSummary(player),
 		plotId = myPlot and myPlot.plotId or nil,
 		occupiedCells = myPlot and myPlot.occupiedCells or {},
 		offlineGain = offlineGain,
@@ -379,6 +387,9 @@ CombatService.Start(
 KingService.Start(function(player)
 	pushState(player, nil)
 end)
+EncounterService.Start(function(player)
+	pushState(player, nil)
+end)
 PassiveIncomeService.Start(function(player)
 	pushState(player, nil)
 end)
@@ -386,6 +397,7 @@ end)
 local playerInitStarted: { [number]: boolean } = {}
 
 PlayerStateService.SetOnSessionLost(function(player: Player, reason: string)
+	EncounterService.CleanupPlayer(player)
 	EconomyService.LockPlayer(player)
 	PassiveIncomeService.CleanupPlayer(player)
 	if typeof(player) == "Instance" and player:IsA("Player") then
@@ -401,6 +413,7 @@ PlayerStateService.SetOnSessionLost(function(player: Player, reason: string)
 end)
 
 local function cleanupAllPlayerServices(player: Player)
+	EncounterService.CleanupPlayer(player)
 	WorldSessionService.CleanupPlayer(player)
 	PassiveIncomeService.CleanupPlayer(player)
 	KingService.CleanupPlayer(player)
@@ -889,6 +902,45 @@ kingUseAbilityFunc.OnServerInvoke = function(player: Player, abilityId: any, dir
 		stateUpdatedEvent:FireClient(player, st)
 	end
 	return { ok = ok, reason = reason, info = info, state = st }
+end
+
+startEncounterFunc.OnServerInvoke = function(player: Player, encounterId: any)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, encSummary = EncounterService.StartEncounter(player, encounterId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, encounter = encSummary, state = st }
+end
+
+advanceEncounterStageFunc.OnServerInvoke = function(player: Player)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, encSummary = EncounterService.AdvanceStage(player)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, encounter = encSummary, state = st }
+end
+
+leaveEncounterFunc.OnServerInvoke = function(player: Player)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, encSummary = EncounterService.LeaveEncounter(player)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, encounter = encSummary, state = st }
+end
+
+requestEncounterStateFunc.OnServerInvoke = function(player: Player)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	return { ok = true, encounter = EncounterService.GetSummary(player) }
 end
 
 placeWorldCampFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any, variantId: any?)

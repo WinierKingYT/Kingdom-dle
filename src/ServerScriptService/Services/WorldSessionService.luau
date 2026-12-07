@@ -34,6 +34,11 @@ local serverWorldRunId: string = "World_" .. HttpService:GenerateGUID(false)
 local transitionInProgress: { [number]: boolean } = {}
 local processedTransitions: { [number]: { [string]: boolean } } = {}
 local studioLocalInitFaultUsers: { [number]: boolean } = {}
+local activeEncounterChecker: ((Player) -> boolean)? = nil
+
+function WorldSessionService.SetActiveEncounterChecker(fn: ((Player) -> boolean)?)
+	activeEncounterChecker = fn
+end
 
 -- Default local same-world adapter: refreshes player's civilization safely on current server while preserving shared WorldRunId
 local studioLocalAdapter: WorldAdapter = {
@@ -287,6 +292,10 @@ local function executeTransition(
 	end
 	if transitionInProgress[userId] then
 		return false, "Devam eden bir dünya geçişi var", nil
+	end
+	-- G6 Section 9: Reject Merge/NewWorld cleanly while player is in an active Dungeon/BattleTower encounter
+	if activeEncounterChecker and activeEncounterChecker(player) then
+		return false, "Aktif karşılaşma (Zindan/Kule) sırasında dünya geçişi veya Merge yapılamaz; önce güvenli çıkış yap", nil
 	end
 
 	-- Idempotency check against in-memory and persisted recent transitionIds (prevents Merge 1 id reuse in Merge 2)

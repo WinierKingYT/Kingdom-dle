@@ -199,7 +199,7 @@ local function buildFreshCivilizationPayload(plotId: number?, targetWorldRunId: 
 	}
 end
 
--- Freeze ONLY this player's progression loops (other players & shared world keep running — W6.3 Section 3)
+-- Freeze ONLY this player's progression loops (other players & shared world keep running — W6.3 Section 3 / G9.2-C F08)
 local function freezePlayerGameplay(player: Player): any
 	PassiveIncomeService.FlushNow(player)
 	local savedPassiveSnap = PassiveIncomeService.Serialize(player)
@@ -208,14 +208,17 @@ local function freezePlayerGameplay(player: Player): any
 	UnitService.SetPlayerFrozen(player, true)
 	CombatService.SetPlayerFrozen(player, true)
 	ProductionService.SetPlayerFrozen(player, true)
+	KingService.SetPlayerFrozen(player, true)
 	return savedPassiveSnap
 end
 
 local function unfreezePlayerGameplay(player: Player, savedPassiveSnap: any?)
-	UnitService.SetPlayerFrozen(player, false)
-	CombatService.SetPlayerFrozen(player, false)
-	ProductionService.SetPlayerFrozen(player, false)
+	-- G9.2-C F08: NEVER unfreeze ANY system while session is inactive or TransitionUnknown
 	if PlayerStateService.IsSessionActive(player) and not PlayerStateService.IsTransitionUnknown(player) then
+		UnitService.SetPlayerFrozen(player, false)
+		CombatService.SetPlayerFrozen(player, false)
+		ProductionService.SetPlayerFrozen(player, false)
+		KingService.SetPlayerFrozen(player, false)
 		if savedPassiveSnap ~= nil then
 			PassiveIncomeService.InitPlayer(player, savedPassiveSnap)
 		end
@@ -262,6 +265,7 @@ local function resetLocalGameplayToNewCivilization(player: Player, newCiv: any, 
 	UnitService.SetPlayerFrozen(player, false)
 	CombatService.SetPlayerFrozen(player, false)
 	ProductionService.SetPlayerFrozen(player, false)
+	KingService.SetPlayerFrozen(player, false)
 
 	if plot then
 		PlotService.ApplyKeepAgeVisual(plot.plotId, newCiv.age or 1)
@@ -289,6 +293,7 @@ local function applyCommittedLocalResetSafely(player: Player, committedCiv: any)
 	UnitService.SetPlayerFrozen(player, true)
 	CombatService.SetPlayerFrozen(player, true)
 	ProductionService.SetPlayerFrozen(player, true)
+	KingService.SetPlayerFrozen(player, true)
 	return false, "Yeni medeniyet yerel olarak kurtarılamadı; lütfen yeniden bağlan (" .. tostring(err2) .. ")"
 end
 

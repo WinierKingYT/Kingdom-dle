@@ -79,6 +79,7 @@ local onShotVisualCallback: ((Vector3, Vector3) -> ())? = nil
 local studioTestPlayers: { [number]: any } = {}
 local studioForceProdGate = false
 local studioRewardFaultInjector: ((string, Player) -> ())? = nil
+local syncBossVisualsForGate: (() -> ())? = nil
 
 function WorldBossService.SetSessionValidator(fn: ((number) -> boolean)?)
 	sessionValidator = fn
@@ -103,6 +104,9 @@ end
 function WorldBossService.SetForceProdGateForTest(enabled: boolean)
 	if RunService:IsStudio() then
 		studioForceProdGate = enabled == true
+		if syncBossVisualsForGate then
+			syncBossVisualsForGate()
+		end
 	end
 end
 
@@ -276,6 +280,31 @@ local function spawnBossVisual(boss: WorldBossRecord, def: any)
 	updateBossVisual(boss)
 end
 
+local function destroyBossVisual(boss: WorldBossRecord)
+	clearBossTelegraph(boss)
+	if boss.model then
+		boss.model:Destroy()
+		boss.model = nil
+	end
+	boss.hpLabel = nil
+end
+
+syncBossVisualsForGate = function()
+	local allowed = WorldBossService.IsWorldBossesAllowed()
+	for id, boss in pairs(bosses) do
+		if allowed then
+			if not boss.model then
+				local def = Config.WORLD_BOSSES and Config.WORLD_BOSSES[id]
+				if def then
+					spawnBossVisual(boss, def)
+				end
+			end
+		else
+			destroyBossVisual(boss)
+		end
+	end
+end
+
 function WorldBossService.Init()
 	if initialized then
 		return
@@ -312,7 +341,10 @@ function WorldBossService.Init()
 			hpLabel = nil,
 		}
 		bosses[id] = rec
-		spawnBossVisual(rec, def)
+		-- G9.2-C F06: Do NOT spawn visible 3D WorldBoss model when prod gate is closed
+		if WorldBossService.IsWorldBossesAllowed() then
+			spawnBossVisual(rec, def)
+		end
 	end
 	-- G9.2-B F02/F07: Unify WorldBoss soldier combat inside CombatService (single cooldown/state machine)
 	CombatService.SetWorldBossCombatHooks({
@@ -1039,10 +1071,14 @@ end
 
 function WorldBossService.GetSummary(player: Player)
 	local uid = player.UserId
+	-- G9.2-C F06: Never leak live WorldBoss state when prod gate is disabled
+	if not WorldBossService.IsWorldBossesAllowed() then
+		return { allowed = false, boss = nil, lastReward = nil }
+	end
 	local curCid, curGen = getCivContext(player)
 	local boss = bosses["StoneGolem"]
 	if not boss then
-		return { allowed = WorldBossService.IsWorldBossesAllowed(), boss = nil, lastReward = lastRewardByUser[uid] }
+		return { allowed = true, boss = nil, lastReward = lastRewardByUser[uid] }
 	end
 	local myEntry = boss.contributions[uid]
 	local myValid = myEntry ~= nil

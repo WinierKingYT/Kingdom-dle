@@ -55,6 +55,7 @@ type KingRecord = {
 }
 
 local kings: { [number]: KingRecord } = {}
+local frozenUsers: { [number]: boolean } = {} -- G9.2-C F08: Per-player freeze on SessionLost/TransitionUnknown
 local onStateChangedCallback: ((Player) -> ())? = nil
 local sessionValidator: ((number) -> boolean)? = nil
 local civRunIdProvider: ((Player) -> string?)? = nil
@@ -90,7 +91,28 @@ function KingService.SetEncounterCombatHooks(hooks: EncounterCombatHooks?)
 	encounterHooks = hooks
 end
 
+function KingService.SetPlayerFrozen(player: Player, frozen: boolean)
+	local uid = player.UserId
+	if frozen then
+		frozenUsers[uid] = true
+		local k = kings[uid]
+		if k then
+			k.moveDir = Vector3.zero
+			k.safeRegenAccum = 0
+		end
+	else
+		frozenUsers[uid] = nil
+	end
+end
+
+function KingService.IsPlayerFrozen(player: Player): boolean
+	return frozenUsers[player.UserId] == true
+end
+
 local function isSessionValid(userId: number): boolean
+	if frozenUsers[userId] then
+		return false
+	end
 	if sessionValidator then
 		return sessionValidator(userId)
 	end
@@ -258,6 +280,12 @@ local function stepKings(dt: number)
 	local now = os.clock()
 	local regenRate = (Config.KING_COMBAT and Config.KING_COMBAT.SAFE_VILLAGE_REGEN_PER_SEC) or 0
 	for uid, k in pairs(kings) do
+		-- G9.2-C F08: Frozen/invalid-session player's King halts movement & regen without affecting other players
+		if frozenUsers[uid] or not isSessionValid(uid) then
+			k.moveDir = Vector3.zero
+			k.safeRegenAccum = 0
+			continue
+		end
 		if k.moveDir.Magnitude > 0.05 then
 			-- Auto-stop King if client movement input times out (G0.3)
 			if (now - k.lastInputAt) > INPUT_TIMEOUT then
@@ -579,6 +607,9 @@ end
 function KingService.DamageKing(userId: number, amount: number, sourceContext: string?, expectedEncounterRunId: string?): number
 	local k = kings[userId]
 	if not k or not isFiniteNumber(amount) or amount <= 0 then
+		return 0
+	end
+	if frozenUsers[userId] or not isSessionValid(userId) then
 		return 0
 	end
 	-- Strict CombatContext isolation (G6 Section 5)
@@ -919,11 +950,12 @@ function KingService.CleanupPlayer(player: Player)
 		k.model:Destroy()
 	end
 	kings[player.UserId] = nil
+	frozenUsers[player.UserId] = nil
 end
 
 function KingService.SetMoveInput(player: Player, dirX: any, dirZ: any)
 	local k = kings[player.UserId]
-	if not k or type(dirX) ~= "number" or type(dirZ) ~= "number" then
+	if not k or not isSessionValid(player.UserId) or type(dirX) ~= "number" or type(dirZ) ~= "number" then
 		return
 	end
 	if dirX ~= dirX or dirZ ~= dirZ or math.abs(dirX) == math.huge or math.abs(dirZ) == math.huge then
@@ -939,6 +971,9 @@ function KingService.SetMoveInput(player: Player, dirX: any, dirZ: any)
 end
 
 function KingService.TryGatherNearest(player: Player): (boolean, string?, { resourceType: string, amount: number }?)
+	if not isSessionValid(player.UserId) then
+		return false, "Geçersiz veya kilitli oyuncu oturumu", nil
+	end
 	local k = kings[player.UserId]
 	if not k then
 		return false, "Kral bulunamadı", nil

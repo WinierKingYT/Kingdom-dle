@@ -66,6 +66,7 @@ local studioTestPlayers: { [number]: any } = {} -- Studio-only synthetic mock pl
 local studioClockOffset = 0
 
 local sessionValidator: ((number) -> boolean)? = nil
+local pvpAllowedProvider: (() -> boolean)? = nil
 local territoryCountProvider: ((number) -> number)? = nil
 local onInviteAcceptedCallback: ((DuelInvite) -> (boolean, string?, any?))? = nil
 local onSocialUpdatedCallback: ((number) -> ())? = nil
@@ -90,6 +91,10 @@ end
 
 function SocialService.SetSessionValidator(fn: ((number) -> boolean)?)
 	sessionValidator = fn
+end
+
+function SocialService.SetPvPAllowedProvider(fn: (() -> boolean)?)
+	pvpAllowedProvider = fn
 end
 
 function SocialService.SetTerritoryCountProvider(fn: ((number) -> number)?)
@@ -301,6 +306,10 @@ end
 
 function SocialService.SendDuelInvite(sender: Player, targetUserId: any): (boolean, string?, DuelInvite?)
 	SocialService.ExpireStaleInvites()
+	-- G9.2-C F06: Enforce PvP production gate at invite entry point
+	if pvpAllowedProvider and not pvpAllowedProvider() then
+		return false, "PvP düello sistemi üretim ortamında henüz etkinleştirilmedi", nil
+	end
 	if not isPlayerEligibleForSocial(sender) then
 		return false, "Aktif ve geçerli oturum gerekli", nil
 	end
@@ -373,6 +382,10 @@ end
 
 function SocialService.AcceptDuelInvite(accepter: Player, inviteId: any): (boolean, string?, any?)
 	SocialService.ExpireStaleInvites()
+	-- G9.2-C F06: Enforce PvP production gate at invite acceptance entry point
+	if pvpAllowedProvider and not pvpAllowedProvider() then
+		return false, "PvP düello sistemi üretim ortamında henüz etkinleştirilmedi", nil
+	end
 	if not isPlayerEligibleForSocial(accepter) then
 		return false, "Aktif ve geçerli oturum gerekli", nil
 	end

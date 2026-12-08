@@ -69,8 +69,51 @@ type BuildingRecord = {
 
 local hasContentProvider: ((Player, string) -> boolean)? = nil
 
+export type ManagementHooks = {
+	getCivRunId: ((Player) -> string?)?,
+	isSessionValid: ((Player) -> (boolean, string?))?,
+	getPopulationUsed: ((Player) -> number)?,
+	getSoldierCount: ((Player) -> number)?,
+	hasActiveOrPendingProduction: ((Player, string) -> boolean)?,
+	removeProductionJob: ((Player, string) -> ())?,
+	flushPassiveIncome: ((Player) -> ())?,
+	onCampDemolished: ((Player, string) -> ())?,
+	onDefenseDemolished: ((Player, string) -> ())?,
+}
+
+local managementHooks: ManagementHooks = {}
+local demolishDedupRings: { [number]: { map: { [string]: boolean }, queue: { string } } } = {}
+local MAX_DEMOLISH_DEDUP = 64
+
 function BuildingService.SetHasContentProvider(fn: ((Player, string) -> boolean)?)
 	hasContentProvider = fn
+end
+
+function BuildingService.SetManagementHooks(hooks: ManagementHooks)
+	managementHooks = hooks or {}
+end
+
+local function isDuplicateDemolishRequest(userId: number, key: string): boolean
+	local rec = demolishDedupRings[userId]
+	return rec ~= nil and rec.map[key] == true
+end
+
+local function recordDemolishRequest(userId: number, key: string)
+	local rec = demolishDedupRings[userId]
+	if not rec then
+		rec = { map = {}, queue = {} }
+		demolishDedupRings[userId] = rec
+	end
+	if not rec.map[key] then
+		rec.map[key] = true
+		table.insert(rec.queue, key)
+		while #rec.queue > MAX_DEMOLISH_DEDUP do
+			local oldest = table.remove(rec.queue, 1)
+			if oldest then
+				rec.map[oldest] = nil
+			end
+		end
+	end
 end
 
 local function resolveSavedBuildingVariant(definitionId: string, rawVariantId: any): string?
@@ -600,6 +643,7 @@ function BuildingService.CleanupPlayer(player: Player)
 		end
 	end
 	playerDefenses[player.UserId] = nil
+	demolishDedupRings[player.UserId] = nil
 end
 
 -- Data-driven building limit check via unified ModifierService (P1)
@@ -1655,6 +1699,188 @@ function BuildingService.TryUpgradeBuilding(player: Player, buildingId: any): (b
 		end
 	end
 	return true, nil
+end
+
+-- G9.3-A: Server-authoritative demolition for village buildings, open-world camps & defense towers
+-- Strictly forbids Keep, grants ZERO resource refund, enforces pop/army/production guards, explicit confirmation, requestId & civ binding, and preserves permanent variant collection
+function BuildingService.TryDemolishBuilding(
+	player: Player,
+	targetId: any,
+	confirmed: any,
+	requestId: any,
+	expectedSourceCivId: any?
+): (boolean, string?, any?)
+	if managementHooks.isSessionValid then
+		local sOk, sErr = managementHooks.isSessionValid(player)
+		if not sOk then
+			return false, sErr or "Geçersiz veya kilitli oyuncu oturumu", nil
+		end
+	end
+	if EconomyService.IsLocked(player) then
+		return false, "Oturum kilitli; bina yıkılamaz", nil
+	end
+	if confirmed ~= true then
+		return false, "Bina yıkımı için açık onay gerekli", nil
+	end
+	if type(targetId) ~= "string" or targetId == "" or #targetId > 96 then
+		return false, "Geçersiz yapı kimliği", nil
+	end
+	if targetId == "Keep" or string.sub(targetId, 1, 5) == "Keep_" then
+		return false, "Ana Kale (Keep) yıkılamaz", nil
+	end
+	if type(requestId) ~= "string" or requestId == "" or #requestId > 64 then
+		return false, "Geçerli işlem kimliği (requestId) zorunludur", nil
+	end
+
+	local activeCivId = if managementHooks.getCivRunId then managementHooks.getCivRunId(player) else nil
+	if expectedSourceCivId ~= nil and activeCivId ~= nil and expectedSourceCivId ~= activeCivId then
+		return false, "Eski medeniyete ait yıkım isteği reddedildi", nil
+	end
+
+	local uid = player.UserId
+	local dedupKey = (activeCivId or "civ") .. ":" .. requestId
+	if isDuplicateDemolishRequest(uid, dedupKey) then
+		return false, "Mükerrer yıkım isteği reddedildi", { duplicate = true }
+	end
+
+	-- 1. Check personal village buildings
+	local vList = playerBuildings[uid]
+	if vList then
+		for idx, rec in ipairs(vList) do
+			if rec.id == targetId then
+				if rec.definitionId == "Keep" then
+					return false, "Ana Kale (Keep) yıkılamaz", nil
+				end
+				local def = Config.BUILDINGS[rec.definitionId]
+				if not def then
+					return false, "Bilinmeyen bina tanımı", nil
+				end
+
+				-- House population cap safety check
+				local popLoss = ModifierService.GetBuildingPopulationBonus(rec.definitionId, rec.level or 1, rec.buildingVariantId)
+				if popLoss > 0 and managementHooks.getPopulationUsed then
+					local popUsed = managementHooks.getPopulationUsed(player)
+					local newPopCap = BuildingService.GetPopulationCapacity(player) - popLoss
+					if popUsed > newPopCap then
+						return false, string.format(
+							"Bu ev yıkılırsa nüfus kapasitesi mevcut işçilerin altına düşer (%d/%d); önce işçi azalt",
+							popUsed,
+							newPopCap
+						), nil
+					end
+				end
+
+				-- Military building army capacity safety check
+				if def.armyCapacityBonus and def.armyCapacityBonus > 0 and managementHooks.getSoldierCount then
+					local soldierCount = managementHooks.getSoldierCount(player)
+					local newArmyCap = BuildingService.GetArmyCapacity(player) - def.armyCapacityBonus
+					if soldierCount > newArmyCap then
+						return false, string.format(
+							"Bu askeri bina yıkılırsa ordu kapasitesi mevcut askerlerin altına düşer (%d/%d); önce asker terhis et",
+							soldierCount,
+							newArmyCap
+						), nil
+					end
+				end
+
+				-- Production building active/OutputPending safety check (IronSmelter etc.)
+				if managementHooks.hasActiveOrPendingProduction and managementHooks.hasActiveOrPendingProduction(player, rec.id) then
+					return false, "Aktif üretimi veya teslim bekleyen çıktısı olan bina yıkılamaz", nil
+				end
+
+				-- Flush passive Gold BEFORE removing House so accrued Gold at old rate is preserved cleanly
+				if rec.definitionId == "House" and managementHooks.flushPassiveIncome then
+					managementHooks.flushPassiveIncome(player)
+				end
+
+				local plot = PlotService.GetPlotForPlayer(player)
+				if plot then
+					PlotService.Vacate(plot.plotId, rec.gx, rec.gz, rec.sizeX, rec.sizeZ)
+				end
+				if rec.model then
+					rec.model:Destroy()
+					rec.model = nil
+				end
+				table.remove(vList, idx)
+				if managementHooks.removeProductionJob then
+					managementHooks.removeProductionJob(player, rec.id)
+				end
+				recordDemolishRequest(uid, dedupKey)
+				return true, nil, {
+					kind = "VillageBuilding",
+					id = rec.id,
+					definitionId = rec.definitionId,
+					refund = 0,
+				}
+			end
+		end
+	end
+
+	-- 2. Check open-world resource camps (placed or pendingPlacement)
+	local cList = playerCamps[uid]
+	if cList then
+		for idx, camp in ipairs(cList) do
+			if camp.id == targetId then
+				if camp.ownerUserId ~= uid then
+					return false, "Bu kamp sana ait değil", nil
+				end
+				for _, cellPos in ipairs(camp.navCells) do
+					NavigationService.ClearWorldObstacle(cellPos)
+				end
+				camp.navCells = {}
+				if camp.model then
+					camp.model:Destroy()
+					camp.model = nil
+				end
+				table.remove(cList, idx)
+				campsById[camp.id] = nil
+				if managementHooks.onCampDemolished then
+					managementHooks.onCampDemolished(player, camp.id)
+				end
+				recordDemolishRequest(uid, dedupKey)
+				return true, nil, {
+					kind = "Camp",
+					id = camp.id,
+					definitionId = camp.definitionId,
+					refund = 0,
+				}
+			end
+		end
+	end
+
+	-- 3. Check open-world defense towers (placed or pendingPlacement)
+	local dList = playerDefenses[uid]
+	if dList then
+		for idx, dRec in ipairs(dList) do
+			if dRec.id == targetId then
+				if dRec.ownerUserId ~= uid then
+					return false, "Bu savunma kulesi sana ait değil", nil
+				end
+				for _, cellPos in ipairs(dRec.navCells) do
+					NavigationService.ClearWorldObstacle(cellPos)
+				end
+				dRec.navCells = {}
+				if dRec.model then
+					dRec.model:Destroy()
+					dRec.model = nil
+				end
+				table.remove(dList, idx)
+				defensesById[dRec.id] = nil
+				if managementHooks.onDefenseDemolished then
+					managementHooks.onDefenseDemolished(player, dRec.id)
+				end
+				recordDemolishRequest(uid, dedupKey)
+				return true, nil, {
+					kind = "Defense",
+					id = dRec.id,
+					definitionId = dRec.definitionId,
+					refund = 0,
+				}
+			end
+		end
+	end
+
+	return false, "Bu yapı sana ait değil veya bulunamadı", nil
 end
 
 return BuildingService

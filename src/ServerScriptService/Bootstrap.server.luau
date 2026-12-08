@@ -89,6 +89,7 @@ local requestWorldSessionFunc = ensureRemote("RemoteFunction", "RequestWorldSess
 local requestNewWorldFunc = ensureRemote("RemoteFunction", "RequestNewWorld") :: RemoteFunction
 local requestMergeSummaryFunc = ensureRemote("RemoteFunction", "RequestMergeSummary") :: RemoteFunction
 local requestMergeFunc = ensureRemote("RemoteFunction", "RequestMerge") :: RemoteFunction
+local demolishBuildingFunc = ensureRemote("RemoteFunction", "DemolishBuilding") :: RemoteFunction
 
 local PlotService = require(script.Parent.Services.PlotService)
 local EconomyService = require(script.Parent.Services.EconomyService)
@@ -261,6 +262,26 @@ local function requireSession(player: Player): (boolean, string?)
 	end
 	return true, nil
 end
+
+BuildingService.SetManagementHooks({
+	getCivRunId = function(p: Player): string?
+		local meta = PlayerStateService.GetActiveCivilizationMeta(p)
+		return meta and meta.civilizationRunId or nil
+	end,
+	isSessionValid = requireSession,
+	getPopulationUsed = UnitService.GetPopulationUsed,
+	getSoldierCount = function(p: Player): number
+		return #CombatService.GetLivingSoldiersForPlayer(p.UserId)
+	end,
+	hasActiveOrPendingProduction = ProductionService.HasActiveOrPendingJob,
+	removeProductionJob = ProductionService.RemoveJobForBuilding,
+	flushPassiveIncome = PassiveIncomeService.FlushNow,
+	onCampDemolished = function(p: Player, campId: string)
+		UnitService.UnassignWorkersFromCamp(p, campId)
+		CombatService.RefreshCampGuards(p, campId)
+	end,
+	onDefenseDemolished = CombatService.ClearTowerState,
+})
 
 RNGService.SetSessionGuardProvider(function(player: Player): (boolean, string?)
 	if PlayerStateService.IsTransitionUnknown(player) then
@@ -897,6 +918,21 @@ upgradeBuildingFunc.OnServerInvoke = function(player: Player, buildingId: any)
 		broadcastLeaderboard()
 	end
 	return { ok = ok, reason = reason, state = st }
+end
+
+demolishBuildingFunc.OnServerInvoke = function(player: Player, targetId: any, confirmed: any, requestId: any, expectedSourceCivId: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	if not checkRemoteRateLimit(player, "DemolishBuilding", 0.15) then
+		return { ok = false, reason = "Çok hızlı yıkım isteği" }
+	end
+	local ok, reason, info = BuildingService.TryDemolishBuilding(player, targetId, confirmed, requestId, expectedSourceCivId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+		broadcastLeaderboard()
+	end
+	return { ok = ok, reason = reason, info = info, state = st }
 end
 
 requestLeaderboardFunc.OnServerInvoke = function(_player: Player)

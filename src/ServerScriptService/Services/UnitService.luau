@@ -1115,6 +1115,41 @@ function UnitService.RefreshCampDropoff(player: Player, campId: string, newDropo
 	end
 end
 
+-- G9.3-A: Safely unassign all workers from a demolished camp without deleting workers or losing carried cargo
+function UnitService.UnassignWorkersFromCamp(player: Player, campId: string): number
+	local count = 0
+	for _, w in ipairs(playerWorkers[player.UserId] or {}) do
+		if w.assignedCampId == campId then
+			count += 1
+			w.assignedCampId = nil
+			w.dropoffWorldPos = w.homePosition
+			w.gatherTimer = 0
+			w.targetResourceId = nil
+			w.targetWorldPos = nil
+			w.assignedResourceType = nil
+			w.assignedRegionId = nil
+			w.path = nil
+			if w.carryAmount > 0 then
+				-- Preserve carried cargo and route back to village dropoff
+				if assignWorkerPath(w, w.homePosition) then
+					w.state = "Returning"
+				else
+					w.state = "WaitingForDropoff"
+					w.waitingRetryTimer = 0
+				end
+			else
+				w.resourceType = nil
+				w.state = "Idle"
+				w.activeOrder = UnitCommands.Type.Stop
+				w.orderSource = UnitCommands.Source.Auto
+				w.autoEnabled = true
+			end
+			updateWorkerVisual(w)
+		end
+	end
+	return count
+end
+
 function UnitService.UnassignWorkerFromCamp(player: Player, workerId: any): (boolean, string?)
 	local list = playerWorkers[player.UserId]
 	if not list then

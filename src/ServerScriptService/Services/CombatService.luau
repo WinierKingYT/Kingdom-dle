@@ -2177,6 +2177,14 @@ function CombatService.AssignSoldiersToCamp(player: Player, soldierIds: any, cam
 	return applied > 0, if applied > 0 then nil else (lastErr or "Kampa asker atanamadı"), applied
 end
 
+function CombatService.ClearTowerState(defenseId: any)
+	if type(defenseId) ~= "string" then
+		return
+	end
+	towerCooldowns[defenseId] = nil
+	towerTargets[defenseId] = nil
+end
+
 function CombatService.RefreshCampGuards(player: Player, campId: string)
 	local camp = BuildingService.GetCamp(campId)
 	local slot = 0

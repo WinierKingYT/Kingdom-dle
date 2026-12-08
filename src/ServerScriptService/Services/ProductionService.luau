@@ -378,6 +378,32 @@ function ProductionService.CleanupPlayer(player: Player)
 	frozenUsers[player.UserId] = nil
 end
 
+-- G9.3-A / G9.3-B: Block building demolition or moving while inputs are consumed (active cycle) or finished output is OutputPending
+function ProductionService.HasActiveOrPendingJob(player: Player, buildingId: any): boolean
+	if type(buildingId) ~= "string" then
+		return false
+	end
+	local map = playerJobs[player.UserId]
+	local job = map and map[buildingId] or nil
+	if not job then
+		return false
+	end
+	return job.inputsConsumed == true
+		or job.outputPending == true
+		or job.state == "Processing"
+		or job.state == "OutputPending"
+end
+
+function ProductionService.RemoveJobForBuilding(player: Player, buildingId: any)
+	if type(buildingId) ~= "string" then
+		return
+	end
+	local map = playerJobs[player.UserId]
+	if map then
+		map[buildingId] = nil
+	end
+end
+
 function ProductionService.StartJob(player: Player, buildingId: any, recipeId: any?): (boolean, string?, any?)
 	if not isSessionValid(player.UserId) then
 		return false, "Oturum üretim için uygun değil", nil

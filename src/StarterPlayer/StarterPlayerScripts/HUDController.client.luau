@@ -55,6 +55,7 @@ local requestLeaderboardFunc = Remotes:WaitForChild("RequestLeaderboard") :: Rem
 local leaderboardUpdatedEvent = Remotes:WaitForChild("LeaderboardUpdated") :: RemoteEvent
 local requestNewWorldFunc = Remotes:WaitForChild("RequestNewWorld") :: RemoteFunction
 local requestMergeFunc = Remotes:WaitForChild("RequestMerge") :: RemoteFunction
+local demolishBuildingFunc = Remotes:WaitForChild("DemolishBuilding") :: RemoteFunction
 local HttpService = game:GetService("HttpService")
 
 local focusEvent = script.Parent:WaitForChild("FocusPlotEvent") :: BindableEvent
@@ -111,6 +112,20 @@ upgradeBtn.Text = "Evi Yükselt Lv.2 (60 Odun, 25 Taş)"
 upgradeBtn.Visible = false
 upgradeBtn.Parent = screenGui
 addCorner(upgradeBtn, 8)
+
+-- G9.3-A Minimal confirmed demolition button (two-click confirm, 0 refund)
+local demolishBtn = Instance.new("TextButton")
+demolishBtn.Name = "DemolishBuildingButton"
+demolishBtn.Size = UDim2.new(0, 170, 0, 38)
+demolishBtn.Position = UDim2.new(0, 330, 1, -104)
+demolishBtn.BackgroundColor3 = Color3.fromRGB(168, 52, 52)
+demolishBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+demolishBtn.Font = Enum.Font.GothamBold
+demolishBtn.TextSize = 12
+demolishBtn.Text = "Binayı Yık (0 İade)"
+demolishBtn.Visible = false
+demolishBtn.Parent = screenGui
+addCorner(demolishBtn, 8)
 
 -- Responsive Top Action Bar (G5.4 Section 27: prevents 790px horizontal overflow on narrow/mobile viewports while keeping all button names intact)
 local topActionBar = Instance.new("Frame")
@@ -979,6 +994,8 @@ compLayout.Padding = UDim.new(0, 6)
 compLayout.Parent = compScroll
 
 local selectedHouseId: string? = nil
+local selectedBuildingId: string? = nil
+local pendingDemolishConfirmId: string? = nil
 
 -- Bottom-left selection / feedback readout
 local infoBox = Instance.new("Frame")
@@ -2849,6 +2866,34 @@ upgradeBtn.Activated:Connect(function()
 	end
 end)
 
+demolishBtn.Activated:Connect(function()
+	if not selectedBuildingId then
+		return
+	end
+	local bid = selectedBuildingId
+	if pendingDemolishConfirmId ~= bid then
+		pendingDemolishConfirmId = bid
+		demolishBtn.Text = "Onayla: Yık (0 İade)"
+		return
+	end
+	pendingDemolishConfirmId = nil
+	demolishBtn.Text = "Binayı Yık (0 İade)"
+	local reqId = "Dem_" .. HttpService:GenerateGUID(false)
+	local civId = currentState and currentState.civilizationRunId or nil
+	local ok, res = pcall(function()
+		return demolishBuildingFunc:InvokeServer(bid, true, reqId, civId)
+	end)
+	if ok and res and res.ok then
+		selectedBuildingId = nil
+		selectedHouseId = nil
+		demolishBtn.Visible = false
+		upgradeBtn.Visible = false
+		feedbackEvent:Fire({ ok = true, text = "Bina yıkıldı (0 kaynak iadesi)" })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Yıkım başarısız" })
+	end
+end)
+
 local function refreshLeaderboard(rows: { any })
 	for _, c in ipairs(compScroll:GetChildren()) do
 		if c:IsA("Frame") then
@@ -2894,14 +2939,22 @@ end
 cellSelectedEvent.Event:Connect(function(sel)
 	infoLabel.TextColor3 = Color3.fromRGB(226, 232, 240)
 	upgradeBtn.Visible = false
+	demolishBtn.Visible = false
 	selectedHouseId = nil
+	selectedBuildingId = nil
+	pendingDemolishConfirmId = nil
+	demolishBtn.Text = "Binayı Yık (0 İade)"
 	if not sel then
 		infoLabel.Text = "Hücre seçmek için plot'a tıkla"
 		return
 	end
-	if sel.isOwnPlot and sel.cellKind == "Building" and sel.cellId and string.sub(sel.cellId, 1, 6) == "House_" then
-		selectedHouseId = sel.cellId
-		refreshUpgradeButton()
+	if sel.isOwnPlot and sel.cellKind == "Building" and sel.cellId and sel.cellId ~= "Keep" then
+		selectedBuildingId = sel.cellId
+		demolishBtn.Visible = true
+		if string.sub(sel.cellId, 1, 6) == "House_" then
+			selectedHouseId = sel.cellId
+			refreshUpgradeButton()
+		end
 	end
 	local ownerTag = if sel.isOwnPlot
 		then "Kendi Köyün"

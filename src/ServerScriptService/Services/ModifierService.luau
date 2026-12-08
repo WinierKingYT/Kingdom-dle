@@ -383,26 +383,32 @@ local function getSoldierVariantModifiers(unitType: string, soldierVariantId: st
 	return def.modifiers or {}
 end
 
--- Soldier stat composition (M2.2 / M3.1 / G8.1 / G8.2):
+-- Soldier stat composition (M2.2 / M3.1 / G8.1 / G8.2 / G9.4-B):
 -- Damage = round(BaseDamage * clamp(1 + KingSoldierDamageBonus + ClassSkillDamageBonus + VariantDamageBonus + TerritoryDamageBonus, 0.5, 4.0))
--- options.excludeTerritoryBonuses = true excludes open-world MilitaryOutpost from PvP Duel / Arena snapshots (G8.1 Section 10 / G8.2 Section 15)
+-- options.excludeTerritoryBonuses = true excludes open-world MilitaryOutpost from ArmyDuel snapshots (G8.1 / G8.2)
+-- options.normalizedArena = true computes CollectionArena normalized stats using ONLY BaseClass + SoldierVariant (excludes King, Skill, Territory, PlayerLevel, Keep, World bonuses — G9.4-B Section 9)
 function ModifierService.GetSoldierEffectiveStats(
 	player: Player,
 	unitType: string,
 	soldierVariantId: string?,
-	options: { excludeTerritoryBonuses: boolean? }?
+	options: { excludeTerritoryBonuses: boolean?, normalizedArena: boolean? }?
 )
 	local base = Config.SOLDIER_TYPES[unitType] or Config.SOLDIER_TYPES.Infantry
 	local m = getSoldierVariantModifiers(base.id, soldierVariantId)
-	local kingDmgBonus = ModifierService.GetKingSoldierDamageBonus(player)
+	local isNormalizedArena = options ~= nil and options.normalizedArena == true
+	local kingDmgBonus = if isNormalizedArena then 0 else ModifierService.GetKingSoldierDamageBonus(player)
 	local skillDmgBonus = 0
-	if base.id == "Archer" then
-		skillDmgBonus = ModifierService.GetArcheryDamageSkillBonus(player)
-	elseif base.id == "Mage" and Config.SKILLS.MagicMastery then
-		local lv = SkillService.GetLevel(player, "MagicMastery")
-		skillDmgBonus = math.clamp(lv * (Config.SKILLS.MagicMastery.bonusPerLevel or 0.10), 0, 1.0)
+	if not isNormalizedArena then
+		if base.id == "Archer" then
+			skillDmgBonus = ModifierService.GetArcheryDamageSkillBonus(player)
+		elseif base.id == "Mage" and Config.SKILLS.MagicMastery then
+			local lv = SkillService.GetLevel(player, "MagicMastery")
+			skillDmgBonus = math.clamp(lv * (Config.SKILLS.MagicMastery.bonusPerLevel or 0.10), 0, 1.0)
+		end
 	end
-	local terrDmgBonus = if options and options.excludeTerritoryBonuses then 0 else ModifierService.GetTerritoryBonuses(player).soldierDamageBonus
+	local terrDmgBonus = if isNormalizedArena or (options and options.excludeTerritoryBonuses)
+		then 0
+		else ModifierService.GetTerritoryBonuses(player).soldierDamageBonus
 	local dmgMult = math.clamp(1 + kingDmgBonus + skillDmgBonus + (m.damageBonus or 0) + terrDmgBonus, 0.5, 4.0)
 	local hpMult = math.clamp(1 + (m.healthBonus or 0), 0.5, 3.0)
 	local spdMult = math.clamp(1 + (m.moveSpeedBonus or 0), 0.5, 2.5)

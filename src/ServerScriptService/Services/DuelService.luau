@@ -9,9 +9,12 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ContentCatalog = require(Shared:WaitForChild("ContentCatalog"))
 
 local CombatService = require(script.Parent.CombatService)
+local ModifierService = require(script.Parent.ModifierService)
 local PlayerStateService = require(script.Parent.PlayerStateService)
+local RNGService = require(script.Parent.RNGService)
 
 local DuelService = {}
 
@@ -64,6 +67,8 @@ export type DuelRun = {
 	ArenaBounds: { minX: number, maxX: number, minZ: number, maxZ: number },
 	ArenaModel: Model?,
 	ArmySnapshots: { [number]: { any } },
+	SelectionInputs: { [number]: { string } }, -- Raw validated selection IDs for pre-start re-validation (G9.4-B)
+	BudgetUsedByUser: { [number]: number },
 	ConfirmedSelections: { [number]: boolean },
 	InitialMaxHpByUser: { [number]: number },
 	State: string, -- "Invited" | "Accepted" | "Preparing" | "Active" | "Completed" | "Cancelled"
@@ -604,6 +609,8 @@ function DuelService.CreateFromAcceptedInvite(inv: {
 		ArenaBounds = bounds,
 		ArenaModel = arenaModel,
 		ArmySnapshots = {},
+		SelectionInputs = {},
+		BudgetUsedByUser = { [uA] = 0, [uB] = 0 },
 		ConfirmedSelections = { [uA] = false, [uB] = false },
 		InitialMaxHpByUser = { [uA] = 0, [uB] = 0 },
 		State = "Preparing",
@@ -652,10 +659,149 @@ local function spawnDuelArmiesAndStart(run: DuelRun)
 	end
 end
 
-function DuelService.SelectDuelArmy(player: Player, duelRunId: any, soldierIds: any): (boolean, string?, any?)
-	if not DuelService.IsPvPAllowed() then
-		return false, "PvP düelloları üretim ortamında kapalı", nil
+-- G9.4-B Server-authoritative CollectionArena team validator (1..8 SoldierVariantIds, <= 100 pts, duplicates allowed, 0 consumption, normalized BaseClass+Variant stats)
+function DuelService.GetValidatedCollectionArenaSnapshot(
+	player: Player,
+	selection: any
+): (boolean, string?, { any }?, number?)
+	local modeDef = Config.DUEL and Config.DUEL.MODES and Config.DUEL.MODES.CollectionArena
+	local budgetCfg = Config.DUEL and Config.DUEL.ARENA_BUDGET
+	local minUnits = (modeDef and modeDef.minSoldiers) or 1
+	local maxUnits = (modeDef and modeDef.maxSoldiers) or 8
+	local maxBudget = (modeDef and modeDef.maxBudget) or (budgetCfg and budgetCfg.MAX_POINTS) or 100
+
+	if type(selection) ~= "table" then
+		return false, "Geçersiz arena takım listesi", nil, 0
 	end
+	local count = #selection
+	if count < minUnits then
+		return false, string.format("Arena takımı için en az %d asker varyantı seçmelisin", minUnits), nil, 0
+	end
+	if count > maxUnits then
+		return false, string.format("Arena takımında en fazla %d asker olabilir", maxUnits), nil, 0
+	end
+
+	local curMerge = PlayerStateService.GetMergeCount(player)
+	local curAge = PlayerStateService.GetAge(player)
+	local totalBudget = 0
+	local snapshots = {}
+
+	for idx = 1, count do
+		local rawId = selection[idx]
+		-- Strictly reject tables / client-supplied stat or cost objects; ONLY catalog SoldierVariantId strings allowed
+		if type(rawId) ~= "string" or rawId == "" or #rawId > 64 then
+			return false, "Geçersiz asker varyantı kimliği", nil, 0
+		end
+		local def = ContentCatalog.GetContentDef(rawId)
+		if not def then
+			return false, "Katalogda bulunmayan varyant: " .. rawId, nil, 0
+		end
+		if def.category ~= "SoldierVariant" then
+			return false, "Yalnızca SoldierVariant kategorisi seçilebilir: " .. rawId, nil, 0
+		end
+		if def.enabled == false then
+			return false, "Bu varyant şu anda devre dışı: " .. rawId, nil, 0
+		end
+		if type(def.baseType) ~= "string" or not Config.SOLDIER_TYPES[def.baseType] then
+			return false, "Geçersiz temel asker sınıfı: " .. tostring(def.baseType), nil, 0
+		end
+		if not RNGService.HasContent(player, def.id) then
+			return false, "Bu asker varyantına sahip değilsin: " .. (def.displayName or def.id), nil, 0
+		end
+
+		local req = def.unlockRequirements
+		if type(req) == "table" then
+			if type(req.minMerge) == "number" and req.minMerge > 0 and curMerge < req.minMerge then
+				return false, string.format("%s için Merge %d gerekli (Mevcut: %d)", def.displayName or def.id, req.minMerge, curMerge), nil, 0
+			end
+			if type(req.minAge) == "number" and req.minAge > 1 and curAge < req.minAge then
+				return false, string.format("%s için Çağ %d gerekli (Mevcut: Çağ %d)", def.displayName or def.id, req.minAge, curAge), nil, 0
+			end
+		end
+
+		local cost = ContentCatalog.ComputeArenaCost(def, budgetCfg)
+		if not cost or cost <= 0 then
+			return false, "Arena puan maliyeti hesaplanamadı: " .. def.id, nil, 0
+		end
+		totalBudget += cost
+		if totalBudget > maxBudget then
+			return false, string.format("Arena bütçe sınırı aşıldı (%d/%d puan)", totalBudget, maxBudget), nil, 0
+		end
+
+		-- Normalized stats: ONLY BaseClass + SoldierVariant (excludes King, Skill, Territory, PlayerLevel, Keep, World bonuses)
+		local normStats = ModifierService.GetSoldierEffectiveStats(player, def.baseType, def.id, {
+			normalizedArena = true,
+		})
+		table.insert(snapshots, {
+			sourceSoldierId = string.format("ArenaVar_%d_%s", idx, def.id),
+			unitType = def.baseType,
+			soldierVariantId = def.id,
+			arenaCost = cost,
+			rarity = def.rarity or "Common",
+			maxHp = normStats.maxHp,
+			damage = normStats.damage,
+			moveSpeed = normStats.moveSpeed,
+			range = normStats.range,
+			attackInterval = normStats.attackInterval,
+			splashRadius = normStats.splashRadius,
+			maxTargets = normStats.maxTargets,
+			secondaryDamageMultiplier = normStats.secondaryDamageMultiplier,
+		})
+	end
+
+	return true, nil, snapshots, totalBudget
+end
+
+-- Build server-authoritative list of owned & unlocked SoldierVariants with Arena point cost for client UI
+function DuelService.GetEligibleArenaVariants(player: Player): { any }
+	local budgetCfg = Config.DUEL and Config.DUEL.ARENA_BUDGET
+	local curMerge = PlayerStateService.GetMergeCount(player)
+	local curAge = PlayerStateService.GetAge(player)
+	local out = {}
+	for _, def in pairs(ContentCatalog.SOLDIER_VARIANTS or {}) do
+		if def.category == "SoldierVariant" and def.enabled ~= false and Config.SOLDIER_TYPES[def.baseType] then
+			if RNGService.HasContent(player, def.id) then
+				local req = def.unlockRequirements or {}
+				local mergeOk = (type(req.minMerge) ~= "number" or curMerge >= req.minMerge)
+				local ageOk = (type(req.minAge) ~= "number" or curAge >= req.minAge)
+				if mergeOk and ageOk then
+					local cost = ContentCatalog.ComputeArenaCost(def, budgetCfg)
+					if cost then
+						local norm = ModifierService.GetSoldierEffectiveStats(player, def.baseType, def.id, {
+							normalizedArena = true,
+						})
+						table.insert(out, {
+							id = def.id,
+							displayName = def.displayName or def.name or def.id,
+							shortName = def.shortName or def.name or def.id,
+							baseType = def.baseType,
+							rarity = def.rarity or "Common",
+							bonusText = def.bonusText or "",
+							arenaCost = cost,
+							order = def.order or 999,
+							stats = {
+								maxHp = norm.maxHp,
+								damage = norm.damage,
+								range = norm.range,
+								moveSpeed = norm.moveSpeed,
+								attackInterval = norm.attackInterval,
+							},
+						})
+					end
+				end
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.order ~= b.order then
+			return a.order < b.order
+		end
+		return a.id < b.id
+	end)
+	return out
+end
+
+function DuelService.SelectDuelArmy(player: Player, duelRunId: any, soldierIds: any): (boolean, string?, any?)
 	local uid = player.UserId
 	if not isPlayerSessionValid(uid) then
 		return false, "Geçersiz oturum", nil
@@ -677,22 +823,43 @@ function DuelService.SelectDuelArmy(player: Player, duelRunId: any, soldierIds: 
 	if run.State ~= "Preparing" then
 		return false, "Ordu seçimi yalnızca hazırlık aşamasında yapılabilir", nil
 	end
+	if run.ConfirmedSelections[uid] then
+		return false, "Takımın zaten onaylandı; savaş başlamadan değiştirilemez", nil
+	end
 	local curCid, curGen = getPlayerCivContext(uid)
 	if curCid ~= run.SourceCivilizationRunIds[uid] or curGen ~= run.SourceCivGens[uid] then
 		finalizeDuel(run, "Cancelled", "Cancelled", nil, nil, "Medeniyet bağlamı değişti")
 		return false, "Medeniyet bağlamı değiştiği için düello iptal edildi", nil
 	end
 
-	local maxSol = (Config.DUEL and Config.DUEL.MAX_SOLDIERS) or 8
-	local okSnap, snapErr, snapshots = CombatService.GetValidatedDuelSoldierSnapshot(player, soldierIds, maxSol)
-	if not okSnap or not snapshots then
-		return false, snapErr or "Asker seçimi doğrulanamadı", nil
+	local snapshots: { any }? = nil
+	local usedBudget = 0
+	if run.GameMode == "CollectionArena" then
+		local okArena, arenaErr, arenaSnaps, budgetPts = DuelService.GetValidatedCollectionArenaSnapshot(player, soldierIds)
+		if not okArena or not arenaSnaps then
+			return false, arenaErr or "Arena takımı doğrulanamadı", nil
+		end
+		snapshots = arenaSnaps
+		usedBudget = budgetPts or 0
+	else
+		local maxSol = (Config.DUEL and Config.DUEL.MAX_SOLDIERS) or 8
+		local okSnap, snapErr, duelSnaps = CombatService.GetValidatedDuelSoldierSnapshot(player, soldierIds, maxSol)
+		if not okSnap or not duelSnaps then
+			return false, snapErr or "Asker seçimi doğrulanamadı", nil
+		end
+		snapshots = duelSnaps
 	end
 
-	run.ArmySnapshots[uid] = snapshots
+	local rawCopy: { string } = {}
+	for i = 1, #soldierIds do
+		table.insert(rawCopy, tostring(soldierIds[i]))
+	end
+	run.ArmySnapshots[uid] = snapshots :: { any }
+	run.SelectionInputs[uid] = rawCopy
+	run.BudgetUsedByUser[uid] = usedBudget
 	run.ConfirmedSelections[uid] = true
 
-	-- If both participants confirmed valid armies, spawn temporary copies & begin Active combat
+	-- If both participants confirmed valid armies, re-validate BOTH players' session/access/teams before spawning Active combat (G9.4-B Section 10)
 	local allReady = true
 	for _, pUid in ipairs(run.Participants) do
 		if not run.ConfirmedSelections[pUid] then
@@ -701,6 +868,28 @@ function DuelService.SelectDuelArmy(player: Player, duelRunId: any, soldierIds: 
 		end
 	end
 	if allReady then
+		local modeReOk = DuelService.IsModeAllowed(run.GameMode)
+		if not modeReOk then
+			finalizeDuel(run, "Cancelled", "Cancelled", nil, nil, "Oyun modu erişimi kapatıldı")
+			return false, "Oyun modu erişimi kapatıldığı için iptal edildi", nil
+		end
+		for _, pUid in ipairs(run.Participants) do
+			local pObj = findPlayer(pUid)
+			local pCid, pGen = getPlayerCivContext(pUid)
+			if not pObj or not isPlayerSessionValid(pUid) or pCid ~= run.SourceCivilizationRunIds[pUid] or pGen ~= run.SourceCivGens[pUid] then
+				finalizeDuel(run, "Cancelled", "Cancelled", nil, nil, "Başlangıç öncesi oturum/medeniyet doğrulaması başarısız")
+				return false, "Katılımcı oturumu geçersizleştiği için iptal edildi", nil
+			end
+			if run.GameMode == "CollectionArena" then
+				local reOk, _, reSnaps, reBudget = DuelService.GetValidatedCollectionArenaSnapshot(pObj, run.SelectionInputs[pUid])
+				if not reOk or not reSnaps then
+					finalizeDuel(run, "Cancelled", "Cancelled", nil, nil, "Başlangıç öncesi arena takımı geçersizleşti")
+					return false, "Takım doğrulaması başlangıç öncesi geçersizleşti", nil
+				end
+				run.ArmySnapshots[pUid] = reSnaps
+				run.BudgetUsedByUser[pUid] = reBudget or 0
+			end
+		end
 		spawnDuelArmiesAndStart(run)
 	else
 		for _, pUid in ipairs(run.Participants) do
@@ -1069,6 +1258,16 @@ function DuelService.GetSummary(player: Player)
 	if run then
 		local otherUid = if run.Participants[1] == uid then run.Participants[2] else run.Participants[1]
 		local aliveCount, _, ratios = computeTeamHpStats(run)
+		local myTeamDto = {}
+		for _, snap in ipairs(run.ArmySnapshots[uid] or {}) do
+			table.insert(myTeamDto, {
+				unitType = snap.unitType,
+				soldierVariantId = snap.soldierVariantId,
+				arenaCost = snap.arenaCost,
+			})
+		end
+		-- Privacy (G9.4-B Section 10 & 16): NEVER leak opponent's unconfirmed team count/composition during Preparing
+		local revealOpponentTeam = (run.State == "Active")
 		activeDto = {
 			duelRunId = run.DuelRunId,
 			gameMode = run.GameMode,
@@ -1080,13 +1279,17 @@ function DuelService.GetSummary(player: Player)
 			myConfirmed = run.ConfirmedSelections[uid] == true,
 			opponentConfirmed = run.ConfirmedSelections[otherUid] == true,
 			mySelectedCount = run.ArmySnapshots[uid] and #run.ArmySnapshots[uid] or 0,
-			opponentSelectedCount = run.ArmySnapshots[otherUid] and #run.ArmySnapshots[otherUid] or 0,
+			myBudgetUsed = run.BudgetUsedByUser[uid] or 0,
+			myTeam = myTeamDto,
+			opponentSelectedCount = if revealOpponentTeam and run.ArmySnapshots[otherUid] then #run.ArmySnapshots[otherUid] else nil,
+			opponentBudgetUsed = if revealOpponentTeam then (run.BudgetUsedByUser[otherUid] or 0) else nil,
 			myAliveUnits = aliveCount[uid] or 0,
 			opponentAliveUnits = aliveCount[otherUid] or 0,
 			myHpRatioPct = math.round((ratios[uid] or 0) * 1000) / 10,
 			opponentHpRatioPct = math.round((ratios[otherUid] or 0) * 1000) / 10,
 			elapsedSec = math.round(run.ElapsedSec * 10) / 10,
 			remainingSec = math.max(0, math.ceil((cfg.DURATION_LIMIT or 180) - run.ElapsedSec)),
+			prepRemainingSec = if run.State == "Preparing" then math.max(0, math.ceil((cfg.PREP_TIMEOUT or 45) - run.PrepElapsedSec)) else 0,
 			durationLimit = cfg.DURATION_LIMIT or 180,
 		}
 	end
@@ -1096,6 +1299,7 @@ function DuelService.GetSummary(player: Player)
 		maxSoldiers = cfg.MAX_SOLDIERS or 8,
 		minSoldiers = cfg.MIN_SOLDIERS or 1,
 		maxBudget = (cfg.ARENA_BUDGET and cfg.ARENA_BUDGET.MAX_POINTS) or 100,
+		availableArenaVariants = DuelService.GetEligibleArenaVariants(player),
 		active = activeDto,
 		lastOutcome = lastOutcomeByUser[uid],
 		stats = PlayerStateService.GetDuelStats(player),

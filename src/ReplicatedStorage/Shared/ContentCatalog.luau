@@ -1611,4 +1611,46 @@ function ContentCatalog.PickWeightedEntry(tbl: any, rngFn: (() -> number)?, play
 	return pool[#pool].contentId
 end
 
+-- G9.4-B Provisional RNG Arena point cost calculation (server-authoritative; client cannot override)
+local DEFAULT_ARENA_CLASS_POINTS: { [string]: number } = {
+	Infantry = 10,
+	Archer = 10,
+	Cavalry = 14,
+	Mage = 12,
+}
+
+local DEFAULT_ARENA_RARITY_MULTS: { [string]: number } = {
+	Common = 1.00,
+	Uncommon = 1.10,
+	Rare = 1.20,
+	Epic = 1.35,
+	Legendary = 1.50,
+}
+
+function ContentCatalog.ComputeArenaCost(def: any, budgetCfg: any?): number?
+	if type(def) ~= "table" or def.category ~= "SoldierVariant" or def.enabled == false then
+		return nil
+	end
+	if type(def.arenaCostOverride) == "number"
+		and def.arenaCostOverride == def.arenaCostOverride
+		and def.arenaCostOverride ~= math.huge
+		and def.arenaCostOverride >= 1
+	then
+		return math.max(1, math.ceil(def.arenaCostOverride))
+	end
+	local classMap = (type(budgetCfg) == "table" and type(budgetCfg.BASE_CLASS_POINTS) == "table" and budgetCfg.BASE_CLASS_POINTS)
+		or DEFAULT_ARENA_CLASS_POINTS
+	local rarityMap = (type(budgetCfg) == "table" and type(budgetCfg.RARITY_MULTIPLIERS) == "table" and budgetCfg.RARITY_MULTIPLIERS)
+		or DEFAULT_ARENA_RARITY_MULTS
+	local basePts = classMap[def.baseType]
+	if type(basePts) ~= "number" or basePts <= 0 then
+		return nil
+	end
+	local mult = rarityMap[def.rarity or "Common"]
+	if type(mult) ~= "number" or mult <= 0 then
+		mult = 1.0
+	end
+	return math.max(1, math.ceil(basePts * mult))
+end
+
 return ContentCatalog

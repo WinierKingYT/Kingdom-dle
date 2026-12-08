@@ -740,3 +740,15 @@
 ### C. Ertelenen Doğrulamalar & Açık Riskler
 - Çalışma politikası gereği Roblox Studio Play başlatılmadı; `RunG94VerifySuite`, gerçek 2 istemcili `CollectionArena` akışı ve DataStore `arenaStats` kalıcılığı [TEST_BACKLOG.md](TEST_BACKLOG.md)'de **`RuntimeVerificationPending`** olarak bekliyor.
 - **Açık Riskler:** `arenaStats` kalıcılığı standart `SavePlayer` (`120 sn` autosave / çıkış / `BindToClose`) akışına bağlıdır, bu nedenle anlık sunucu çökmesinde `crash-safe` garanti edilmez (ve `F05` ani çökme penceresi korunur); tüm `8/8` prod bayrağı kapalıdır; tüm G9.4 puan ve çarpan değerleri `provisional = true` olarak işaretlidir.
+
+---
+
+## 36. V0.3 Checkpoint & Development Freeze (2026-12-08)
+
+- **Durum:** **Development Freeze (V0.3 Mechanics Baseline donduruldu).**
+- **Referans Commit & Git Tag:** `24797e1` (`origin/main`) → `v0.3-mechanics-baseline` etiketiyle işaretlendi ve GitHub'a gönderildi.
+- **Tamamlanan Aşama:** G9.4 Collection-Based RNG Arena kodlama aşaması tamamlandı ve kabul edildi.
+- **Ertelenen Aşamalar:** G9.5 ve sonraki tüm V0.3 aşamaları, kapsamlı Studio QA, Arena denge değişiklikleri, yeni mekanikler ile UI/mobil/model/animasyon/VFX çalışmaları ertelendi.
+- **Bekleyen Doğrulamalar:** Canlı Roblox Studio Play çalışma zamanı doğrulamaları (`TEST_BACKLOG.md` / `QA_COVERAGE_MATRIX.md`) bekliyor (`RuntimeVerificationPending`).
+- **Tasarım Süreci:** V0.4 kapsamlı oyun tasarımı revizyonu kullanıcı tarafından hazırlanıyor; yeni uygulama planı henüz onaylanmadı.
+- **Korunan Varlıklar & Güvenlik:** Mevcut oyun kaynak kodu (`src/`), teknik bulgular (`TECHNICAL_FINDINGS.md`), test paketleri (`StudioTestSuite.luau` / `TEST_BACKLOG.md`) ve denge backlog'u (`BALANCE_BACKLOG.md`) değiştirilmeden korundu; tüm üretim güvenlik bayrakları (`8/8` + `ALLOW_DEPLETABLE`) kapalı (`false`) tutuldu.

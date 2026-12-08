@@ -90,6 +90,7 @@ local requestNewWorldFunc = ensureRemote("RemoteFunction", "RequestNewWorld") ::
 local requestMergeSummaryFunc = ensureRemote("RemoteFunction", "RequestMergeSummary") :: RemoteFunction
 local requestMergeFunc = ensureRemote("RemoteFunction", "RequestMerge") :: RemoteFunction
 local demolishBuildingFunc = ensureRemote("RemoteFunction", "DemolishBuilding") :: RemoteFunction
+local moveBuildingFunc = ensureRemote("RemoteFunction", "MoveBuilding") :: RemoteFunction
 
 local PlotService = require(script.Parent.Services.PlotService)
 local EconomyService = require(script.Parent.Services.EconomyService)
@@ -929,8 +930,33 @@ demolishBuildingFunc.OnServerInvoke = function(player: Player, targetId: any, co
 	local ok, reason, info = BuildingService.TryDemolishBuilding(player, targetId, confirmed, requestId, expectedSourceCivId)
 	local st = buildStatePayload(player, nil)
 	if ok then
+		local updatedPlot = PlotService.GetPlotForPlayer(player)
+		if updatedPlot and typeof(player) == "Instance" and player:IsA("Player") then
+			plotAssignedEvent:FireClient(player, updatedPlot)
+		end
 		stateUpdatedEvent:FireClient(player, st)
 		broadcastLeaderboard()
+	end
+	return { ok = ok, reason = reason, info = info, state = st }
+end
+
+moveBuildingFunc.OnServerInvoke = function(player: Player, buildingId: any, newGx: any, newGz: any, expectedSourceCivId: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	if not checkRemoteRateLimit(player, "MoveBuilding", 0.15) then
+		return { ok = false, reason = "Çok hızlı taşıma isteği" }
+	end
+	if not isFiniteNumber(newGx) or not isFiniteNumber(newGz) then
+		return { ok = false, reason = "Geçersiz hedef ızgara koordinatı" }
+	end
+	local ok, reason, info = BuildingService.TryMoveBuilding(player, buildingId, newGx, newGz, expectedSourceCivId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		local updatedPlot = PlotService.GetPlotForPlayer(player)
+		if updatedPlot and typeof(player) == "Instance" and player:IsA("Player") then
+			plotAssignedEvent:FireClient(player, updatedPlot)
+		end
+		stateUpdatedEvent:FireClient(player, st)
 	end
 	return { ok = ok, reason = reason, info = info, state = st }
 end

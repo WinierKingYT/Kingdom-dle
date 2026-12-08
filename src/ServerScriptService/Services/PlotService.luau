@@ -398,6 +398,76 @@ function PlotService.Vacate(plotId: number, gx: number, gz: number, sizeX: numbe
 	end
 end
 
+-- G9.3-B: Atomic move validation & cell transition allowing overlap ONLY with the same buildingId's previous cells
+function PlotService.CanMoveArea(
+	plotId: number,
+	buildingId: string,
+	newGx: number,
+	newGz: number,
+	sizeX: number,
+	sizeZ: number
+): (boolean, string?)
+	local record = plots[plotId]
+	if not record then
+		return false, "Geçersiz plot"
+	end
+	if not GridMath.isFootprintInside(newGx, newGz, sizeX, sizeZ) then
+		return false, "Grid sınırları dışında"
+	end
+	for dx = 0, sizeX - 1 do
+		for dz = 0, sizeZ - 1 do
+			local cx, cz = newGx + dx, newGz + dz
+			local key = GridMath.cellKey(cx, cz)
+			local existing = record.occupiedCells[key]
+			if existing ~= nil and existing.id ~= buildingId then
+				return false, "Hedef hücre dolu"
+			end
+			local wPos = GridMath.gridToWorld(record.origin, cx, cz, 0.5)
+			for _, road in ipairs(Config.PROTECTED_ROADS or {}) do
+				if wPos.X >= road.MinX and wPos.X <= road.MaxX and wPos.Z >= road.MinZ and wPos.Z <= road.MaxZ then
+					return false, "Korunan yol üzerine bina taşınamaz"
+				end
+			end
+		end
+	end
+	return true, nil
+end
+
+function PlotService.MoveCells(
+	plotId: number,
+	buildingId: string,
+	oldGx: number,
+	oldGz: number,
+	newGx: number,
+	newGz: number,
+	sizeX: number,
+	sizeZ: number,
+	entry: CellEntry
+): (boolean, string?)
+	local canMove, reason = PlotService.CanMoveArea(plotId, buildingId, newGx, newGz, sizeX, sizeZ)
+	if not canMove then
+		return false, reason
+	end
+	local record = plots[plotId]
+	for dx = 0, sizeX - 1 do
+		for dz = 0, sizeZ - 1 do
+			local oldKey = GridMath.cellKey(oldGx + dx, oldGz + dz)
+			if record.occupiedCells[oldKey] and record.occupiedCells[oldKey].id == buildingId then
+				record.occupiedCells[oldKey] = nil
+				NavigationService.ClearWorldObstacle(GridMath.gridToWorld(record.origin, oldGx + dx, oldGz + dz, 0.5))
+			end
+		end
+	end
+	for dx = 0, sizeX - 1 do
+		for dz = 0, sizeZ - 1 do
+			local cx, cz = newGx + dx, newGz + dz
+			record.occupiedCells[GridMath.cellKey(cx, cz)] = entry
+			NavigationService.SetWorldObstacle(GridMath.gridToWorld(record.origin, cx, cz, 0.5), entry.id)
+		end
+	end
+	return true, nil
+end
+
 function PlotService.GetCellInfo(plotId: number, gx: number, gz: number): CellEntry?
 	local record = plots[plotId]
 	if not record then

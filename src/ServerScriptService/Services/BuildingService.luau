@@ -1883,4 +1883,110 @@ function BuildingService.TryDemolishBuilding(
 	return false, "Bu yapı sana ait değil veya bulunamadı", nil
 end
 
+-- G9.3-B: Server-authoritative atomic village building moving (normal village buildings only; preserves id, variant, level, owner; 0 cost/refund)
+function BuildingService.TryMoveBuilding(
+	player: Player,
+	buildingId: any,
+	newGx: any,
+	newGz: any,
+	expectedSourceCivId: any?
+): (boolean, string?, any?)
+	if managementHooks.isSessionValid then
+		local sOk, sErr = managementHooks.isSessionValid(player)
+		if not sOk then
+			return false, sErr or "Geçersiz veya kilitli oyuncu oturumu", nil
+		end
+	end
+	if EconomyService.IsLocked(player) then
+		return false, "Oturum kilitli; bina taşınamaz", nil
+	end
+	if type(buildingId) ~= "string" or buildingId == "" or #buildingId > 96 then
+		return false, "Geçersiz bina kimliği", nil
+	end
+	if buildingId == "Keep" or string.sub(buildingId, 1, 5) == "Keep_" then
+		return false, "Ana Kale (Keep) taşınamaz", nil
+	end
+	if campsById[buildingId] ~= nil or defensesById[buildingId] ~= nil then
+		return false, "Açık dünya kampları ve savunma kuleleri köy içi taşıma ile taşınamaz", nil
+	end
+	if type(newGx) ~= "number" or type(newGz) ~= "number" or newGx ~= newGx or newGz ~= newGz
+		or math.abs(newGx) == math.huge or math.abs(newGz) == math.huge
+		or newGx ~= math.floor(newGx) or newGz ~= math.floor(newGz)
+	then
+		return false, "Geçersiz hedef ızgara koordinatı", nil
+	end
+
+	local activeCivId = if managementHooks.getCivRunId then managementHooks.getCivRunId(player) else nil
+	if expectedSourceCivId ~= nil and activeCivId ~= nil and expectedSourceCivId ~= activeCivId then
+		return false, "Eski medeniyete ait taşıma isteği reddedildi", nil
+	end
+
+	local plot = PlotService.GetPlotForPlayer(player)
+	if not plot then
+		return false, "Plot bulunamadı", nil
+	end
+
+	local vList = playerBuildings[player.UserId]
+	local rec: BuildingRecord? = nil
+	if vList then
+		for _, item in ipairs(vList) do
+			if item.id == buildingId then
+				rec = item
+				break
+			end
+		end
+	end
+	if not rec then
+		return false, "Bu bina sana ait değil veya köy binası değil", nil
+	end
+	if rec.definitionId == "Keep" then
+		return false, "Ana Kale (Keep) taşınamaz", nil
+	end
+	local def = Config.BUILDINGS[rec.definitionId]
+	if not def or def.worldPlacement then
+		return false, "Bu yapı taşınamaz", nil
+	end
+	if rec.gx == newGx and rec.gz == newGz then
+		return false, "Bina zaten bu konumda", nil
+	end
+	if managementHooks.hasActiveOrPendingProduction and managementHooks.hasActiveOrPendingProduction(player, rec.id) then
+		return false, "Aktif üretimi veya teslim bekleyen çıktısı olan bina taşınamaz", nil
+	end
+
+	local oldGx, oldGz = rec.gx, rec.gz
+	local lv = rec.level or 1
+	local vDef = rec.buildingVariantId and Config.RNG.BUILDING_VARIANTS and Config.RNG.BUILDING_VARIANTS[rec.buildingVariantId]
+	local baseLabel = if vDef and rec.buildingVariantId ~= "StandardHouse" then (vDef.displayName or def.name) else def.name
+	local entry = {
+		kind = "Building",
+		id = rec.id,
+		label = baseLabel .. (if lv > 1 then (" Lv." .. tostring(lv)) else ""),
+	}
+
+	local moved, moveErr = PlotService.MoveCells(plot.plotId, rec.id, oldGx, oldGz, newGx, newGz, rec.sizeX, rec.sizeZ, entry)
+	if not moved then
+		return false, moveErr or "Hedef konum uygun değil", nil
+	end
+
+	rec.gx = newGx
+	rec.gz = newGz
+	if rec.model then
+		local oldWorldPos = GridMath.footprintToWorld(plot.origin, oldGx, oldGz, rec.sizeX, rec.sizeZ, 0.5)
+		local newWorldPos = GridMath.footprintToWorld(plot.origin, newGx, newGz, rec.sizeX, rec.sizeZ, 0.5)
+		rec.model:PivotTo(rec.model:GetPivot() + (newWorldPos - oldWorldPos))
+	end
+
+	return true, nil, {
+		id = rec.id,
+		definitionId = rec.definitionId,
+		buildingVariantId = rec.buildingVariantId,
+		level = lv,
+		oldGx = oldGx,
+		oldGz = oldGz,
+		gx = newGx,
+		gz = newGz,
+		cost = 0,
+	}
+end
+
 return BuildingService

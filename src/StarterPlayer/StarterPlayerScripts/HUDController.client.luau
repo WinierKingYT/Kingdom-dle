@@ -56,6 +56,7 @@ local leaderboardUpdatedEvent = Remotes:WaitForChild("LeaderboardUpdated") :: Re
 local requestNewWorldFunc = Remotes:WaitForChild("RequestNewWorld") :: RemoteFunction
 local requestMergeFunc = Remotes:WaitForChild("RequestMerge") :: RemoteFunction
 local demolishBuildingFunc = Remotes:WaitForChild("DemolishBuilding") :: RemoteFunction
+local moveBuildingFunc = Remotes:WaitForChild("MoveBuilding") :: RemoteFunction
 local HttpService = game:GetService("HttpService")
 
 local focusEvent = script.Parent:WaitForChild("FocusPlotEvent") :: BindableEvent
@@ -126,6 +127,20 @@ demolishBtn.Text = "Binayı Yık (0 İade)"
 demolishBtn.Visible = false
 demolishBtn.Parent = screenGui
 addCorner(demolishBtn, 8)
+
+-- G9.3-B Minimal village building move toggle button (click Taşı, then click target cell on own plot)
+local moveBldBtn = Instance.new("TextButton")
+moveBldBtn.Name = "MoveBuildingButton"
+moveBldBtn.Size = UDim2.new(0, 140, 0, 38)
+moveBldBtn.Position = UDim2.new(0, 508, 1, -104)
+moveBldBtn.BackgroundColor3 = Color3.fromRGB(52, 134, 168)
+moveBldBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+moveBldBtn.Font = Enum.Font.GothamBold
+moveBldBtn.TextSize = 12
+moveBldBtn.Text = "Binayı Taşı"
+moveBldBtn.Visible = false
+moveBldBtn.Parent = screenGui
+addCorner(moveBldBtn, 8)
 
 -- Responsive Top Action Bar (G5.4 Section 27: prevents 790px horizontal overflow on narrow/mobile viewports while keeping all button names intact)
 local topActionBar = Instance.new("Frame")
@@ -996,6 +1011,7 @@ compLayout.Parent = compScroll
 local selectedHouseId: string? = nil
 local selectedBuildingId: string? = nil
 local pendingDemolishConfirmId: string? = nil
+local pendingMoveBuildingId: string? = nil
 
 -- Bottom-left selection / feedback readout
 local infoBox = Instance.new("Frame")
@@ -2886,11 +2902,28 @@ demolishBtn.Activated:Connect(function()
 	if ok and res and res.ok then
 		selectedBuildingId = nil
 		selectedHouseId = nil
+		pendingMoveBuildingId = nil
 		demolishBtn.Visible = false
+		moveBldBtn.Visible = false
 		upgradeBtn.Visible = false
 		feedbackEvent:Fire({ ok = true, text = "Bina yıkıldı (0 kaynak iadesi)" })
 	else
 		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Yıkım başarısız" })
+	end
+end)
+
+moveBldBtn.Activated:Connect(function()
+	if not selectedBuildingId then
+		return
+	end
+	if pendingMoveBuildingId == selectedBuildingId then
+		pendingMoveBuildingId = nil
+		moveBldBtn.Text = "Binayı Taşı"
+		feedbackEvent:Fire({ ok = true, text = "Taşıma iptal edildi" })
+	else
+		pendingMoveBuildingId = selectedBuildingId
+		moveBldBtn.Text = "Hedef Hücreye Tıkla"
+		feedbackEvent:Fire({ ok = true, text = "Binayı taşımak için köyünde boş bir hücreye tıkla" })
 	end
 end)
 
@@ -2937,13 +2970,31 @@ local function refreshLeaderboard(rows: { any })
 end
 
 cellSelectedEvent.Event:Connect(function(sel)
+	if pendingMoveBuildingId and sel and sel.isOwnPlot and type(sel.gx) == "number" and type(sel.gz) == "number" then
+		local moveId = pendingMoveBuildingId
+		pendingMoveBuildingId = nil
+		moveBldBtn.Text = "Binayı Taşı"
+		local civId = currentState and currentState.civilizationRunId or nil
+		local ok, res = pcall(function()
+			return moveBuildingFunc:InvokeServer(moveId, sel.gx, sel.gz, civId)
+		end)
+		if ok and res and res.ok then
+			feedbackEvent:Fire({ ok = true, text = string.format("Bina (%d, %d) konumuna taşındı!", sel.gx, sel.gz) })
+		else
+			feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Taşıma başarısız" })
+		end
+		return
+	end
 	infoLabel.TextColor3 = Color3.fromRGB(226, 232, 240)
 	upgradeBtn.Visible = false
 	demolishBtn.Visible = false
+	moveBldBtn.Visible = false
 	selectedHouseId = nil
 	selectedBuildingId = nil
 	pendingDemolishConfirmId = nil
+	pendingMoveBuildingId = nil
 	demolishBtn.Text = "Binayı Yık (0 İade)"
+	moveBldBtn.Text = "Binayı Taşı"
 	if not sel then
 		infoLabel.Text = "Hücre seçmek için plot'a tıkla"
 		return
@@ -2951,6 +3002,7 @@ cellSelectedEvent.Event:Connect(function(sel)
 	if sel.isOwnPlot and sel.cellKind == "Building" and sel.cellId and sel.cellId ~= "Keep" then
 		selectedBuildingId = sel.cellId
 		demolishBtn.Visible = true
+		moveBldBtn.Visible = true
 		if string.sub(sel.cellId, 1, 6) == "House_" then
 			selectedHouseId = sel.cellId
 			refreshUpgradeButton()

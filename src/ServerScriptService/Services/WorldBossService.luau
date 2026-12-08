@@ -2,6 +2,7 @@
 -- G8.3 Server-Authoritative Shared World Boss (StoneGolem), Contribution Ledger & Per-Player Isolated Reward Safety
 -- Reuses G6 BOSS_ABILITIES, CombatService LoS/soldier stats, KingService combat & G6.4 per-player rollback/SavePlayer verification
 
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -45,6 +46,7 @@ export type WorldBossRecord = {
 	pos: Vector3,
 	alive: boolean,
 	spawnGen: number,
+	bossSpawnId: string, -- G9.2-A F01: Globally unique per boss lifecycle (prevents cross-server rewardId collisions)
 	respawnTimer: number,
 	attackTimer: number,
 	aoeCooldownTimer: number,
@@ -67,6 +69,7 @@ local bosses: { [string]: WorldBossRecord } = {}
 local soldierAttackTimers: { [string]: number } = {}
 local processedRewardIdsInMemory: { [number]: { [string]: boolean } } = {}
 local pendingPersistRewardIds: { [number]: { [string]: boolean } } = {}
+local settlementInProgress: { [number]: boolean } = {} -- G9.2-A F05: Blocks Merge/NewWorld during WorldBoss reward save/verify
 local lastRewardByUser: { [number]: any } = {}
 local initialized = false
 local loopStarted = false
@@ -297,6 +300,7 @@ function WorldBossService.Init()
 			pos = def.spawnPos or Vector3.new(0, 0.5, 144),
 			alive = true,
 			spawnGen = 1,
+			bossSpawnId = "BossSpawn_" .. HttpService:GenerateGUID(false),
 			respawnTimer = 0,
 			attackTimer = 1.0,
 			aoeCooldownTimer = 3.0,
@@ -367,24 +371,93 @@ local function verifyRewardInAuthoritativeStore(player: Player, rewardId: string
 	return false
 end
 
--- G6.4-compatible per-player authoritative persistence verification (never claims confirmed persistence if SavePlayer fails)
+-- G9.2-A F05: Reconcile pending WorldBoss rewards ONLY after an authoritative SavePlayer confirms persistence (never re-grants)
+function WorldBossService.ReconcilePendingRewards(player: Player)
+	local uid = player.UserId
+	local pend = pendingPersistRewardIds[uid]
+	if not pend then
+		return
+	end
+	for rewardId in pairs(pend) do
+		recordInMemoryRewardId(uid, rewardId)
+	end
+	pendingPersistRewardIds[uid] = nil
+end
+
+function WorldBossService.HasPendingOrSettlingReward(player: Player): boolean
+	local uid = player.UserId
+	if settlementInProgress[uid] then
+		return true
+	end
+	local pend = pendingPersistRewardIds[uid]
+	if pend then
+		for _ in pairs(pend) do
+			return true
+		end
+	end
+	return false
+end
+
+function WorldBossService.CheckTransitionBlock(player: Player): (boolean, string?)
+	if WorldBossService.HasPendingOrSettlingReward(player) then
+		return true, "Dünya bossu ödül kaydı doğrulanmadan Merge veya Yeni Dünya başlatılamaz"
+	end
+	return false, nil
+end
+
+-- Limited reconciliation retry for uncertain pending WorldBoss saves (never re-applies rewards)
+function WorldBossService.TryReconcilePendingSave(player: Player): (boolean, string?)
+	local uid = player.UserId
+	local pend = pendingPersistRewardIds[uid]
+	if not pend then
+		return true, nil
+	end
+	local hasAny = false
+	for _ in pairs(pend) do
+		hasAny = true
+		break
+	end
+	if not hasAny then
+		pendingPersistRewardIds[uid] = nil
+		return true, nil
+	end
+	if PlayerStateService.IsTestSession(player) then
+		WorldBossService.ReconcilePendingRewards(player)
+		return true, nil
+	end
+	settlementInProgress[uid] = true
+	local ok, err = PlayerStateService.SavePlayer(player, false)
+	settlementInProgress[uid] = nil
+	if ok then
+		WorldBossService.ReconcilePendingRewards(player)
+		return true, nil
+	end
+	return false, err or "Bekleyen ödül kaydı uzlaştırılamadı"
+end
+
+-- G6.4 / G9.2-A per-player authoritative persistence verification (never claims confirmed persistence if SavePlayer fails)
 local function persistAndVerifyPlayerReward(player: Player, rewardId: string): (boolean, boolean, string?)
 	if PlayerStateService.IsTestSession(player) then
 		return true, false, nil
 	end
+	local uid = player.UserId
+	settlementInProgress[uid] = true
 	local saveOk, saveErr = PlayerStateService.SavePlayer(player, false)
 	if saveOk then
+		settlementInProgress[uid] = nil
 		return true, true, nil
 	end
 	if verifyRewardInAuthoritativeStore(player, rewardId) then
+		settlementInProgress[uid] = nil
 		return true, true, nil
 	end
-	local pend = pendingPersistRewardIds[player.UserId]
+	local pend = pendingPersistRewardIds[uid]
 	if not pend then
 		pend = {}
-		pendingPersistRewardIds[player.UserId] = pend
+		pendingPersistRewardIds[uid] = pend
 	end
 	pend[rewardId] = true
+	settlementInProgress[uid] = nil
 	return false, false, saveErr or "Dünya bossu ödül kaydı doğrulanamadı"
 end
 
@@ -392,6 +465,7 @@ end
 local function settleSinglePlayerBossReward(
 	player: Player,
 	bossId: string,
+	bossSpawnId: string,
 	spawnGen: number,
 	entry: ContributionEntry,
 	totalValidDamage: number,
@@ -405,7 +479,8 @@ local function settleSinglePlayerBossReward(
 	if curCid == nil or curCid ~= entry.CivilizationRunId or curGen ~= entry.CivGen then
 		return false, "Eski medeniyet katkısı yeni medeniyette ödül oluşturmaz", nil
 	end
-	local rewardId = string.format("WorldBoss_%s_G%d_U%d", bossId, spawnGen, uid)
+	-- G9.2-A F01: Globally unique per-lifecycle BossSpawnId prevents cross-server/restart collisions while remaining deterministic on retries
+	local rewardId = string.format("WorldBoss:%s:%d", bossSpawnId, uid)
 	if isRewardAlreadyProcessed(player, rewardId) then
 		return false, "Mükerrer dünya bossu ödülü reddedildi", nil
 	end
@@ -553,7 +628,7 @@ local function distributeBossDeathRewards(boss: WorldBossRecord): { [number]: an
 		local entry = boss.contributions[uid]
 		local p = findPlayer(uid)
 		if p and entry and entry.BossSpawnGeneration == boss.spawnGen then
-			local ok, err, sum = settleSinglePlayerBossReward(p, boss.id, boss.spawnGen, entry, boss.totalEffectiveDamage, sharesByUser[uid])
+			local ok, err, sum = settleSinglePlayerBossReward(p, boss.id, boss.bossSpawnId, boss.spawnGen, entry, boss.totalEffectiveDamage, sharesByUser[uid])
 			results[uid] = { ok = ok, err = err, summary = sum }
 		end
 	end
@@ -712,7 +787,8 @@ local function stepWorldBoss(boss: WorldBossRecord, dt: number): boolean
 		boss.respawnTimer -= dt
 		if boss.respawnTimer <= 0 then
 			boss.alive = true
-			boss.spawnGen += 1 -- New BossSpawnGeneration creates completely fresh contribution & reward context
+			boss.spawnGen += 1 -- New BossSpawnGeneration + globally unique BossSpawnId
+			boss.bossSpawnId = "BossSpawn_" .. HttpService:GenerateGUID(false)
 			boss.hp = boss.maxHp
 			boss.pos = boss.spawnPos
 			boss.attackTimer = 1.0
@@ -937,6 +1013,7 @@ function WorldBossService.RespawnBossForTest(bossId: string)
 		clearBossTelegraph(boss)
 		boss.alive = true
 		boss.spawnGen += 1
+		boss.bossSpawnId = "BossSpawn_" .. HttpService:GenerateGUID(false)
 		boss.hp = boss.maxHp
 		boss.pos = boss.spawnPos
 		boss.respawnTimer = 0
@@ -969,6 +1046,7 @@ function WorldBossService.CleanupPlayer(player: Player)
 	lastRewardByUser[uid] = nil
 	processedRewardIdsInMemory[uid] = nil
 	pendingPersistRewardIds[uid] = nil
+	settlementInProgress[uid] = nil
 end
 
 function WorldBossService.GetSummary(player: Player)

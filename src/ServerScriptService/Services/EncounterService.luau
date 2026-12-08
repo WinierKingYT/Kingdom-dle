@@ -94,6 +94,7 @@ local extraActivityBlocker: ((Player) -> (boolean, string?))? = nil
 local studioRewardFaultInjector: ((string, Player) -> ())? = nil
 local processedRewardIdsInMemory: { [number]: { [string]: boolean } } = {}
 local pendingPersistRewardIds: { [number]: { [string]: boolean } } = {}
+local settlementInProgress: { [number]: boolean } = {} -- G9.2-A F05: Blocks Merge/NewWorld during reward save/verify
 local stageRewardCallback: ((Player, EncounterRun, number) -> (boolean, string?, any?))? = nil
 local completionRewardCallback: ((Player, EncounterRun) -> (boolean, string?, any?))? = nil
 local cooldownProvider: ((Player, string) -> number)? = nil
@@ -150,27 +151,69 @@ local function verifyRewardInAuthoritativeStore(player: Player, rewardId: string
 	return false
 end
 
+-- G9.2-A F05: Reconcile uncertain pending rewards ONLY after an authoritative SavePlayer confirms persistence (never re-grants)
+function EncounterService.ReconcilePendingRewards(player: Player)
+	local uid = player.UserId
+	local pend = pendingPersistRewardIds[uid]
+	if not pend then
+		return
+	end
+	for rewardId in pairs(pend) do
+		recordInMemoryRewardId(uid, rewardId)
+	end
+	pendingPersistRewardIds[uid] = nil
+end
+
+function EncounterService.HasPendingOrSettlingReward(player: Player): boolean
+	local uid = player.UserId
+	if settlementInProgress[uid] then
+		return true
+	end
+	local pend = pendingPersistRewardIds[uid]
+	if pend then
+		for _ in pairs(pend) do
+			return true
+		end
+	end
+	return false
+end
+
+function EncounterService.CheckTransitionBlock(player: Player): (boolean, string?)
+	if EncounterService.HasActiveEncounter(player) then
+		return true, "Aktif karşılaşma (Zindan/Kule) sırasında dünya geçişi veya Merge yapılamaz; önce güvenli çıkış yap"
+	end
+	if EncounterService.HasPendingOrSettlingReward(player) then
+		return true, "Doğrulanmayı bekleyen karşılaşma ödülü kaydı tamamlanmadan Merge veya Yeni Dünya başlatılamaz"
+	end
+	return false, nil
+end
+
 -- Persist permanent reward + rewardId in the single authoritative player record; NEVER claim confirmed persistence if SavePlayer fails
 local function persistAndVerifyReward(player: Player, rewardId: string): (boolean, boolean, string?)
 	if PlayerStateService.IsTestSession(player) then
 		-- Studio synthetic test session intentionally skips live DataStore writes
 		return true, false, nil
 	end
+	local uid = player.UserId
+	settlementInProgress[uid] = true
 	local saveOk, saveErr = PlayerStateService.SavePlayer(player, false)
 	if saveOk then
+		settlementInProgress[uid] = nil
 		return true, true, nil
 	end
 	-- Uncertain save outcome: verify authoritative record BEFORE reporting status (never re-apply reward!)
 	if verifyRewardInAuthoritativeStore(player, rewardId) then
+		settlementInProgress[uid] = nil
 		return true, true, nil
 	end
-	-- Record remains unconfirmed in DataStore: block duplicate in-memory grants & report pending persistence honestly
-	local pend = pendingPersistRewardIds[player.UserId]
+	-- Record remains unconfirmed in DataStore: block duplicate in-memory grants & block Merge/NW until reconciled
+	local pend = pendingPersistRewardIds[uid]
 	if not pend then
 		pend = {}
-		pendingPersistRewardIds[player.UserId] = pend
+		pendingPersistRewardIds[uid] = pend
 	end
 	pend[rewardId] = true
+	settlementInProgress[uid] = nil
 	return false, false, saveErr or "Kalıcı ödül kaydı doğrulanamadı"
 end
 
@@ -1075,6 +1118,7 @@ function EncounterService.CleanupPlayer(player: Player)
 	lastOutcomeByUser[player.UserId] = nil
 	processedRewardIdsInMemory[player.UserId] = nil
 	pendingPersistRewardIds[player.UserId] = nil
+	settlementInProgress[player.UserId] = nil
 end
 
 -- KingService Encounter combat hooks (strictly scoped to ownerUserId + active encounterRunId + current stageIndex)

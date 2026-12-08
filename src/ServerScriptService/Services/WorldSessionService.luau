@@ -319,6 +319,9 @@ local function executeTransition(
 	if transitionInProgress[userId] then
 		return false, "Devam eden bir dünya geçişi var", nil
 	end
+	if PlayerStateService.IsSaveInProgress(player) then
+		return false, "Ödül veya kayıt işlemi devam ediyor; tamamlanınca tekrar dene", nil
+	end
 	-- G6 / G8: Reject Merge/NewWorld cleanly while player is in an active Dungeon/BattleTower encounter or Duel
 	if activeEncounterChecker and activeEncounterChecker(player) then
 		return false, "Aktif karşılaşma (Zindan/Kule) sırasında dünya geçişi veya Merge yapılamaz; önce güvenli çıkış yap", nil

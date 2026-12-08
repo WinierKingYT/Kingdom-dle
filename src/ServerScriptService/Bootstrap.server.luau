@@ -193,6 +193,8 @@ ProductionService.SetCivContextProvider(function(p: Player): (string?, number)
 	return meta and meta.civilizationRunId or nil, PlayerStateService.GetCivGeneration(p)
 end)
 WorldSessionService.SetActiveEncounterChecker(EncounterService.HasActiveEncounter)
+WorldSessionService.AddActiveActivityChecker(EncounterService.CheckTransitionBlock)
+PlayerStateService.AddOnSaveSucceededListener(EncounterService.ReconcilePendingRewards)
 SocialService.SetSessionValidator(isCombatSessionValid)
 WorldSessionService.AddOnCivilizationChangedListener(SocialService.OnPlayerCivilizationChanged)
 TerritoryService.Init()
@@ -215,6 +217,8 @@ KingService.SetWorldBossCombatHooks({
 	damageBoss = WorldBossService.DamageBoss,
 })
 WorldSessionService.AddOnCivilizationChangedListener(WorldBossService.OnPlayerCivilizationChanged)
+WorldSessionService.AddActiveActivityChecker(WorldBossService.CheckTransitionBlock)
+PlayerStateService.AddOnSaveSucceededListener(WorldBossService.ReconcilePendingRewards)
 
 local function requireSession(player: Player): (boolean, string?)
 	if not PlayerStateService.IsSessionActive(player) or not PlayerStateService.IsInitialized(player) then

@@ -530,6 +530,7 @@ ProductionService.Start(function(player)
 	pushState(player, nil)
 end)
 SocialService.SetPvPAllowedProvider(DuelService.IsPvPAllowed)
+SocialService.SetModeAllowedProvider(DuelService.IsModeAllowed)
 SocialService.SetOnSocialUpdated(function(userId: number)
 	local p = Players:GetPlayerByUserId(userId)
 	if p then
@@ -1270,10 +1271,10 @@ requestSocialSummaryFunc.OnServerInvoke = function(player: Player, sortCategory:
 	return { ok = true, social = SocialService.GetSummary(player, sortCategory) }
 end
 
-sendDuelInviteFunc.OnServerInvoke = function(player: Player, targetUserId: any)
+sendDuelInviteFunc.OnServerInvoke = function(player: Player, targetUserId: any, gameMode: any?)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
-	local ok, reason, inv = SocialService.SendDuelInvite(player, targetUserId)
+	local ok, reason, inv = SocialService.SendDuelInvite(player, targetUserId, gameMode)
 	local st = buildStatePayload(player, nil)
 	return { ok = ok, reason = reason, invite = inv, state = st }
 end

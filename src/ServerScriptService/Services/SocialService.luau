@@ -23,6 +23,7 @@ local SocialService = {}
 
 export type DuelInvite = {
 	inviteId: string,
+	gameMode: string, -- "ArmyDuel" | "CollectionArena" (locked on invite creation — G9.4-A)
 	senderUserId: number,
 	senderName: string,
 	targetUserId: number,
@@ -67,6 +68,7 @@ local studioClockOffset = 0
 
 local sessionValidator: ((number) -> boolean)? = nil
 local pvpAllowedProvider: (() -> boolean)? = nil
+local modeAllowedProvider: ((any) -> (boolean, string?))? = nil
 local territoryCountProvider: ((number) -> number)? = nil
 local onInviteAcceptedCallback: ((DuelInvite) -> (boolean, string?, any?))? = nil
 local onSocialUpdatedCallback: ((number) -> ())? = nil
@@ -95,6 +97,20 @@ end
 
 function SocialService.SetPvPAllowedProvider(fn: (() -> boolean)?)
 	pvpAllowedProvider = fn
+end
+
+function SocialService.SetModeAllowedProvider(fn: ((any) -> (boolean, string?))?)
+	modeAllowedProvider = fn
+end
+
+local function resolveInviteMode(rawMode: any?): (string?, string?)
+	if rawMode == nil then
+		return (Config.DUEL and Config.DUEL.DEFAULT_MODE) or "ArmyDuel", nil
+	end
+	if type(rawMode) == "string" and Config.DUEL and Config.DUEL.MODES and Config.DUEL.MODES[rawMode] then
+		return rawMode, nil
+	end
+	return nil, "Geçersiz arena oyun modu: " .. tostring(rawMode)
 end
 
 function SocialService.SetTerritoryCountProvider(fn: ((number) -> number)?)
@@ -304,10 +320,19 @@ function SocialService.GetComparisonList(sortCategory: any?): { PlayerComparison
 	return rows
 end
 
-function SocialService.SendDuelInvite(sender: Player, targetUserId: any): (boolean, string?, DuelInvite?)
+function SocialService.SendDuelInvite(sender: Player, targetUserId: any, rawGameMode: any?): (boolean, string?, DuelInvite?)
 	SocialService.ExpireStaleInvites()
-	-- G9.2-C F06: Enforce PvP production gate at invite entry point
-	if pvpAllowedProvider and not pvpAllowedProvider() then
+	local gameMode, modeErr = resolveInviteMode(rawGameMode)
+	if not gameMode then
+		return false, modeErr, nil
+	end
+	-- G9.2-C F06 / G9.4-A: Enforce PvP & RNG Arena production gates at invite entry point
+	if modeAllowedProvider then
+		local okMode, mErr = modeAllowedProvider(gameMode)
+		if not okMode then
+			return false, mErr or "Bu arena modu şu anda kapalı", nil
+		end
+	elseif pvpAllowedProvider and not pvpAllowedProvider() then
 		return false, "PvP düello sistemi üretim ortamında henüz etkinleştirilmedi", nil
 	end
 	if not isPlayerEligibleForSocial(sender) then
@@ -362,6 +387,7 @@ function SocialService.SendDuelInvite(sender: Player, targetUserId: any): (boole
 	local inviteId = "Inv_" .. HttpService:GenerateGUID(false)
 	local inv: DuelInvite = {
 		inviteId = inviteId,
+		gameMode = gameMode,
 		senderUserId = sender.UserId,
 		senderName = sender.DisplayName or sender.Name or tostring(sender.UserId),
 		targetUserId = target.UserId,
@@ -395,6 +421,13 @@ function SocialService.AcceptDuelInvite(accepter: Player, inviteId: any): (boole
 	local inv = invitesById[inviteId]
 	if not inv then
 		return false, "Davet bulunamadı", nil
+	end
+	-- G9.4-A: Re-check mode access gate using the invite's immutable gameMode
+	if modeAllowedProvider then
+		local okMode, mErr = modeAllowedProvider(inv.gameMode)
+		if not okMode then
+			return false, mErr or "Bu arena modu şu anda kapalı", nil
+		end
 	end
 	if inv.targetUserId ~= accepter.UserId then
 		return false, "Bu davet sana gönderilmemiş", nil
@@ -498,6 +531,7 @@ function SocialService.GetInvitesForPlayer(player: Player): { incoming: { any },
 			local rem = math.max(0, math.ceil(inv.expiresAt - now))
 			local dto = {
 				inviteId = inv.inviteId,
+				gameMode = inv.gameMode or "ArmyDuel",
 				senderUserId = inv.senderUserId,
 				senderName = inv.senderName,
 				targetUserId = inv.targetUserId,

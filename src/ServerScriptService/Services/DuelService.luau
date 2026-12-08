@@ -53,6 +53,7 @@ export type DuelResult = {
 
 export type DuelRun = {
 	DuelRunId: string,
+	GameMode: string, -- "ArmyDuel" | "CollectionArena" (immutable once created — G9.4-A)
 	InviteId: string,
 	Participants: { number }, -- { userA, userB }
 	ParticipantNames: { [number]: string },
@@ -88,6 +89,7 @@ local onStateChangedCallback: ((Player) -> ())? = nil
 local onShotVisualCallback: ((Vector3, Vector3) -> ())? = nil
 local studioTestPlayers: { [number]: any } = {}
 local studioForceProdGate = false
+local studioForceRngArenaProdGate = false
 local studioMaxSlotsOverride: number? = nil
 
 function DuelService.SetSessionValidator(fn: ((number) -> boolean)?)
@@ -120,6 +122,12 @@ function DuelService.SetForceProdGateForTest(enabled: boolean)
 	end
 end
 
+function DuelService.SetForceRngArenaProdGateForTest(enabled: boolean)
+	if RunService:IsStudio() then
+		studioForceRngArenaProdGate = enabled == true
+	end
+end
+
 function DuelService.SetMaxSlotsForTest(maxSlots: number?)
 	if RunService:IsStudio() then
 		studioMaxSlotsOverride = maxSlots
@@ -132,6 +140,45 @@ function DuelService.IsPvPAllowed(): boolean
 		return true
 	end
 	return Config.WORLD_SESSION ~= nil and Config.WORLD_SESSION.ALLOW_PVP_IN_PROD == true
+end
+
+-- G9.4-A Dedicated server-side RNG Arena production gate (requires BOTH PvP gate and RNG Arena gate)
+function DuelService.IsRngArenaAllowed(): boolean
+	if not DuelService.IsPvPAllowed() then
+		return false
+	end
+	if RunService:IsStudio() and not studioForceRngArenaProdGate then
+		return true
+	end
+	return Config.WORLD_SESSION ~= nil and Config.WORLD_SESSION.ALLOW_RNG_ARENA_IN_PROD == true
+end
+
+function DuelService.IsValidGameMode(mode: any): boolean
+	return type(mode) == "string" and Config.DUEL ~= nil and Config.DUEL.MODES ~= nil and Config.DUEL.MODES[mode] ~= nil
+end
+
+function DuelService.ResolveGameMode(rawMode: any?): (string?, string?)
+	if rawMode == nil then
+		return (Config.DUEL and Config.DUEL.DEFAULT_MODE) or "ArmyDuel", nil
+	end
+	if DuelService.IsValidGameMode(rawMode) then
+		return rawMode :: string, nil
+	end
+	return nil, "Geçersiz arena oyun modu: " .. tostring(rawMode)
+end
+
+function DuelService.IsModeAllowed(mode: any): (boolean, string?)
+	local resolved, err = DuelService.ResolveGameMode(mode)
+	if not resolved then
+		return false, err
+	end
+	if not DuelService.IsPvPAllowed() then
+		return false, "PvP düello sistemi üretim ortamında henüz etkinleştirilmedi"
+	end
+	if resolved == "CollectionArena" and not DuelService.IsRngArenaAllowed() then
+		return false, "RNG Koleksiyon Arenası üretim ortamında henüz etkinleştirilmedi"
+	end
+	return true, nil
 end
 
 local function findPlayer(userId: number): any?
@@ -463,9 +510,10 @@ local function finalizeDuel(run: DuelRun, finalState: string, outcome: string, w
 	end
 end
 
--- Create an isolated consensual duel exclusively from a mutually accepted SocialService invite
+-- Create an isolated consensual duel/arena exclusively from a mutually accepted SocialService invite
 function DuelService.CreateFromAcceptedInvite(inv: {
 	inviteId: string,
+	gameMode: string?,
 	senderUserId: number,
 	senderName: string,
 	targetUserId: number,
@@ -476,11 +524,16 @@ function DuelService.CreateFromAcceptedInvite(inv: {
 	targetCivGen: number,
 	state: string,
 }): (boolean, string?, DuelRun?)
-	if not DuelService.IsPvPAllowed() then
-		return false, "PvP düelloları üretim ortamında henüz etkinleştirilmedi", nil
+	local gameMode, modeErr = DuelService.ResolveGameMode(type(inv) == "table" and inv.gameMode or nil)
+	if not gameMode then
+		return false, modeErr, nil
+	end
+	local allowOk, allowErr = DuelService.IsModeAllowed(gameMode)
+	if not allowOk then
+		return false, allowErr, nil
 	end
 	if type(inv) ~= "table" or inv.state ~= "Accepted" then
-		return false, "Düello yalnızca karşılıklı kabul edilmiş geçerli bir davetle başlatılabilir", nil
+		return false, "Arena yalnızca karşılıklı kabul edilmiş geçerli bir davetle başlatılabilir", nil
 	end
 	local uA, uB = inv.senderUserId, inv.targetUserId
 	if type(uA) ~= "number" or type(uB) ~= "number" or uA == uB then
@@ -492,36 +545,52 @@ function DuelService.CreateFromAcceptedInvite(inv: {
 		return false, "İki oyuncunun da aktif ve geçerli oturumu olmalı", nil
 	end
 	if DuelService.HasActiveDuel(uA) or DuelService.HasActiveDuel(uB) then
-		return false, "Katılımcılardan biri zaten aktif bir düelloda", nil
+		return false, "Katılımcılardan biri zaten aktif bir düello/arenada", nil
 	end
 	if activeEncounterChecker and (activeEncounterChecker(pA) or activeEncounterChecker(pB)) then
-		return false, "Aktif Zindan/Savaş Kulesi sırasında düello başlatılamaz", nil
+		return false, "Aktif Zindan/Savaş Kulesi sırasında düello/arena başlatılamaz", nil
 	end
 
-	-- Verify both players have at least 1 living soldier BEFORE allocating an arena
-	local minSol = (Config.DUEL and Config.DUEL.MIN_SOLDIERS) or 1
-	local sumA = CombatService.GetSummary(pA)
-	local sumB = CombatService.GetSummary(pB)
-	if (sumA and sumA.soldierCount or 0) < minSol or (sumB and sumB.soldierCount or 0) < minSol then
-		return false, "Her iki oyuncunun da en az 1 yaşayan askeri olmalı", nil
+	local modeDef = Config.DUEL.MODES[gameMode]
+	local reqAge = (modeDef and modeDef.minAge) or 1
+	local reqMerge = (modeDef and modeDef.minMerge) or 0
+	if PlayerStateService.GetAge(pA) < reqAge or PlayerStateService.GetAge(pB) < reqAge then
+		return false, string.format("Bu mod için iki oyuncunun da en az Çağ %d olması gerekir", reqAge), nil
+	end
+	if PlayerStateService.GetMergeCount(pA) < reqMerge or PlayerStateService.GetMergeCount(pB) < reqMerge then
+		return false, string.format("Bu mod için iki oyuncunun da en az Merge %d olması gerekir", reqMerge), nil
+	end
+
+	-- ArmyDuel requires living real soldiers; CollectionArena does NOT require real soldiers or military buildings (G9.4-A Section 6)
+	if modeDef and modeDef.requiresRealArmy then
+		local minSol = modeDef.minSoldiers or (Config.DUEL and Config.DUEL.MIN_SOLDIERS) or 1
+		local sumA = CombatService.GetSummary(pA)
+		local sumB = CombatService.GetSummary(pB)
+		if (sumA and sumA.soldierCount or 0) < minSol or (sumB and sumB.soldierCount or 0) < minSol then
+			return false, "Her iki oyuncunun da en az 1 yaşayan askeri olmalı", nil
+		end
 	end
 
 	local cA, gA = getPlayerCivContext(uA)
 	local cB, gB = getPlayerCivContext(uB)
 	if cA ~= inv.senderCivRunId or gA ~= inv.senderCivGen or cB ~= inv.targetCivRunId or gB ~= inv.targetCivGen then
-		return false, "Eski medeniyete ait davetle düello başlatılamaz", nil
+		return false, "Eski medeniyete ait davetle düello/arena başlatılamaz", nil
 	end
 
-	local duelRunId = "Duel_" .. HttpService:GenerateGUID(false)
+	local duelRunId = (if gameMode == "CollectionArena" then "Arena_" else "Duel_") .. HttpService:GenerateGUID(false)
 	local slot, origin, bounds = allocateArenaSlot(duelRunId)
 	if not slot or not origin or not bounds then
-		-- Arena allocation failed: zero changes to either player's civilization
-		return false, "Tüm düello arenaları dolu; lütfen biraz sonra tekrar dene", nil
+		-- Arena allocation failed: zero changes to either player's civilization or profile
+		return false, "Tüm arena slotları dolu; lütfen biraz sonra tekrar dene", nil
 	end
 
 	local arenaModel = buildDuelArenaModel(slot, duelRunId, origin)
+	if arenaModel then
+		arenaModel:SetAttribute("GameMode", gameMode)
+	end
 	local run: DuelRun = {
 		DuelRunId = duelRunId,
+		GameMode = gameMode,
 		InviteId = inv.inviteId,
 		Participants = { uA, uB },
 		ParticipantNames = {
@@ -598,6 +667,10 @@ function DuelService.SelectDuelArmy(player: Player, duelRunId: any, soldierIds: 
 	if not run then
 		return false, "Eski veya geçersiz düello kimliği (DuelRunId)", nil
 	end
+	local modeOk, modeErr = DuelService.IsModeAllowed(run.GameMode)
+	if not modeOk then
+		return false, modeErr, nil
+	end
 	if activeDuelIdByUser[uid] ~= duelRunId or run.SourceCivilizationRunIds[uid] == nil then
 		return false, "Bu düellonun katılımcısı değilsin", nil
 	end
@@ -646,6 +719,10 @@ function DuelService.IssueDuelUnitCommand(player: Player, duelRunId: any, unitId
 	local run = activeDuelsById[duelRunId]
 	if not run or run.State ~= "Active" then
 		return false, "Aktif düello bulunamadı (eski DuelRunId)"
+	end
+	local modeOk, modeErr = DuelService.IsModeAllowed(run.GameMode)
+	if not modeOk then
+		return false, modeErr
 	end
 	local unit = run.Units[unitId]
 	if not unit or not unit.alive or unit.duelRunId ~= duelRunId or unit.ownerUserId ~= uid then
@@ -821,6 +898,10 @@ local function stepDuel(run: DuelRun, dt: number)
 	if run.State == "Completed" or run.State == "Cancelled" then
 		return
 	end
+	if not DuelService.IsModeAllowed(run.GameMode) then
+		finalizeDuel(run, "Cancelled", "Cancelled", nil, nil, "Oyun modu erişimi kapatıldı")
+		return
+	end
 
 	-- Validate both participants' sessions & CivilizationRunIds every step
 	for _, uid in ipairs(run.Participants) do
@@ -990,6 +1071,7 @@ function DuelService.GetSummary(player: Player)
 		local aliveCount, _, ratios = computeTeamHpStats(run)
 		activeDto = {
 			duelRunId = run.DuelRunId,
+			gameMode = run.GameMode,
 			state = run.State,
 			arenaSlotId = run.ArenaSlotId,
 			arenaOrigin = run.ArenaOrigin,
@@ -1010,8 +1092,10 @@ function DuelService.GetSummary(player: Player)
 	end
 	return {
 		pvpAllowed = DuelService.IsPvPAllowed(),
+		rngArenaAllowed = DuelService.IsRngArenaAllowed(),
 		maxSoldiers = cfg.MAX_SOLDIERS or 8,
 		minSoldiers = cfg.MIN_SOLDIERS or 1,
+		maxBudget = (cfg.ARENA_BUDGET and cfg.ARENA_BUDGET.MAX_POINTS) or 100,
 		active = activeDto,
 		lastOutcome = lastOutcomeByUser[uid],
 		stats = PlayerStateService.GetDuelStats(player),

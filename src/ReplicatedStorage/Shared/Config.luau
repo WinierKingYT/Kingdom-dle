@@ -372,6 +372,7 @@ Config.WORLD_SESSION = {
 	ALLOW_MERGE_IN_PROD = false,
 	ALLOW_ENCOUNTERS_IN_PROD = false, -- G6.4 explicit server-side Encounter production gate
 	ALLOW_PVP_IN_PROD = false, -- G8.2 explicit server-side PvP Duel production gate
+	ALLOW_RNG_ARENA_IN_PROD = false, -- G9.4 explicit server-side Collection-Based RNG Arena production gate
 	ALLOW_WORLD_BOSSES_IN_PROD = false, -- G8.3 explicit server-side World Boss production gate
 	MAP_DEFINITION_ID = "DefaultKingdoms",
 	MAP_VERSION = 1,
@@ -390,6 +391,52 @@ Config.DUEL = {
 	DURATION_LIMIT = 180, -- Provisional 180s match timer
 	PREP_TIMEOUT = 45, -- Provisional 45s army selection timeout
 	TICK_INTERVAL = 0.1,
+	DEFAULT_MODE = "ArmyDuel",
+	MODES = {
+		ArmyDuel = {
+			id = "ArmyDuel",
+			displayName = "Ordu Düellosu",
+			minSoldiers = 1,
+			maxSoldiers = 8,
+			maxBudget = nil,
+			requiresRealArmy = true,
+			usesCollectionBudget = false,
+			normalizedStats = false,
+			minAge = 1,
+			minMerge = 0,
+			provisional = true,
+		},
+		CollectionArena = {
+			id = "CollectionArena",
+			displayName = "RNG Koleksiyon Arenası",
+			minSoldiers = 1,
+			maxSoldiers = 8,
+			maxBudget = 100,
+			requiresRealArmy = false,
+			usesCollectionBudget = true,
+			normalizedStats = true,
+			minAge = 1,
+			minMerge = 0,
+			provisional = true,
+		},
+	},
+	ARENA_BUDGET = {
+		MAX_POINTS = 100,
+		BASE_CLASS_POINTS = {
+			Infantry = 10,
+			Archer = 10,
+			Cavalry = 14,
+			Mage = 12,
+		},
+		RARITY_MULTIPLIERS = {
+			Common = 1.00,
+			Uncommon = 1.10,
+			Rare = 1.20,
+			Epic = 1.35,
+			Legendary = 1.50,
+		},
+		provisional = true,
+	},
 	provisional = true,
 }
 

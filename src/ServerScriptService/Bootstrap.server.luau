@@ -68,6 +68,9 @@ local requestTerritoriesFunc = ensureRemote("RemoteFunction", "RequestTerritorie
 local sendSoldiersToTerritoryFunc = ensureRemote("RemoteFunction", "SendSoldiersToTerritory") :: RemoteFunction
 local assignTerritoryGuardFunc = ensureRemote("RemoteFunction", "AssignTerritoryGuard") :: RemoteFunction
 local recallTerritoryGuardsFunc = ensureRemote("RemoteFunction", "RecallTerritoryGuards") :: RemoteFunction
+local selectDuelArmyFunc = ensureRemote("RemoteFunction", "SelectDuelArmy") :: RemoteFunction
+local forfeitDuelFunc = ensureRemote("RemoteFunction", "ForfeitDuel") :: RemoteFunction
+local issueDuelCommandFunc = ensureRemote("RemoteFunction", "IssueDuelCommand") :: RemoteFunction
 local placeWorldCampFunc = ensureRemote("RemoteFunction", "PlaceWorldCamp") :: RemoteFunction
 local relocatePendingCampFunc = ensureRemote("RemoteFunction", "RelocatePendingCamp") :: RemoteFunction
 local placeDefenseFunc = ensureRemote("RemoteFunction", "PlaceDefenseStructure") :: RemoteFunction
@@ -105,6 +108,7 @@ local TradeService = require(script.Parent.Services.TradeService)
 local ProductionService = require(script.Parent.Services.ProductionService)
 local SocialService = require(script.Parent.Services.SocialService)
 local TerritoryService = require(script.Parent.Services.TerritoryService)
+local DuelService = require(script.Parent.Services.DuelService)
 local RunService = game:GetService("RunService")
 
 PlotService.Init()
@@ -193,6 +197,13 @@ TerritoryService.SetSessionValidator(isCombatSessionValid)
 ModifierService.SetTerritoryBonusProvider(TerritoryService.GetPlayerTerritoryBonuses)
 SocialService.SetTerritoryCountProvider(TerritoryService.GetControlledCount)
 WorldSessionService.AddOnCivilizationChangedListener(TerritoryService.OnPlayerCivilizationChanged)
+DuelService.SetSessionValidator(isCombatSessionValid)
+DuelService.SetActiveEncounterChecker(EncounterService.HasActiveEncounter)
+DuelService.SetShotVisualCallback(function(fromPos, toPos) towerShotEvent:FireAllClients(fromPos, toPos) end)
+EncounterService.SetExtraActivityBlocker(DuelService.CheckTransitionBlock)
+WorldSessionService.AddActiveActivityChecker(DuelService.CheckTransitionBlock)
+WorldSessionService.AddOnCivilizationChangedListener(DuelService.OnPlayerCivilizationChanged)
+SocialService.SetOnInviteAccepted(DuelService.CreateFromAcceptedInvite)
 
 local function requireSession(player: Player): (boolean, string?)
 	if not PlayerStateService.IsSessionActive(player) or not PlayerStateService.IsInitialized(player) then
@@ -363,6 +374,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		production = ProductionService.GetSummary(player),
 		social = SocialService.GetSummary(player),
 		territories = TerritoryService.GetSummary(player),
+		duel = DuelService.GetSummary(player),
 		plotId = myPlot and myPlot.plotId or nil,
 		occupiedCells = myPlot and myPlot.occupiedCells or {},
 		offlineGain = offlineGain,
@@ -450,11 +462,15 @@ SocialService.Start()
 TerritoryService.Start(function(player)
 	pushState(player, nil)
 end)
+DuelService.Start(function(player)
+	pushState(player, nil)
+end)
 
 local playerInitStarted: { [number]: boolean } = {}
 
 PlayerStateService.SetOnSessionLost(function(player: Player, reason: string)
 	EncounterService.CleanupPlayer(player)
+	DuelService.CleanupPlayer(player)
 	TerritoryService.CleanupPlayer(player)
 	SocialService.CleanupPlayer(player)
 	ProductionService.CleanupPlayer(player)
@@ -474,6 +490,7 @@ end)
 
 local function cleanupAllPlayerServices(player: Player)
 	EncounterService.CleanupPlayer(player)
+	DuelService.CleanupPlayer(player)
 	TerritoryService.CleanupPlayer(player)
 	SocialService.CleanupPlayer(player)
 	TradeService.CleanupPlayer(player)
@@ -1118,6 +1135,35 @@ recallTerritoryGuardsFunc.OnServerInvoke = function(player: Player, territoryId:
 		stateUpdatedEvent:FireClient(player, st)
 	end
 	return { ok = ok, reason = reason, state = st }
+end
+
+selectDuelArmyFunc.OnServerInvoke = function(player: Player, duelRunId: any, soldierIds: any)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, duelSummary = DuelService.SelectDuelArmy(player, duelRunId, soldierIds)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, duel = duelSummary, state = st }
+end
+
+forfeitDuelFunc.OnServerInvoke = function(player: Player, duelRunId: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason = DuelService.ForfeitDuel(player, duelRunId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, state = st }
+end
+
+issueDuelCommandFunc.OnServerInvoke = function(player: Player, duelRunId: any, unitId: any, commandType: any, payload: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason = DuelService.IssueDuelUnitCommand(player, duelRunId, unitId, commandType, payload)
+	return { ok = ok, reason = reason }
 end
 
 placeWorldCampFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any, variantId: any?)

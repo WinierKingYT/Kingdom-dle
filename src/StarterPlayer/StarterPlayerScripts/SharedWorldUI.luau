@@ -28,6 +28,8 @@ function SharedWorldUI.Mount(opts: {
 	local sendSoldiersToTerritoryFunc = Remotes:WaitForChild("SendSoldiersToTerritory") :: RemoteFunction
 	local assignTerritoryGuardFunc = Remotes:WaitForChild("AssignTerritoryGuard") :: RemoteFunction
 	local recallTerritoryGuardsFunc = Remotes:WaitForChild("RecallTerritoryGuards") :: RemoteFunction
+	local selectDuelArmyFunc = Remotes:WaitForChild("SelectDuelArmy") :: RemoteFunction
+	local forfeitDuelFunc = Remotes:WaitForChild("ForfeitDuel") :: RemoteFunction
 
 	local toggleBtn = Instance.new("TextButton")
 	toggleBtn.Name = "SharedWorldToggleButton"
@@ -401,6 +403,86 @@ function SharedWorldUI.Mount(opts: {
 		end
 	end
 
+	local function renderDuelTab(st: any)
+		local d = st.duel
+		if not d then
+			addInfoText("Düello verisi yükleniyor...")
+			return
+		end
+		local stats = d.stats or { wins = 0, losses = 0, draws = 0 }
+		addInfoText(string.format(
+			"Kayıpsız Ordu Düellosu (Maks %d Asker · Ekonomik Ödül Yok)\nİstatistik: %d Galibiyet · %d Mağlubiyet · %d Beraberlik",
+			d.maxSoldiers or 8, stats.wins or 0, stats.losses or 0, stats.draws or 0
+		), 36)
+
+		local act = d.active
+		if act then
+			addInfoText(string.format(
+				"Aktif Düello · Rakip: %s · Durum: %s\nSüre: %d/%dsn · Birimlerin: %d (%%%.1f) · Rakip: %d (%%%.1f)",
+				tostring(act.opponentName),
+				tostring(act.state),
+				act.remainingSec or 0,
+				act.durationLimit or 180,
+				act.myAliveUnits or 0,
+				act.myHpRatioPct or 0,
+				act.opponentAliveUnits or 0,
+				act.opponentHpRatioPct or 0
+			), 42)
+
+			if act.state == "Preparing" then
+				local soldiers = (st.combat and st.combat.soldiers) or {}
+				local pickIds = {}
+				local cap = d.maxSoldiers or 8
+				for i = 1, math.min(#soldiers, cap) do
+					table.insert(pickIds, soldiers[i].id)
+				end
+				addInfoText(string.format("Ordu Seçimi: %s · Rakip: %s (Mevcut Asker: %d, Seçilecek: %d)",
+					if act.myConfirmed then "Onaylandı" else "Bekleniyor",
+					if act.opponentConfirmed then "Onaylandı" else "Bekleniyor",
+					#soldiers, #pickIds
+				), 28)
+				if not act.myConfirmed then
+					addActionButton(scroll, string.format("Orduyu Onayla (%d Asker · Kopya)", #pickIds), UDim2.new(1, -6, 0, 28), nil, Color3.fromRGB(48, 152, 86), function()
+						local ok, res = pcall(function()
+							return selectDuelArmyFunc:InvokeServer(act.duelRunId, pickIds)
+						end)
+						if ok and res then
+							if res.state then opts.onStateReceived(res.state) end
+							opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "Düello ordusu onaylandı" else tostring(res.reason or "Onaylanamadı") })
+						end
+					end)
+				end
+			end
+
+			local btnRow = Instance.new("Frame")
+			btnRow.Size = UDim2.new(1, -6, 0, 28)
+			btnRow.BackgroundTransparency = 1
+			btnRow.Parent = scroll
+			if act.arenaOrigin then
+				addActionButton(btnRow, "Arenaya Odaklan", UDim2.new(0, 140, 0, 26), UDim2.new(0, 0, 0, 0), Color3.fromRGB(58, 122, 198), function()
+					opts.focusEvent:Fire(act.arenaOrigin)
+				end)
+			end
+			addActionButton(btnRow, if act.state == "Preparing" then "İptal Et" else "Teslim Ol", UDim2.new(0, 110, 0, 26), UDim2.new(1, -110, 0, 0), Color3.fromRGB(168, 56, 56), function()
+				local ok, res = pcall(function()
+					return forfeitDuelFunc:InvokeServer(act.duelRunId)
+				end)
+				if ok and res then
+					if res.state then opts.onStateReceived(res.state) end
+					opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "Düellodan çıkıldı" else tostring(res.reason or "Hata") })
+				end
+			end)
+		else
+			addInfoText("Aktif düellon yok. Sosyal sekmesinden başka bir oyuncuya düello daveti gönderebilirsin.", 32)
+		end
+
+		local lo = d.lastOutcome
+		if lo and lo.result then
+			local r = lo.result
+			addInfoText(string.format("Son Düello: %s (%s · %.1fsn)", tostring(r.outcome), tostring(r.reason or ""), r.durationSec or 0), 28)
+		end
+	end
+
 	renderCurrentTab = function()
 		for id, btn in pairs(tabButtons) do
 			btn.BackgroundColor3 = if id == activeTab then Color3.fromRGB(64, 128, 212) else Color3.fromRGB(36, 46, 64)
@@ -410,6 +492,8 @@ function SharedWorldUI.Mount(opts: {
 			renderSocialTab(lastState)
 		elseif activeTab == "Territories" then
 			renderTerritoriesTab(lastState)
+		elseif activeTab == "Duel" then
+			renderDuelTab(lastState)
 		elseif extraTabRenderers[activeTab] then
 			extraTabRenderers[activeTab](scroll, lastState)
 		else

@@ -110,7 +110,11 @@ end)
 
 focusEvent.Event:Connect(function(customOrigin: Vector3?)
 	if typeof(customOrigin) == "Vector3" then
-		targetPos = clampTarget(customOrigin)
+		if customOrigin.X > 250 then
+			targetPos = Vector3.new(customOrigin.X, 0, customOrigin.Z)
+		else
+			targetPos = clampTarget(customOrigin)
+		end
 		targetDist = CAM_CFG.DEFAULT_DISTANCE
 	else
 		focusOwnPlot(false)

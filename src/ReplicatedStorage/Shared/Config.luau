@@ -366,13 +366,30 @@ Config.PROTOTYPE_ACCESS = {
 	STUDIO_TEST_UNLOCK_BYPASS = false, -- Studio-only isolated regression helper; ignored outside RunService:IsStudio()
 }
 
--- W6 / M1 / G6.4 World Session, Merge & Encounter Prod Policy (production resets/encounters disabled until live verification & approval)
+-- W6 / M1 / G6.4 / G8.2 World Session, Merge, Encounter & PvP Prod Policy (all disabled in production until live verification & approval)
 Config.WORLD_SESSION = {
 	ALLOW_NEW_WORLD_IN_PROD = false,
 	ALLOW_MERGE_IN_PROD = false,
 	ALLOW_ENCOUNTERS_IN_PROD = false, -- G6.4 explicit server-side Encounter production gate
+	ALLOW_PVP_IN_PROD = false, -- G8.2 explicit server-side PvP Duel production gate
 	MAP_DEFINITION_ID = "DefaultKingdoms",
 	MAP_VERSION = 1,
+}
+
+-- G8.2 Consensual Isolated Army Duel Configuration (non-overlapping arena slots at Z = 200; all values provisional)
+Config.DUEL = {
+	MAX_ARENA_SLOTS = 4,
+	ARENA_BASE_X = 480,
+	ARENA_SLOT_SPACING_X = 120,
+	ARENA_BASE_Z = 200, -- Separated by 148+ studs from EncounterArenas (Z=0) and completely outside open world [-180, 180]
+	ARENA_HALF_SIZE = 26,
+	ARENA_WALL_OFFSET = 28,
+	MIN_SOLDIERS = 1,
+	MAX_SOLDIERS = 8,
+	DURATION_LIMIT = 180, -- Provisional 180s match timer
+	PREP_TIMEOUT = 45, -- Provisional 45s army selection timeout
+	TICK_INTERVAL = 0.1,
+	provisional = true,
 }
 
 -- G8.0 Social & Duel Invite Configuration (all numeric values provisional)

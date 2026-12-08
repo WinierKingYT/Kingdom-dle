@@ -90,6 +90,7 @@ local loopStarted = false
 
 local onStateChangedCallback: ((Player) -> ())? = nil
 local sessionValidator: ((number) -> boolean)? = nil
+local extraActivityBlocker: ((Player) -> (boolean, string?))? = nil
 local studioRewardFaultInjector: ((string, Player) -> ())? = nil
 local processedRewardIdsInMemory: { [number]: { [string]: boolean } } = {}
 local pendingPersistRewardIds: { [number]: { [string]: boolean } } = {}
@@ -435,6 +436,10 @@ end
 
 function EncounterService.SetSessionValidator(fn: ((number) -> boolean)?)
 	sessionValidator = fn
+end
+
+function EncounterService.SetExtraActivityBlocker(fn: ((Player) -> (boolean, string?))?)
+	extraActivityBlocker = fn
 end
 
 function EncounterService.SetRewardCallbacks(
@@ -789,6 +794,12 @@ function EncounterService.CheckEligibility(player: Player, encounterId: any): (b
 	end
 	if activeRunsByUser[player.UserId] ~= nil then
 		return false, "Zaten aktif bir karşılaşmadasın", 0
+	end
+	if extraActivityBlocker then
+		local blocked, msg = extraActivityBlocker(player)
+		if blocked then
+			return false, msg or "Aktif düello sırasında zindan/kule başlatılamaz", 0
+		end
 	end
 	local req = def.requirements or {}
 	local age = PlayerStateService.GetAge(player)

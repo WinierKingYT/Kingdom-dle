@@ -1,13 +1,32 @@
 -- ServerScriptService/Services/Persistence/ProfileSanitizer.luau
--- R2.3-B: Pure profile defaults, sanitization, dedup rings, deepCopy, and payload normalization helpers.
--- Preserves exact Schema v7 defaults & quirks verbatim (F10 default collection scope kept untouched until R3.0).
--- Zero DataStore calls, zero mutable state, never requires PlayerStateService.
+-- R3.0: Single authoritative PersistentProfile contract (R1-F01 root fix) and unified starter collection normalization (F10 fix).
+-- Keeps Schema v7 contract verbatim; zero DataStore calls, zero mutable state, never requires PlayerStateService.
 
 local ProfileSanitizer = {}
 
 ProfileSanitizer.MAX_RECENT_TRANSITION_IDS = 12
 ProfileSanitizer.MAX_RECENT_REWARD_IDS = 32
 ProfileSanitizer.MAX_RECENT_DUEL_IDS = 32
+
+local BASE_STARTER_IDS: { string } = {
+	"Standard",
+	"WoodenSword",
+	"LeatherArmor",
+	"VillageKing",
+	"StandardWorker",
+}
+
+local FALLBACK_DEFAULT_VARIANT_IDS: { string } = {
+	"StandardInfantry",
+	"StandardCavalry",
+	"StandardArcher",
+	"StandardMage",
+	"StandardHouse",
+	"StandardLumberCamp",
+	"StandardMiningCamp",
+	"StandardArcherTower",
+	"StandardMageTower",
+}
 
 function ProfileSanitizer.DeepCopy(val: any): any
 	if type(val) ~= "table" then
@@ -18,6 +37,14 @@ function ProfileSanitizer.DeepCopy(val: any): any
 		copy[k] = ProfileSanitizer.DeepCopy(v)
 	end
 	return copy
+end
+
+local function sanitizeNonNegInt(v: any): number
+	local n = tonumber(v)
+	if not n or n ~= n or math.abs(n) == math.huge or n < 0 then
+		return 0
+	end
+	return math.floor(n)
 end
 
 function ProfileSanitizer.NormalizeBoundedIdList(rawList: any, cap: number): { string }
@@ -62,8 +89,20 @@ function ProfileSanitizer.SanitizeEncounterCooldowns(raw: any): { [string]: numb
 	if type(raw) == "table" then
 		for k, v in pairs(raw) do
 			local ts = tonumber(v)
-			if type(k) == "string" and k ~= "" and ts and ts == ts and ts > 0 then
+			if type(k) == "string" and k ~= "" and ts and ts == ts and math.abs(ts) ~= math.huge and ts > 0 then
 				out[k] = math.floor(ts)
+			end
+		end
+	end
+	return out
+end
+
+function ProfileSanitizer.SanitizePermanentUnlocks(raw: any): { [string]: boolean }
+	local out: { [string]: boolean } = {}
+	if type(raw) == "table" then
+		for k, v in pairs(raw) do
+			if type(k) == "string" and k ~= "" and v == true then
+				out[k] = true
 			end
 		end
 	end
@@ -74,17 +113,10 @@ function ProfileSanitizer.SanitizeDuelStats(raw: any): { wins: number, losses: n
 	if type(raw) ~= "table" then
 		return { wins = 0, losses = 0, draws = 0 }
 	end
-	local function nonNegInt(v: any): number
-		local n = tonumber(v)
-		if not n or n ~= n or math.abs(n) == math.huge or n < 0 then
-			return 0
-		end
-		return math.floor(n)
-	end
 	return {
-		wins = nonNegInt(raw.wins),
-		losses = nonNegInt(raw.losses),
-		draws = nonNegInt(raw.draws),
+		wins = sanitizeNonNegInt(raw.wins),
+		losses = sanitizeNonNegInt(raw.losses),
+		draws = sanitizeNonNegInt(raw.draws),
 	}
 end
 
@@ -92,17 +124,10 @@ function ProfileSanitizer.SanitizeArenaStats(raw: any): { arenaWins: number, are
 	if type(raw) ~= "table" then
 		return { arenaWins = 0, arenaLosses = 0, arenaDraws = 0, arenaMatchesPlayed = 0 }
 	end
-	local function nonNegInt(v: any): number
-		local n = tonumber(v)
-		if not n or n ~= n or math.abs(n) == math.huge or n < 0 then
-			return 0
-		end
-		return math.floor(n)
-	end
-	local w = nonNegInt(raw.arenaWins)
-	local l = nonNegInt(raw.arenaLosses)
-	local d = nonNegInt(raw.arenaDraws)
-	local mp = math.max(nonNegInt(raw.arenaMatchesPlayed), w + l + d)
+	local w = sanitizeNonNegInt(raw.arenaWins)
+	local l = sanitizeNonNegInt(raw.arenaLosses)
+	local d = sanitizeNonNegInt(raw.arenaDraws)
+	local mp = math.max(sanitizeNonNegInt(raw.arenaMatchesPlayed), w + l + d)
 	return {
 		arenaWins = w,
 		arenaLosses = l,
@@ -145,28 +170,106 @@ function ProfileSanitizer.AppendRecentTransitionId(list: { string }?, trId: stri
 	return out
 end
 
-function ProfileSanitizer.DefaultRNGData()
+-- R3.0-C (F10): Single starter collection builder derived from catalog isDefault entries (matches ContentCatalog.GetStarterCollection)
+function ProfileSanitizer.GetStarterCollection(Config: any?): { [string]: boolean }
+	local col: { [string]: boolean } = {}
+	for _, id in ipairs(BASE_STARTER_IDS) do
+		col[id] = true
+	end
+	local rngCfg = if type(Config) == "table" and type(Config.RNG) == "table" then Config.RNG else nil
+	local foundCatalogDefaults = false
+	if rngCfg then
+		if type(rngCfg.SOLDIER_VARIANTS) == "table" then
+			for id, vDef in pairs(rngCfg.SOLDIER_VARIANTS) do
+				if type(vDef) == "table" and vDef.isDefault == true then
+					col[id] = true
+					foundCatalogDefaults = true
+				end
+			end
+		end
+		if type(rngCfg.BUILDING_VARIANTS) == "table" then
+			for id, vDef in pairs(rngCfg.BUILDING_VARIANTS) do
+				if type(vDef) == "table" and vDef.isDefault == true then
+					col[id] = true
+					foundCatalogDefaults = true
+				end
+			end
+		end
+	end
+	if not foundCatalogDefaults then
+		for _, id in ipairs(FALLBACK_DEFAULT_VARIANT_IDS) do
+			col[id] = true
+		end
+	end
+	return col
+end
+
+function ProfileSanitizer.DefaultRNGData(Config: any?)
 	return {
-		collection = {
-			Standard = true,
-			WoodenSword = true,
-			LeatherArmor = true,
-			VillageKing = true,
-			StandardWorker = true,
-			StandardInfantry = true,
-			StandardCavalry = true,
-			StandardArcher = true,
-			StandardMage = true,
-			StandardHouse = true,
-			StandardLumberCamp = true,
-			StandardMiningCamp = true,
-			StandardArcherTower = true,
-			StandardMageTower = true,
-		},
+		collection = ProfileSanitizer.GetStarterCollection(Config),
 		activeVariant = "Standard",
 		activeKing = "VillageKing",
 		equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
 		shards = 0,
+	}
+end
+
+-- R3.0-C (F10): Idempotent RNG normalization; always seeds starter collection, preserves owned/rare/unknown IDs, validates active selections
+function ProfileSanitizer.SanitizeRNGData(rawRng: any, Config: any?)
+	if type(rawRng) ~= "table" then
+		return ProfileSanitizer.DefaultRNGData(Config)
+	end
+	local col = ProfileSanitizer.GetStarterCollection(Config)
+	if type(rawRng.collection) == "table" then
+		for id, owned in pairs(rawRng.collection) do
+			if type(id) == "string" and id ~= "" and owned == true then
+				col[id] = true
+			end
+		end
+	end
+
+	local rngCfg = if type(Config) == "table" and type(Config.RNG) == "table" then Config.RNG else nil
+
+	local activeVariant = "Standard"
+	if type(rawRng.activeVariant) == "string" and rawRng.activeVariant ~= "" then
+		local keepMap = rngCfg and rngCfg.KEEP_VARIANTS
+		if (keepMap == nil or keepMap[rawRng.activeVariant] ~= nil) and col[rawRng.activeVariant] == true then
+			activeVariant = rawRng.activeVariant
+		end
+	end
+
+	local activeKing = "VillageKing"
+	if type(rawRng.activeKing) == "string" and rawRng.activeKing ~= "" then
+		local kingMap = rngCfg and rngCfg.KINGS
+		if (kingMap == nil or kingMap[rawRng.activeKing] ~= nil) and col[rawRng.activeKing] == true then
+			activeKing = rawRng.activeKing
+		end
+	end
+
+	local weapon = "WoodenSword"
+	local armor = "LeatherArmor"
+	if type(rawRng.equipped) == "table" then
+		local equipMap = rngCfg and rngCfg.EQUIPMENT
+		if type(rawRng.equipped.Weapon) == "string" and rawRng.equipped.Weapon ~= "" then
+			local wDef = equipMap and equipMap[rawRng.equipped.Weapon]
+			if (equipMap == nil or (wDef ~= nil and wDef.category == "Weapon")) and col[rawRng.equipped.Weapon] == true then
+				weapon = rawRng.equipped.Weapon
+			end
+		end
+		if type(rawRng.equipped.Armor) == "string" and rawRng.equipped.Armor ~= "" then
+			local aDef = equipMap and equipMap[rawRng.equipped.Armor]
+			if (equipMap == nil or (aDef ~= nil and aDef.category == "Armor")) and col[rawRng.equipped.Armor] == true then
+				armor = rawRng.equipped.Armor
+			end
+		end
+	end
+
+	return {
+		collection = col,
+		activeVariant = activeVariant,
+		activeKing = activeKing,
+		equipped = { Weapon = weapon, Armor = armor },
+		shards = sanitizeNonNegInt(rawRng.shards),
 	}
 end
 
@@ -182,45 +285,64 @@ function ProfileSanitizer.GetXpRequiredForLevel(level: number, Config: any): num
 	return baseXp + stepXp * (lv - 1)
 end
 
+-- R3.0-B (R1-F01 root fix): Single authoritative factory for in-memory RAM PersistentProfile (11 non-RNG fields; RNG owned by RNGService)
+function ProfileSanitizer.BuildDefaultPersistentProfile()
+	return {
+		mergeCount = 0,
+		playerLevel = 1,
+		playerXP = 0,
+		highestTowerFloor = 0,
+		encounterFirstClears = {},
+		recentRewardIds = {},
+		recentDuelIds = {},
+		encounterCooldowns = {},
+		duelStats = { wins = 0, losses = 0, draws = 0 },
+		arenaStats = { arenaWins = 0, arenaLosses = 0, arenaDraws = 0, arenaMatchesPlayed = 0 },
+		permanentUnlocks = {},
+	}
+end
+
+-- R3.0-B (R1-F01 root fix): Single authoritative deep-cloning & sanitizing projection for RAM PersistentProfile across all lifecycle paths
+function ProfileSanitizer.CloneAndSanitizePersistentProfile(raw: any, Config: any?)
+	if type(raw) ~= "table" then
+		return ProfileSanitizer.BuildDefaultPersistentProfile()
+	end
+	local maxLv = (type(Config) == "table" and Config.PLAYER_LEVEL and Config.PLAYER_LEVEL.MAX_LEVEL) or 50
+	local rawLv = tonumber(raw.playerLevel)
+	local clampedLv = if rawLv and rawLv == rawLv and math.abs(rawLv) ~= math.huge
+		then math.clamp(math.floor(rawLv), 1, maxLv)
+		else 1
+	local clampedXp = if clampedLv >= maxLv then 0 else sanitizeNonNegInt(raw.playerXP)
+	return {
+		mergeCount = sanitizeNonNegInt(raw.mergeCount),
+		playerLevel = clampedLv,
+		playerXP = clampedXp,
+		highestTowerFloor = sanitizeNonNegInt(raw.highestTowerFloor),
+		encounterFirstClears = ProfileSanitizer.SanitizeFirstClears(raw.encounterFirstClears),
+		recentRewardIds = ProfileSanitizer.NormalizeRecentRewardIds(raw.recentRewardIds),
+		recentDuelIds = ProfileSanitizer.NormalizeRecentDuelIds(raw.recentDuelIds),
+		encounterCooldowns = ProfileSanitizer.SanitizeEncounterCooldowns(raw.encounterCooldowns),
+		duelStats = ProfileSanitizer.SanitizeDuelStats(raw.duelStats),
+		arenaStats = ProfileSanitizer.SanitizeArenaStats(raw.arenaStats),
+		permanentUnlocks = ProfileSanitizer.SanitizePermanentUnlocks(raw.permanentUnlocks),
+	}
+end
+
+-- DataStore-level persistentProfile normalizer (11 RAM profile fields + sanitized RNG snapshot)
 function ProfileSanitizer.EnsureProfileDefaults(prof: any, Config: any)
-	if type(prof) ~= "table" then
-		prof = {}
-	end
-	local maxLv = (Config.PLAYER_LEVEL and Config.PLAYER_LEVEL.MAX_LEVEL) or 50
-	prof.mergeCount = math.max(0, math.floor(tonumber(prof.mergeCount) or 0))
-	prof.playerLevel = math.clamp(math.floor(tonumber(prof.playerLevel) or 1), 1, maxLv)
-	prof.playerXP = if prof.playerLevel >= maxLv then 0 else math.max(0, math.floor(tonumber(prof.playerXP) or 0))
-	prof.highestTowerFloor = math.max(0, math.floor(tonumber(prof.highestTowerFloor) or 0))
-	prof.encounterFirstClears = ProfileSanitizer.SanitizeFirstClears(prof.encounterFirstClears)
-	prof.recentRewardIds = ProfileSanitizer.NormalizeRecentRewardIds(prof.recentRewardIds)
-	prof.recentDuelIds = ProfileSanitizer.NormalizeRecentDuelIds(prof.recentDuelIds)
-	prof.encounterCooldowns = ProfileSanitizer.SanitizeEncounterCooldowns(prof.encounterCooldowns)
-	prof.duelStats = ProfileSanitizer.SanitizeDuelStats(prof.duelStats)
-	prof.arenaStats = ProfileSanitizer.SanitizeArenaStats(prof.arenaStats)
-	if type(prof.permanentUnlocks) ~= "table" then
-		prof.permanentUnlocks = {}
-	end
-	if type(prof.rng) ~= "table" then
-		prof.rng = ProfileSanitizer.DefaultRNGData()
-	else
-		-- Preserves exact v0.3/F10 collection normalization scope verbatim (R3.0 handles F10)
-		prof.rng.collection = if type(prof.rng.collection) == "table" then prof.rng.collection else { Standard = true }
-		prof.rng.collection.Standard = true
-		prof.rng.collection.WoodenSword = true
-		prof.rng.collection.LeatherArmor = true
-		prof.rng.collection.VillageKing = true
-		prof.rng.collection.StandardWorker = true
-		prof.rng.collection.StandardInfantry = true
-		prof.rng.collection.StandardCavalry = true
-		prof.rng.collection.StandardHouse = true
-		prof.rng.collection.StandardLumberCamp = true
-		prof.rng.collection.StandardMiningCamp = true
-		prof.rng.activeVariant = if type(prof.rng.activeVariant) == "string" then prof.rng.activeVariant else "Standard"
-		prof.rng.activeKing = if type(prof.rng.activeKing) == "string" and Config.RNG.KINGS[prof.rng.activeKing] then prof.rng.activeKing else "VillageKing"
-		prof.rng.equipped = if type(prof.rng.equipped) == "table" then prof.rng.equipped else { Weapon = "WoodenSword", Armor = "LeatherArmor" }
-		prof.rng.shards = math.max(0, math.floor(tonumber(prof.rng.shards) or 0))
-	end
-	return prof
+	local sanitized = ProfileSanitizer.CloneAndSanitizePersistentProfile(prof, Config)
+	local rawRng = if type(prof) == "table" then prof.rng else nil
+	sanitized.rng = ProfileSanitizer.SanitizeRNGData(rawRng, Config)
+	return sanitized
+end
+
+-- DataStore-level persistentProfile serializer combining RAM profile + live RNGService.Serialize(player)
+function ProfileSanitizer.BuildPersistentProfilePayload(prof: any?, serializedRng: any?, Config: any?)
+	local payload = ProfileSanitizer.CloneAndSanitizePersistentProfile(prof, Config)
+	payload.rng = if serializedRng ~= nil
+		then ProfileSanitizer.SanitizeRNGData(serializedRng, Config)
+		else ProfileSanitizer.DefaultRNGData(Config)
+	return payload
 end
 
 function ProfileSanitizer.EnsureCivDefaults(
@@ -266,36 +388,6 @@ function ProfileSanitizer.MakeModeScopedDuelKey(duelRunId: string, gameMode: str
 		return gameMode .. ":" .. duelRunId
 	end
 	return duelRunId
-end
-
-function ProfileSanitizer.BuildPersistentProfilePayload(prof: any?, serializedRng: any?)
-	local src = prof or {
-		mergeCount = 0,
-		playerLevel = 1,
-		playerXP = 0,
-		highestTowerFloor = 0,
-		encounterFirstClears = {},
-		recentRewardIds = {},
-		recentDuelIds = {},
-		encounterCooldowns = {},
-		duelStats = { wins = 0, losses = 0, draws = 0 },
-		arenaStats = { arenaWins = 0, arenaLosses = 0, arenaDraws = 0, arenaMatchesPlayed = 0 },
-		permanentUnlocks = {},
-	}
-	return {
-		mergeCount = src.mergeCount,
-		playerLevel = src.playerLevel,
-		playerXP = src.playerXP or 0,
-		highestTowerFloor = src.highestTowerFloor or 0,
-		encounterFirstClears = ProfileSanitizer.SanitizeFirstClears(src.encounterFirstClears),
-		recentRewardIds = ProfileSanitizer.NormalizeRecentRewardIds(src.recentRewardIds),
-		recentDuelIds = ProfileSanitizer.NormalizeRecentDuelIds(src.recentDuelIds),
-		encounterCooldowns = ProfileSanitizer.SanitizeEncounterCooldowns(src.encounterCooldowns),
-		duelStats = ProfileSanitizer.SanitizeDuelStats(src.duelStats),
-		arenaStats = ProfileSanitizer.SanitizeArenaStats(src.arenaStats),
-		rng = serializedRng or ProfileSanitizer.DefaultRNGData(),
-		permanentUnlocks = ProfileSanitizer.DeepCopy(src.permanentUnlocks),
-	}
 end
 
 return ProfileSanitizer

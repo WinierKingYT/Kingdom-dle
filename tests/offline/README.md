@@ -12,8 +12,9 @@ Lightweight, dependency-free offline checks executed from the repository root us
 ## Commands (run from repository root)
 
 ```bash
-# 1. Real Luau bytecode compilation across all src/**/*.luau files
+# 1. Real Luau bytecode compilation across all src/**/*.luau and tests/**/*.luau files
 lune run tools/compile_all_luau.luau src
+lune run tools/compile_all_luau.luau tests
 
 # 2. Combat sub-module unit tests (64 assertions, loads real src/ServerScriptService/Services/Combat/*.luau)
 lune run tests/offline/combat_unit_tests.luau
@@ -24,10 +25,13 @@ lune run tests/offline/worldboss_reward_tests.luau
 # 4. HUD pure-helper unit tests (11 assertions, loads real src/StarterPlayer/StarterPlayerScripts/HUD/*.luau)
 lune run tests/offline/hud_helpers_tests.luau
 
-# 5. Persistence & SessionLockStore regression tests (59 assertions, loads real PlayerStateService + Services/Persistence/* with in-memory DataStore adapter)
+# 5. Persistence, R1-F01 & F10 regression tests (212 assertions, loads real PlayerStateService + Services/Persistence/* + ContentCatalog + RNGService with in-memory DataStore adapter)
 lune run tests/offline/persistence_unit_tests.luau
 
-# 6. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD/Persistence checks)
+# 6. Schema v1–v7 synthetic fixture lock tests (111 assertions, fixtures in tests/offline/fixtures/schema_v1_v7_fixtures.luau)
+lune run tests/offline/schema_v1_v7_fixture_tests.luau
+
+# 7. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD/Persistence checks)
 python tools/static_audit.py
 ```
 

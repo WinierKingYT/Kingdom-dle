@@ -64,10 +64,10 @@ local function loadRealConfig()
 	return luau.load(luau.compile(fs.readFile("src/ReplicatedStorage/Shared/Config.luau")), {
 		debugName = "Config",
 		environment = cfgEnv,
-	})()
+	})(), ccMod
 end
 
-local Config = loadRealConfig()
+local Config, ContentCatalog = loadRealConfig()
 
 -- Lightweight in-memory DataStore adapter (supports CAS retry simulation & concurrency hooks)
 local function createInMemoryDataStore()
@@ -118,11 +118,11 @@ local function createInMemoryDataStore()
 	return ds
 end
 
--- Harness loading REAL PlayerStateService.luau + REAL Persistence/*.luau modules
-local function createPersistenceHarness(initialNow: number?)
+-- Harness loading REAL PlayerStateService.luau + REAL Persistence/*.luau modules (optional shared DataStore for fresh-session reload tests)
+local function createPersistenceHarness(initialNow: number?, sharedDs: any?)
 	local nowRef = initialNow or 1700000000
 	local guidSeq = 0
-	local ds = createInMemoryDataStore()
+	local ds = sharedDs or createInMemoryDataStore()
 	local lockedPlayers: { [number]: boolean } = {}
 	local serializedState = {
 		resources = { Wood = 100, Stone = 50, Food = 80, Gold = 25, IronOre = 0, Iron = 0 },
@@ -578,26 +578,271 @@ do
 	check("DS.TestSession.exitReleasesLockOnly", okTestExit == false and PSS.IsSessionActive(pTest) == false and ds:GetRaw("player_506").sessionId == nil)
 
 	-- =====================================================================
-	-- 4. Explicit Known-Bug Tracking Fixture: R1-F01 (deferred to R3.0, NOT silently fixed in R2.3)
+	-- 4. R1-F01 Full Regression Suite (10 scenarios — verifies ZERO data loss across Merge, NewWorld, Save, Reload & Reconciliation)
 	-- =====================================================================
-	local pBug = { UserId = 507, Name = "R1F01Tracker" } :: any
-	PSS.LoadPlayer(pBug, 0)
-	PSS.MarkInitialized(pBug)
-	PSS.RecordDuelResult(pBug, "D_R1F01", "Win", "ArmyDuel")
-	PSS.RecordArenaResult(pBug, "A_R1F01", "Win")
-	PSS.SavePlayer(pBug, false)
-
-	local bugCiv = { worldRunId = "W_Bug", civilizationRunId = "Civ_Bug2", age = 1, resources = { Wood = 0, Stone = 0, Food = 0, Gold = 0, IronOre = 0, Iron = 0 }, workers = {}, lastSavedAt = h.getNow() }
-	local bugOutcome = PSS.CommitCivilizationTransition(pBug, bugCiv, "TR_R1F01", "NewWorld", nil, nil, nil)
-	local dsProfAfterTr = ds:GetRaw("player_507").persistentProfile
-	local ramDuelAfterTr = PSS.GetDuelStats(pBug)
-	local ramArenaAfterTr = PSS.GetArenaStats(pBug)
-	local r1f01StillPresentInRam = (dsProfAfterTr.duelStats.wins == 1 and dsProfAfterTr.arenaStats.arenaWins == 1)
-		and (ramDuelAfterTr.wins == 0 and ramArenaAfterTr.arenaWins == 0 and PSS.HasProcessedDuelId(pBug, "D_R1F01", "ArmyDuel") == false)
-	check("KNOWN_BUG_TRACKER.R1_F01_PreservedUntilR30", bugOutcome == "Committed" and r1f01StillPresentInRam == true)
-	if r1f01StillPresentInRam then
-		print("KNOWN_BUG_FIXTURE [R1-F01]: CONFIRMED UNFIXED (by design in R2.3; DataStore has duelStats.wins=1/arenaWins=1 while RAM projection omits duelStats/arenaStats/recentDuelIds — queued for R3.0)")
+	local function assertProfilesEqual(tag: string, a: any, b: any)
+		check(tag .. ".scalars", a.mergeCount == b.mergeCount
+			and a.playerLevel == b.playerLevel
+			and a.playerXP == b.playerXP
+			and a.highestTowerFloor == b.highestTowerFloor)
+		check(tag .. ".duelStats", a.duelStats.wins == b.duelStats.wins
+			and a.duelStats.losses == b.duelStats.losses
+			and a.duelStats.draws == b.duelStats.draws)
+		check(tag .. ".arenaStats", a.arenaStats.arenaWins == b.arenaStats.arenaWins
+			and a.arenaStats.arenaLosses == b.arenaStats.arenaLosses
+			and a.arenaStats.arenaDraws == b.arenaStats.arenaDraws
+			and a.arenaStats.arenaMatchesPlayed == b.arenaStats.arenaMatchesPlayed)
+		check(tag .. ".ringsLen", #a.recentRewardIds == #b.recentRewardIds and #a.recentDuelIds == #b.recentDuelIds)
+		for i = 1, #a.recentRewardIds do
+			check(tag .. ".rewIdx" .. tostring(i), a.recentRewardIds[i] == b.recentRewardIds[i])
+		end
+		for i = 1, #a.recentDuelIds do
+			check(tag .. ".duelIdx" .. tostring(i), a.recentDuelIds[i] == b.recentDuelIds[i])
+		end
+		for k, v in pairs(a.encounterFirstClears) do
+			check(tag .. ".fc_" .. k, b.encounterFirstClears[k] == v)
+		end
+		for k, v in pairs(a.encounterCooldowns) do
+			check(tag .. ".cd_" .. k, b.encounterCooldowns[k] == v)
+		end
+		for k, v in pairs(a.permanentUnlocks) do
+			check(tag .. ".unlock_" .. k, b.permanentUnlocks[k] == v)
+		end
 	end
+
+	local pR1 = { UserId = 507, Name = "R1F01Verified" } :: any
+	PSS.LoadPlayer(pR1, 0)
+	PSS.MarkInitialized(pR1)
+	-- Populate ALL 11 persistent profile fields
+	PSS.AddPlayerXP(pR1, 260, "Encounter") -- Lv 1->3 (100+150=250 consumed, 10 XP left)
+	PSS.RecordHighestTowerFloor(pR1, 4)
+	PSS.MarkEncounterFirstClear(pR1, "BanditHideout")
+	PSS.RecordProcessedRewardId(pR1, "REW_BOSS_1")
+	PSS.SetEncounterCooldown(pR1, "BanditHideout", 120)
+	PSS.RecordDuelResult(pR1, "DUEL_101", "Win", "ArmyDuel")
+	PSS.RecordDuelResult(pR1, "DUEL_102", "Draw", "ArmyDuel")
+	PSS.RecordArenaResult(pR1, "ARENA_201", "Win")
+	PSS.RecordArenaResult(pR1, "ARENA_202", "Loss")
+	h.serializedState.rng = {
+		collection = { Standard = true, RoyalKnight = true, WarKing = true, IronSword = true, Economy = true },
+		activeVariant = "Economy",
+		activeKing = "WarKing",
+		equipped = { Weapon = "IronSword", Armor = "LeatherArmor" },
+		shards = 77,
+	}
+	PSS.SavePlayer(pR1, false)
+	local beforeMergeProf = PSS.GetPersistentProfile(pR1)
+
+	-- Scenario 1 & 10: Successful Merge with populated stats; patch mutates ONLY mergeCount & permanentUnlocks
+	local mergeCiv = { worldRunId = "W_M1", civilizationRunId = "Civ_M1", age = 1, resources = { Wood = 0, Stone = 0, Food = 0, Gold = 0, IronOre = 0, Iron = 0 }, workers = {}, lastSavedAt = h.getNow() }
+	local mOut = PSS.CommitCivilizationTransition(pR1, mergeCiv, "TR_MERGE_1", "Merge", { mergeDelta = 1, unlocks = { Cavalry = true } }, nil, 0)
+	check("R1F01.S1.mergeCommitted", mOut == "Committed")
+
+	-- Scenario 3: Immediately after commit, RAM profile == DataStore profile & zero shared mutable refs
+	local ramAfterMerge = PSS.GetPersistentProfile(pR1)
+	local dsAfterMerge = ds:GetRaw("player_507").persistentProfile
+	check("R1F01.S10.mergePatchOnly", ramAfterMerge.mergeCount == 1 and ramAfterMerge.permanentUnlocks.Cavalry == true)
+	check("R1F01.S10.unrelatedFieldsUnchanged", ramAfterMerge.playerLevel == beforeMergeProf.playerLevel
+		and ramAfterMerge.playerXP == beforeMergeProf.playerXP
+		and ramAfterMerge.highestTowerFloor == beforeMergeProf.highestTowerFloor
+		and ramAfterMerge.encounterFirstClears.BanditHideout == true
+		and ramAfterMerge.encounterCooldowns.BanditHideout == beforeMergeProf.encounterCooldowns.BanditHideout)
+	assertProfilesEqual("R1F01.S3.ramVsDsAfterMerge", ramAfterMerge, dsAfterMerge)
+	-- Verify no shared mutable table leak
+	ramAfterMerge.duelStats.wins = 999
+	check("R1F01.S3.noSharedMutableRef", PSS.GetDuelStats(pR1).wins == 1)
+
+	-- Scenario 2: Successful NewWorld with populated stats preserves all 11 fields
+	local nwCiv = { worldRunId = "W_NW1", civilizationRunId = "Civ_NW1", age = 1, resources = { Wood = 0, Stone = 0, Food = 0, Gold = 0, IronOre = 0, Iron = 0 }, workers = {}, lastSavedAt = h.getNow() }
+	local nwOut = PSS.CommitCivilizationTransition(pR1, nwCiv, "TR_NW_1", "NewWorld", nil, "Civ_M1", 1)
+	check("R1F01.S2.newWorldCommitted", nwOut == "Committed")
+	local ramAfterNW = PSS.GetPersistentProfile(pR1)
+	local dsAfterNW = ds:GetRaw("player_507").persistentProfile
+	assertProfilesEqual("R1F01.S2.ramVsDsAfterNW", ramAfterNW, dsAfterNW)
+
+	-- Scenario 7 & 8: Old ArmyDuel & CollectionArena IDs preserved and duplicate replay strictly rejected
+	check("R1F01.S7.oldDuelIdsPreserved", PSS.HasProcessedDuelId(pR1, "DUEL_101", "ArmyDuel") == true
+		and PSS.HasProcessedDuelId(pR1, "DUEL_102", "ArmyDuel") == true
+		and PSS.HasProcessedDuelId(pR1, "ARENA_201", "CollectionArena") == true
+		and PSS.HasProcessedDuelId(pR1, "ARENA_202", "CollectionArena") == true)
+	check("R1F01.S8.replayRejectedAfterTransitions", PSS.RecordDuelResult(pR1, "DUEL_101", "Win", "ArmyDuel") == false
+		and PSS.RecordArenaResult(pR1, "ARENA_201", "Win") == false
+		and PSS.GetDuelStats(pR1).wins == 1
+		and PSS.GetArenaStats(pR1).arenaWins == 1)
+
+	-- Scenario 9: Failed transition leaves RAM & DataStore profile untouched
+	local failOut = PSS.CommitCivilizationTransition(pR1, nwCiv, "TR_FAIL_MISMATCH", "Merge", { mergeDelta = 1 }, "WRONG_CIV_ID", 1)
+	check("R1F01.S9.failedTransitionPreserves", failOut == "DefinitiveFailure" and PSS.GetMergeCount(pR1) == 1 and PSS.GetDuelStats(pR1).wins == 1 and PSS.GetArenaStats(pR1).arenaWins == 1)
+
+	-- Scenario 6: Unknown transition does NOT prematurely mutate RAM; authoritative reconciliation restores full profile
+	PSS.SetStudioFaultInjector(function(phase) if phase == "TransitionPostWriteTimeout" then return true, "sim_unknown" end return false, nil end)
+	local unkCiv = { worldRunId = "W_M2", civilizationRunId = "Civ_M2", age = 1, resources = { Wood = 0, Stone = 0, Food = 0, Gold = 0, IronOre = 0, Iron = 0 }, workers = {}, lastSavedAt = h.getNow() }
+	local unkOut = PSS.CommitCivilizationTransition(pR1, unkCiv, "TR_UNK_R1", "Merge", { mergeDelta = 1, unlocks = { Archer = true } }, "Civ_NW1", 1)
+	PSS.SetStudioFaultInjector(nil)
+	check("R1F01.S6.unknownNoPrematureRamMutation", unkOut == "Unknown" and PSS.IsTransitionUnknown(pR1) == true and PSS.GetMergeCount(pR1) == 1)
+	local okVerR1, authRecR1 = PSS.VerifyAuthoritativeRecord(pR1)
+	local okSyncR1 = PSS.SyncFromAuthoritativeRecord(pR1, authRecR1)
+	check("R1F01.S6.reconciledAllFields", okVerR1 == true and okSyncR1 == true and PSS.GetMergeCount(pR1) == 2 and PSS.GetDuelStats(pR1).wins == 1 and PSS.GetArenaStats(pR1).arenaMatchesPlayed == 2 and PSS.HasProcessedDuelId(pR1, "ARENA_201", "CollectionArena") == true)
+
+	-- Scenario 4 & 5: SavePlayer (releaseLock=true) after transitions + clean reload in a BRAND-NEW PlayerStateService instance
+	h.setNow(h.getNow() + 10)
+	local okExitR1 = PSS.SavePlayer(pR1, true)
+	check("R1F01.S4.saveAfterTransitionsOk", okExitR1 == true)
+
+	local hReload = createPersistenceHarness(h.getNow() + 5, ds)
+	local reloadStatus = hReload.PSS.LoadPlayer(pR1, 0)
+	check("R1F01.S5.freshSessionReloaded", reloadStatus == "Loaded")
+	assertProfilesEqual("R1F01.S5.reloadedMatchesAuthoritative", hReload.PSS.GetPersistentProfile(pR1), ds:GetRaw("player_507").persistentProfile)
+	check("R1F01.S5.replayRejectedAfterFreshReload", hReload.PSS.RecordDuelResult(pR1, "DUEL_101", "Win", "ArmyDuel") == false and hReload.PSS.RecordArenaResult(pR1, "ARENA_201", "Win") == false)
+end
+
+-- =====================================================================
+-- 5. F10 Starter Collection Regression Suite (9 scenarios + cross-service parity with REAL RNGService)
+-- =====================================================================
+do
+	local h = createPersistenceHarness(1700000000)
+	local PS = h.ProfileSanitizer
+	local PSS = h.PSS
+	local ds = h.ds
+
+	local STARTERS = {
+		"Standard", "WoodenSword", "LeatherArmor", "VillageKing", "StandardWorker",
+		"StandardInfantry", "StandardCavalry", "StandardArcher", "StandardMage",
+		"StandardHouse", "StandardLumberCamp", "StandardMiningCamp", "StandardArcherTower", "StandardMageTower",
+	}
+	local NON_STARTER_COMMONS = { "SwiftLumberjack", "ShieldGuard", "ScoutCavalry", "SwiftArcher", "FireMage", "FamilyHouse", "WatchTower" }
+
+	-- Cross-source parity: ContentCatalog.GetStarterCollection() == ProfileSanitizer.GetStarterCollection(Config)
+	local catStarters = ContentCatalog.GetStarterCollection()
+	local psStarters = PS.GetStarterCollection(Config)
+	local catCount, psCount = 0, 0
+	for k, v in pairs(catStarters) do
+		catCount += 1
+		check("F10.Parity.catInPs_" .. k, psStarters[k] == v)
+	end
+	for k, v in pairs(psStarters) do
+		psCount += 1
+		check("F10.Parity.psInCat_" .. k, catStarters[k] == v)
+	end
+	check("F10.Parity.exact14Starters", catCount == 14 and psCount == 14)
+
+	-- Verify REAL RNGService.InitPlayer uses the exact same 14 starters
+	local rngEnv: { [string]: any } = {
+		game = {
+			GetService = function(_s, name)
+				if name == "ReplicatedStorage" then
+					return { WaitForChild = function() return { WaitForChild = function(_s2, k) return if k == "Config" then "CFG" else "CC" end } end }
+				elseif name == "RunService" then
+					return { IsStudio = function() return true end }
+				end
+				return {}
+			end,
+		},
+		script = { Parent = { EconomyService = "ECO", PlotService = "PLOT" } },
+		require = function(tok)
+			if tok == "CFG" then return Config
+			elseif tok == "CC" then return ContentCatalog
+			elseif tok == "PLOT" then return { GetPlotForPlayer = function() return nil end }
+			end
+			return {}
+		end,
+		math = math, table = table, string = string, pairs = pairs, ipairs = ipairs, type = type, tonumber = tonumber, tostring = tostring, next = next, pcall = pcall, error = error,
+	}
+	local RNGService = luau.load(luau.compile(fs.readFile("src/ServerScriptService/Services/RNGService.luau")), {
+		debugName = "RNGService",
+		environment = rngEnv,
+	})()
+	local pRng = { UserId = 901, Name = "NewRngUser" } :: any
+	RNGService.InitPlayer(pRng, nil)
+	local rngInitSer = RNGService.Serialize(pRng)
+	for _, sid in ipairs(STARTERS) do
+		check("F10.RNGService.hasStarter_" .. sid, rngInitSer.collection[sid] == true)
+	end
+	for _, cid in ipairs(NON_STARTER_COMMONS) do
+		check("F10.RNGService.noFreeCommon_" .. cid, rngInitSer.collection[cid] == nil)
+	end
+
+	-- 1. Brand new player
+	local newDef = PS.EnsureProfileDefaults({}, Config)
+	for _, sid in ipairs(STARTERS) do
+		check("F10.NewPlayer.has_" .. sid, newDef.rng.collection[sid] == true)
+	end
+	for _, cid in ipairs(NON_STARTER_COMMONS) do
+		check("F10.NewPlayer.noFreeCommon_" .. cid, newDef.rng.collection[cid] == nil)
+	end
+
+	-- 2. Legacy save without rng field
+	local legNoRng = PS.EnsureProfileDefaults({ mergeCount = 1 }, Config)
+	check("F10.NoRngField.has4M2M3", legNoRng.rng.collection.StandardArcher == true and legNoRng.rng.collection.StandardMage == true and legNoRng.rng.collection.StandardArcherTower == true and legNoRng.rng.collection.StandardMageTower == true)
+
+	-- 3. Save with rng table but missing collection field
+	local noCol = PS.EnsureProfileDefaults({ rng = { shards = 25, activeVariant = "Standard" } }, Config)
+	check("F10.MissingCollection.has4M2M3AndShards", noCol.rng.collection.StandardArcher == true and noCol.rng.collection.StandardMageTower == true and noCol.rng.shards == 25)
+
+	-- 4. Existing player missing the 4 M2/M3 starter items
+	local missing4 = PS.EnsureProfileDefaults({
+		rng = {
+			collection = { Standard = true, WoodenSword = true, LeatherArmor = true, VillageKing = true, StandardWorker = true, StandardInfantry = true },
+			activeVariant = "Standard",
+			activeKing = "VillageKing",
+			equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
+			shards = 12,
+		},
+	}, Config)
+	check("F10.Missing4Added", missing4.rng.collection.StandardArcher == true and missing4.rng.collection.StandardMage == true and missing4.rng.collection.StandardArcherTower == true and missing4.rng.collection.StandardMageTower == true and missing4.rng.shards == 12)
+	check("F10.Missing4NoExtraCommon", missing4.rng.collection.SwiftArcher == nil and missing4.rng.collection.FireMage == nil)
+
+	-- 5 & 6. Existing player with Legendary/Rare/unknown legacy IDs, Shards, and valid owned activeKing/Keep/Equipment
+	local richIn = {
+		rng = {
+			collection = { Standard = true, Economy = true, WarKing = true, RoyalKnight = true, RoyalMage = true, RoyalSword = true, RoyalArmor = true, LegacyPromo_2025 = true },
+			activeVariant = "Economy",
+			activeKing = "WarKing",
+			equipped = { Weapon = "RoyalSword", Armor = "RoyalArmor" },
+			shards = 350,
+		},
+	}
+	local richOut = PS.EnsureProfileDefaults(richIn, Config)
+	check("F10.Rich.preservesRareAndUnknown", richOut.rng.collection.RoyalKnight == true and richOut.rng.collection.RoyalMage == true and richOut.rng.collection.LegacyPromo_2025 == true)
+	check("F10.Rich.preservesActiveSelectionsAndShards", richOut.rng.activeVariant == "Economy" and richOut.rng.activeKing == "WarKing" and richOut.rng.equipped.Weapon == "RoyalSword" and richOut.rng.equipped.Armor == "RoyalArmor" and richOut.rng.shards == 350)
+	check("F10.Rich.addsMissing4Starters", richOut.rng.collection.StandardArcher == true and richOut.rng.collection.StandardMage == true and richOut.rng.collection.StandardArcherTower == true and richOut.rng.collection.StandardMageTower == true)
+
+	-- 7. Corrupt RNG fields sanitized safely
+	local corruptRng = PS.EnsureProfileDefaults({
+		rng = {
+			collection = "not_a_table",
+			activeVariant = 999,
+			activeKing = "UnownedFakeKing",
+			equipped = { Weapon = "FakeWeapon", Armor = 42 },
+			shards = -999,
+		},
+	}, Config)
+	check("F10.Corrupt.fallbackSafe", corruptRng.rng.activeVariant == "Standard" and corruptRng.rng.activeKing == "VillageKing" and corruptRng.rng.equipped.Weapon == "WoodenSword" and corruptRng.rng.equipped.Armor == "LeatherArmor" and corruptRng.rng.shards == 0 and corruptRng.rng.collection.StandardMageTower == true)
+
+	-- 8. Idempotence: applying EnsureProfileDefaults twice produces zero delta
+	local richTwice = PS.EnsureProfileDefaults(richOut, Config)
+	local c1, c2 = 0, 0
+	for k, v in pairs(richOut.rng.collection) do c1 += 1; check("F10.Idempotent.k_" .. k, richTwice.rng.collection[k] == v) end
+	for _ in pairs(richTwice.rng.collection) do c2 += 1 end
+	check("F10.Idempotent.exactCount", c1 == c2 and richTwice.rng.shards == richOut.rng.shards and richTwice.rng.activeKing == richOut.rng.activeKing)
+
+	-- 9. Save/Load round-trip preserves normalized F10 starter collection & rare items
+	local pF10 = { UserId = 902, Name = "F10RoundTrip" } :: any
+	ds:SetRaw("player_902", {
+		schemaVersion = 7,
+		saveRevision = 1,
+		lastSavedAt = h.getNow() - 30,
+		persistentProfile = richIn,
+		activeCivilization = { worldRunId = "W1", civilizationRunId = "C1", age = 1, resources = { Wood = 10, Stone = 10, Food = 10, Gold = 0, IronOre = 0, Iron = 0 }, workers = {}, lastSavedAt = h.getNow() - 30 },
+	})
+	local stF10, loadedF10 = PSS.LoadPlayer(pF10, 0)
+	check("F10.RoundTrip.loadedNormalized", stF10 == "Loaded" and loadedF10 ~= nil and loadedF10.persistentProfile.rng.collection.StandardArcher == true and loadedF10.persistentProfile.rng.collection.StandardMageTower == true and loadedF10.persistentProfile.rng.collection.RoyalKnight == true)
+	h.serializedState.rng = loadedF10.persistentProfile.rng
+	PSS.MarkInitialized(pF10)
+	local okSaveF10 = PSS.SavePlayer(pF10, true)
+	check("F10.RoundTrip.savedOk", okSaveF10 == true)
+	local storedF10 = ds:GetRaw("player_902").persistentProfile.rng
+	check("F10.RoundTrip.persisted", storedF10.collection.StandardArcher == true and storedF10.collection.StandardMage == true and storedF10.collection.StandardArcherTower == true and storedF10.collection.StandardMageTower == true and storedF10.collection.LegacyPromo_2025 == true and storedF10.shards == 350)
 end
 
 print(string.format("LUNE_PERSISTENCE_UNIT_TESTS: passed=%d failed=%d", passed, failed))

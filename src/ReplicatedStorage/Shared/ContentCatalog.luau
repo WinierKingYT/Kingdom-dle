@@ -1465,6 +1465,33 @@ function ContentCatalog.GetDefaultBuildingVariant(definitionId: string): string?
 	return DEFAULT_BUILDING_VARIANTS[definitionId]
 end
 
+-- R3.0-C (F10): Single authoritative starter collection list (base starters + catalog isDefault variants; never unlocks non-starter Commons)
+local BASE_STARTER_COLLECTION_IDS: { string } = {
+	"Standard",
+	"WoodenSword",
+	"LeatherArmor",
+	"VillageKing",
+	"StandardWorker",
+}
+
+function ContentCatalog.GetStarterCollection(): { [string]: boolean }
+	local out: { [string]: boolean } = {}
+	for _, id in ipairs(BASE_STARTER_COLLECTION_IDS) do
+		out[id] = true
+	end
+	for id, vDef in pairs(ContentCatalog.SOLDIER_VARIANTS) do
+		if vDef.isDefault == true then
+			out[id] = true
+		end
+	end
+	for id, vDef in pairs(ContentCatalog.BUILDING_VARIANTS) do
+		if vDef.isDefault == true then
+			out[id] = true
+		end
+	end
+	return out
+end
+
 function ContentCatalog.GetRarityDef(rarityId: string): any
 	return ContentCatalog.RARITIES[rarityId] or ContentCatalog.RARITIES.Common
 end

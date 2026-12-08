@@ -147,21 +147,8 @@ function SessionLockStore.LoadPlayer(ctx: any, player: Player, maxRetries: numbe
 
 		if ok and not lockConflict and not migrationErr and result ~= nil then
 			if hadExisting and type(loadedData) == "table" then
-				local prof = ProfileSanitizer.EnsureProfileDefaults(loadedData.persistentProfile, Config)
 				local civ = loadedData.activeCivilization
-				state.persistentProfiles[userId] = {
-					mergeCount = prof.mergeCount,
-					playerLevel = prof.playerLevel,
-					playerXP = prof.playerXP,
-					highestTowerFloor = prof.highestTowerFloor or 0,
-					encounterFirstClears = ProfileSanitizer.SanitizeFirstClears(prof.encounterFirstClears),
-					recentRewardIds = ProfileSanitizer.NormalizeRecentRewardIds(prof.recentRewardIds),
-					recentDuelIds = ProfileSanitizer.NormalizeRecentDuelIds(prof.recentDuelIds),
-					encounterCooldowns = ProfileSanitizer.SanitizeEncounterCooldowns(prof.encounterCooldowns),
-					duelStats = ProfileSanitizer.SanitizeDuelStats(prof.duelStats),
-					arenaStats = ProfileSanitizer.SanitizeArenaStats(prof.arenaStats),
-					permanentUnlocks = ProfileSanitizer.DeepCopy(prof.permanentUnlocks),
-				}
+				state.persistentProfiles[userId] = ProfileSanitizer.CloneAndSanitizePersistentProfile(loadedData.persistentProfile, Config)
 				local offlineGain = computedOfflineGain or { seconds = 0, Wood = 0, Stone = 0, Food = 0 }
 				state.activeCivMeta[userId] = {
 					worldRunId = civ.worldRunId,
@@ -180,22 +167,8 @@ function SessionLockStore.LoadPlayer(ctx: any, player: Player, maxRetries: numbe
 				state.playerAges[userId] = math.clamp(tonumber(civ.age) or 1, 1, #Config.AGES)
 				return "Loaded", loadedData, offlineGain, nil
 			else
-				local prof = if type(loadedData) == "table" and type(loadedData.persistentProfile) == "table"
-					then ProfileSanitizer.EnsureProfileDefaults(loadedData.persistentProfile, Config)
-					else ProfileSanitizer.EnsureProfileDefaults({}, Config)
-				state.persistentProfiles[userId] = {
-					mergeCount = prof.mergeCount,
-					playerLevel = prof.playerLevel,
-					playerXP = prof.playerXP,
-					highestTowerFloor = prof.highestTowerFloor or 0,
-					encounterFirstClears = ProfileSanitizer.SanitizeFirstClears(prof.encounterFirstClears),
-					recentRewardIds = ProfileSanitizer.NormalizeRecentRewardIds(prof.recentRewardIds),
-					recentDuelIds = ProfileSanitizer.NormalizeRecentDuelIds(prof.recentDuelIds),
-					encounterCooldowns = ProfileSanitizer.SanitizeEncounterCooldowns(prof.encounterCooldowns),
-					duelStats = ProfileSanitizer.SanitizeDuelStats(prof.duelStats),
-					arenaStats = ProfileSanitizer.SanitizeArenaStats(prof.arenaStats),
-					permanentUnlocks = ProfileSanitizer.DeepCopy(prof.permanentUnlocks),
-				}
+				local rawLoadedProf = if type(loadedData) == "table" then loadedData.persistentProfile else nil
+				state.persistentProfiles[userId] = ProfileSanitizer.CloneAndSanitizePersistentProfile(rawLoadedProf, Config)
 				local newCivId = "Civ_" .. HttpService:GenerateGUID(false)
 				state.activeCivMeta[userId] = {
 					worldRunId = state.serverWorldRunId,
@@ -589,19 +562,9 @@ function SessionLockStore.CommitCivilizationTransition(
 		return "Unknown", tostring(result or "Geçiş kaydı belirsiz hata"), false
 	end
 
-	-- Commit definitively succeeded: synchronize in-memory revision, profile, activeCivMeta & civGeneration
-	-- Note: Preserves exact v0.3/R1-F01 RAM projection verbatim (duelStats/arenaStats/recentDuelIds omission fixed in R3.0, NOT silently patched in R2.3)
+	-- Commit definitively succeeded: synchronize in-memory revision, profile (via unified R3.0 contract — R1-F01 root fix), activeCivMeta & civGeneration
 	state.sessionRevisions[userId] = nextRev
-	state.persistentProfiles[userId] = {
-		mergeCount = profPayload.mergeCount,
-		playerLevel = profPayload.playerLevel,
-		playerXP = profPayload.playerXP or 0,
-		highestTowerFloor = profPayload.highestTowerFloor or 0,
-		encounterFirstClears = ProfileSanitizer.SanitizeFirstClears(profPayload.encounterFirstClears),
-		recentRewardIds = ProfileSanitizer.NormalizeRecentRewardIds(profPayload.recentRewardIds),
-		encounterCooldowns = ProfileSanitizer.SanitizeEncounterCooldowns(profPayload.encounterCooldowns),
-		permanentUnlocks = ProfileSanitizer.DeepCopy(profPayload.permanentUnlocks),
-	}
+	state.persistentProfiles[userId] = ProfileSanitizer.CloneAndSanitizePersistentProfile(profPayload, ctx.shared.Config)
 	state.activeCivMeta[userId] = {
 		worldRunId = newCivPayload.worldRunId,
 		civilizationRunId = newCivPayload.civilizationRunId,
@@ -650,25 +613,12 @@ function SessionLockStore.SyncFromAuthoritativeRecord(ctx: any, player: Player, 
 	local Config = ctx.shared.Config
 	local ProfileSanitizer = ctx.persistence.ProfileSanitizer
 	local userId = player.UserId
-	local prof = ProfileSanitizer.EnsureProfileDefaults(record.persistentProfile, Config)
 	local civ = record.activeCivilization
 	if type(civ) ~= "table" then
 		return false
 	end
 	state.sessionRevisions[userId] = tonumber(record.saveRevision) or (state.sessionRevisions[userId] or 1)
-	state.persistentProfiles[userId] = {
-		mergeCount = prof.mergeCount,
-		playerLevel = prof.playerLevel,
-		playerXP = prof.playerXP or 0,
-		highestTowerFloor = prof.highestTowerFloor or 0,
-		encounterFirstClears = ProfileSanitizer.SanitizeFirstClears(prof.encounterFirstClears),
-		recentRewardIds = ProfileSanitizer.NormalizeRecentRewardIds(prof.recentRewardIds),
-		recentDuelIds = ProfileSanitizer.NormalizeRecentDuelIds(prof.recentDuelIds),
-		encounterCooldowns = ProfileSanitizer.SanitizeEncounterCooldowns(prof.encounterCooldowns),
-		duelStats = ProfileSanitizer.SanitizeDuelStats(prof.duelStats),
-		arenaStats = ProfileSanitizer.SanitizeArenaStats(prof.arenaStats),
-		permanentUnlocks = ProfileSanitizer.DeepCopy(prof.permanentUnlocks),
-	}
+	state.persistentProfiles[userId] = ProfileSanitizer.CloneAndSanitizePersistentProfile(record.persistentProfile, Config)
 	state.activeCivMeta[userId] = {
 		worldRunId = civ.worldRunId,
 		civilizationRunId = civ.civilizationRunId,

@@ -208,23 +208,8 @@ function RNGService.ValidateTableDef(tbl: any, isPlayerRoll: boolean?): (boolean
 end
 
 function RNGService.InitPlayer(player: Player, savedRNG: any?)
-	-- Always seed free starter ownership; preserve ANY saved/unknown/disabled IDs without silently deleting (G5 Section 22)
-	local col: { [string]: boolean } = {
-		Standard = true,
-		WoodenSword = true,
-		LeatherArmor = true,
-		VillageKing = true,
-		StandardWorker = true,
-		StandardInfantry = true,
-		StandardCavalry = true,
-		StandardArcher = true,
-		StandardMage = true,
-		StandardHouse = true,
-		StandardLumberCamp = true,
-		StandardMiningCamp = true,
-		StandardArcherTower = true,
-		StandardMageTower = true,
-	}
+	-- Always seed free starter ownership from single ContentCatalog source (R3.0-C F10); preserve ANY saved/unknown/disabled IDs without silently deleting (G5 Section 22)
+	local col: { [string]: boolean } = ContentCatalog.GetStarterCollection()
 	local active = "Standard"
 	local activeKing = "VillageKing"
 	local equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" }

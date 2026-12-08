@@ -1,6 +1,6 @@
 # Idle Kingdoms — Teknik Bulgular ve Öncelikli Kusur Listesi (`TECHNICAL_FINDINGS.md`)
 
-**Son Güncelleme:** 2026-12-08 (G9.2 Teknik Onarımları tamamlandı; canlı Luau çalışma zamanı doğrulaması `RunG9VerifySuite` ile `TEST_BACKLOG.md`'de bekliyor).  
+**Son Güncelleme:** 2026-12-09 (G9.2 Teknik Onarımları + V0.5 **R3.0** üzerinde `F10` ve R1 denetiminde bulunan `R1-F01` kod düzeyinde onarılıp Lune offline testlerle doğrulandı; canlı Roblox Studio/DataStore doğrulamaları `TEST_BACKLOG.md` içinde `RuntimeVerificationPending` olarak bekliyor; `F05` ani çökme penceresi açık kalmaya devam eder).  
 **Referans Commit:** `a8ab840` → **G9.2 Onarım Serisi (`581f3b1`, `9a661e0`, `f6921f5`, `3c322de`)** · **Yöntem:** Doğrudan kaynak kodu onarımı + Rojo derleme + statik denetim (`scratch/g9_repair_verify.py`).  
 **Durum Sınıfları:** `Fixed (Kod Onarıldı — RuntimeVerificationPending)` | `Partial (Sınır Korunuyor)` | `Deferred (P3 / Düşük Risk)`  
 **Öncelikler:** `P0` (Veri kaybı / çoğaltma / kritik güvenlik / temel ilerleme engeli) · `P1` (Önemli mekanik hatası veya eksik entegrasyon) · `P2` (Denge, bellek/kullanılabilirlik veya ikincil kusur) · `P3` (Gelecek iyileştirme).
@@ -22,9 +22,10 @@
 | **F07** | **Kanıtlanmış Kod Kusuru** | **P2** | `MECH-037` | **Fixed · `RuntimeVerificationPending`** (`9a661e0`) | `WorldBossService.soldierAttackTimers` tablosu tamamen kaldırıldı (`F02` ile birleştirildi). |
 | **F11** | **Kanıtlanmış Eksik Bağlantı** | **P2** | `MECH-016`, `MECH-038` | **Fixed · `RuntimeVerificationPending`** (`3c322de`) | `WorldSessionService.AddOnCivilizationChangedListener(TradeService.CleanupPlayer)` bağlandı; bayat `expectedSourceCivId` hâlâ dedup öncesi reddedilir. |
 | **F12** | **Potansiyel Risk / Tutarsızlık** | **P2** | `MECH-022`, `MECH-031` | **Fixed · `RuntimeVerificationPending`** (`3c322de`) | `EquipItem`/`EquipKing` Encounter/Duel/güvenli-köy & hız sınırıyla sertleştirildi; `KingMoveInput` `requireSession` + `NaN`/`Inf` + `0.03s` hız sınırına alındı; koordinatlı Remote'larda sonlu sayı/`Vector3` doğrulaması eklendi. |
-| **F10** | **Küçük Tutarsızlık** | **P3** | `MECH-024`, `MECH-025` | **Deferred** | `PlayerStateService.ensureProfileDefaults` M2/M3 standartlarını eksik listelese de `RNGService.InitPlayer` oturumda telafi ediyor; düşük riskli, sonraki şema bakımına bırakıldı. |
+| **F10** | **Küçük Tutarsızlık** | **P3** | `MECH-024`, `MECH-025` | **Fixed (R3.0 Offline) · `RuntimeVerificationPending`** | `ContentCatalog.GetStarterCollection()` (14 öğe) tek kaynak yapıldı; `RNGService.InitPlayer`, `ProfileSanitizer.DefaultRNGData` ve `SanitizeRNGData`/`EnsureProfileDefaults` hizalandı (`StandardArcher`, `StandardMage`, `StandardArcherTower`, `StandardMageTower` dahil; nadir/bilinmeyen ID'ler korunur). |
+| **R1-F01** | **Kanıtlanmış Kod Kusuru (R1 Denetimi)** | **P0 / P1** | `MECH-001`, `MECH-036` | **Fixed (R3.0 Offline) · `RuntimeVerificationPending`** | `CommitCivilizationTransition` RAM projeksiyonu dahil tüm profil yaşam döngüsü noktaları `ProfileSanitizer.CloneAndSanitizePersistentProfile` tek sözleşmesine bağlandı; `duelStats`, `arenaStats` ve `recentDuelIds` Merge/NewWorld sonrası RAM'de ve sonraki `SavePlayer`/reload'da korunur (ayrıntı: `docs/R1_CODE_AUDIT.md`). |
 
-*(G9.2 Özeti: **10 Fixed**, **1 Partial [F05 ani çökme sınırı belgeli]**, **1 Deferred [F10 P3]** — tüm onarımlar `RunG9VerifySuite` ile canlı Studio Play doğrulaması bekliyor.)*
+*(G9.2 + V0.5 R3.0 Özeti: G9.2'de 10 Fixed + 1 Partial [`F05`]; V0.5 R3.0'da `F10` ve `R1-F01` kod düzeyinde onarılıp offline Lune testlerle doğrulandı. **`F05` ani sunucu çökme penceresi hâlâ açık** ve tüm canlı Studio/DataStore doğrulamaları `RuntimeVerificationPending` durumundadır.)*
 
 ---
 
@@ -151,6 +152,7 @@
 - **Tahmini Karmaşıklık:** Çok düşük.
 - **Bağımlılıklar:** Yok.
 - **Gerekli Doğrulama:** `MigrateSavePreview` birim kontrolü.
+- **R3.0 Durum Notu (2026-12-09):** `ContentCatalog.GetStarterCollection()` ile 14 başlangıç koleksiyon öğesi tek kaynak haline getirildi; `RNGService.InitPlayer`, `ProfileSanitizer.DefaultRNGData` ve `ProfileSanitizer.SanitizeRNGData`/`EnsureProfileDefaults` bu kaynağı kullanır. Offline Lune testlerinde (`persistence_unit_tests.luau` + `schema_v1_v7_fixture_tests.luau`) doğrulandı; canlı Roblox Studio doğrulaması `RuntimeVerificationPending`.
 
 ### `F11` — Medeniyet Geçişinde `TradeService.CleanupPlayer` Eksikliği *(Kanıtlanmış Eksik Bağlantı)*
 - **İlgili MechanicId:** `MECH-016`, `MECH-038`

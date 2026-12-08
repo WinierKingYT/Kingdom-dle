@@ -112,7 +112,8 @@ end
 local function buildPersistentProfilePayload(player: Player)
 	return ProfileSanitizer.BuildPersistentProfilePayload(
 		state.persistentProfiles[player.UserId],
-		RNGService.Serialize(player)
+		RNGService.Serialize(player),
+		Config
 	)
 end
 
@@ -507,19 +508,7 @@ function PlayerStateService.AddPlayerXP(player: Player, amount: number, _source:
 	local userId = player.UserId
 	local prof = state.persistentProfiles[userId]
 	if not prof then
-		prof = {
-			mergeCount = 0,
-			playerLevel = 1,
-			playerXP = 0,
-			highestTowerFloor = 0,
-			encounterFirstClears = {},
-			recentRewardIds = {},
-			recentDuelIds = {},
-			encounterCooldowns = {},
-			duelStats = { wins = 0, losses = 0, draws = 0 },
-			arenaStats = { arenaWins = 0, arenaLosses = 0, arenaDraws = 0, arenaMatchesPlayed = 0 },
-			permanentUnlocks = {},
-		}
+		prof = ProfileSanitizer.BuildDefaultPersistentProfile()
 		state.persistentProfiles[userId] = prof
 	end
 	local maxLv = (Config.PLAYER_LEVEL and Config.PLAYER_LEVEL.MAX_LEVEL) or 50
@@ -595,39 +584,7 @@ function PlayerStateService.GetLoadStatus(player: Player): (string, string?)
 end
 
 function PlayerStateService.GetPersistentProfile(player: Player): PersistentProfile
-	local prof = state.persistentProfiles[player.UserId]
-	if not prof then
-		return {
-			mergeCount = 0,
-			playerLevel = 1,
-			playerXP = 0,
-			highestTowerFloor = 0,
-			encounterFirstClears = {},
-			recentRewardIds = {},
-			recentDuelIds = {},
-			encounterCooldowns = {},
-			duelStats = { wins = 0, losses = 0, draws = 0 },
-			arenaStats = { arenaWins = 0, arenaLosses = 0, arenaDraws = 0, arenaMatchesPlayed = 0 },
-			permanentUnlocks = {},
-		}
-	end
-	local unlocksCopy: { [string]: boolean } = {}
-	for k, v in pairs(prof.permanentUnlocks) do
-		unlocksCopy[k] = v
-	end
-	return {
-		mergeCount = prof.mergeCount,
-		playerLevel = prof.playerLevel,
-		playerXP = prof.playerXP,
-		highestTowerFloor = prof.highestTowerFloor or 0,
-		encounterFirstClears = ProfileSanitizer.SanitizeFirstClears(prof.encounterFirstClears),
-		recentRewardIds = ProfileSanitizer.NormalizeRecentRewardIds(prof.recentRewardIds),
-		recentDuelIds = ProfileSanitizer.NormalizeRecentDuelIds(prof.recentDuelIds),
-		encounterCooldowns = ProfileSanitizer.SanitizeEncounterCooldowns(prof.encounterCooldowns),
-		duelStats = ProfileSanitizer.SanitizeDuelStats(prof.duelStats),
-		arenaStats = ProfileSanitizer.SanitizeArenaStats(prof.arenaStats),
-		permanentUnlocks = unlocksCopy,
-	}
+	return ProfileSanitizer.CloneAndSanitizePersistentProfile(state.persistentProfiles[player.UserId], Config)
 end
 
 function PlayerStateService.GetMergeCount(player: Player): number
@@ -702,12 +659,12 @@ end
 -- G6.4 Snapshot/Restore persistent profile fields for transactional rollback on partial reward failure
 function PlayerStateService.SnapshotPersistentProfile(player: Player): any?
 	local prof = state.persistentProfiles[player.UserId]
-	return if prof then ProfileSanitizer.DeepCopy(prof) else nil
+	return if prof then ProfileSanitizer.CloneAndSanitizePersistentProfile(prof, Config) else nil
 end
 
 function PlayerStateService.RestorePersistentProfileSnapshot(player: Player, snap: any?)
 	if type(snap) == "table" then
-		state.persistentProfiles[player.UserId] = ProfileSanitizer.DeepCopy(snap)
+		state.persistentProfiles[player.UserId] = ProfileSanitizer.CloneAndSanitizePersistentProfile(snap, Config)
 	end
 end
 

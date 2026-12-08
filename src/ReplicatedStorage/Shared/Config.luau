@@ -375,6 +375,14 @@ Config.WORLD_SESSION = {
 	MAP_VERSION = 1,
 }
 
+-- G8.0 Social & Duel Invite Configuration (all numeric values provisional)
+Config.SOCIAL = {
+	DUEL_INVITE_TIMEOUT = 30, -- Provisional 30s duel invite expiration
+	INVITE_COOLDOWN = 5, -- Provisional 5s per-sender anti-spam cooldown
+	MAX_ACTIVE_OUTGOING_INVITES = 3, -- Provisional max concurrent pending invites per sender
+	provisional = true,
+}
+
 -- M1 / M2 / M3 Data-Driven Merge Tiers (provisional balance values — Merge 0 -> 1 -> 2 -> 3 active; Merge 4 not yet active)
 Config.MERGE_TIERS = {
 	[1] = {

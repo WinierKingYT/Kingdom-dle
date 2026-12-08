@@ -36,9 +36,20 @@ local transitionInProgress: { [number]: boolean } = {}
 local processedTransitions: { [number]: { [string]: boolean } } = {}
 local studioLocalInitFaultUsers: { [number]: boolean } = {}
 local activeEncounterChecker: ((Player) -> boolean)? = nil
+local extraActiveActivityCheckers: { (Player) -> (boolean, string?) } = {}
+local onCivilizationChangedListeners: { (Player) -> () } = {}
 
 function WorldSessionService.SetActiveEncounterChecker(fn: ((Player) -> boolean)?)
 	activeEncounterChecker = fn
+end
+
+-- G8.0+ Extensible hooks for Social, Territory, Duel & WorldBoss without circular requires
+function WorldSessionService.AddActiveActivityChecker(fn: (Player) -> (boolean, string?))
+	table.insert(extraActiveActivityCheckers, fn)
+end
+
+function WorldSessionService.AddOnCivilizationChangedListener(fn: (Player) -> ())
+	table.insert(onCivilizationChangedListeners, fn)
 end
 
 -- Default local same-world adapter: refreshes player's civilization safely on current server while preserving shared WorldRunId
@@ -219,6 +230,9 @@ local function resetLocalGameplayToNewCivilization(player: Player, newCiv: any, 
 	end
 
 	-- Reset ONLY temporary civilization services; NEVER wipe RNGService (PersistentProfile)
+	for _, cb in ipairs(onCivilizationChangedListeners) do
+		pcall(cb, player)
+	end
 	PassiveIncomeService.CleanupPlayer(player)
 	ProductionService.CleanupPlayer(player)
 	KingService.CleanupPlayer(player)
@@ -305,9 +319,15 @@ local function executeTransition(
 	if transitionInProgress[userId] then
 		return false, "Devam eden bir dünya geçişi var", nil
 	end
-	-- G6 Section 9: Reject Merge/NewWorld cleanly while player is in an active Dungeon/BattleTower encounter
+	-- G6 / G8: Reject Merge/NewWorld cleanly while player is in an active Dungeon/BattleTower encounter or Duel
 	if activeEncounterChecker and activeEncounterChecker(player) then
 		return false, "Aktif karşılaşma (Zindan/Kule) sırasında dünya geçişi veya Merge yapılamaz; önce güvenli çıkış yap", nil
+	end
+	for _, checkFn in ipairs(extraActiveActivityCheckers) do
+		local blocked, blockMsg = checkFn(player)
+		if blocked then
+			return false, blockMsg or "Aktif savaş/düello sırasında dünya geçişi veya Merge yapılamaz", nil
+		end
 	end
 
 	-- Idempotency check against in-memory and persisted recent transitionIds (prevents Merge 1 id reuse in Merge 2)

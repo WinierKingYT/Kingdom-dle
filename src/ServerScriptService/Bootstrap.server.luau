@@ -61,6 +61,9 @@ local executeTradeFunc = ensureRemote("RemoteFunction", "ExecuteTrade") :: Remot
 local startProductionJobFunc = ensureRemote("RemoteFunction", "StartProductionJob") :: RemoteFunction
 local pauseProductionJobFunc = ensureRemote("RemoteFunction", "PauseProductionJob") :: RemoteFunction
 local resumeProductionJobFunc = ensureRemote("RemoteFunction", "ResumeProductionJob") :: RemoteFunction
+local requestSocialSummaryFunc = ensureRemote("RemoteFunction", "RequestSocialSummary") :: RemoteFunction
+local sendDuelInviteFunc = ensureRemote("RemoteFunction", "SendDuelInvite") :: RemoteFunction
+local respondDuelInviteFunc = ensureRemote("RemoteFunction", "RespondDuelInvite") :: RemoteFunction
 local placeWorldCampFunc = ensureRemote("RemoteFunction", "PlaceWorldCamp") :: RemoteFunction
 local relocatePendingCampFunc = ensureRemote("RemoteFunction", "RelocatePendingCamp") :: RemoteFunction
 local placeDefenseFunc = ensureRemote("RemoteFunction", "PlaceDefenseStructure") :: RemoteFunction
@@ -96,6 +99,7 @@ local MergeService = require(script.Parent.Services.MergeService)
 local EncounterService = require(script.Parent.Services.EncounterService)
 local TradeService = require(script.Parent.Services.TradeService)
 local ProductionService = require(script.Parent.Services.ProductionService)
+local SocialService = require(script.Parent.Services.SocialService)
 local RunService = game:GetService("RunService")
 
 PlotService.Init()
@@ -177,6 +181,8 @@ ProductionService.SetCivContextProvider(function(p: Player): (string?, number)
 	return meta and meta.civilizationRunId or nil, PlayerStateService.GetCivGeneration(p)
 end)
 WorldSessionService.SetActiveEncounterChecker(EncounterService.HasActiveEncounter)
+SocialService.SetSessionValidator(isCombatSessionValid)
+WorldSessionService.AddOnCivilizationChangedListener(SocialService.OnPlayerCivilizationChanged)
 
 local function requireSession(player: Player): (boolean, string?)
 	if not PlayerStateService.IsSessionActive(player) or not PlayerStateService.IsInitialized(player) then
@@ -345,6 +351,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		encounter = EncounterService.GetSummary(player),
 		trade = TradeService.GetSummary(player),
 		production = ProductionService.GetSummary(player),
+		social = SocialService.GetSummary(player),
 		plotId = myPlot and myPlot.plotId or nil,
 		occupiedCells = myPlot and myPlot.occupiedCells or {},
 		offlineGain = offlineGain,
@@ -422,11 +429,19 @@ end)
 ProductionService.Start(function(player)
 	pushState(player, nil)
 end)
+SocialService.SetOnSocialUpdated(function(userId: number)
+	local p = Players:GetPlayerByUserId(userId)
+	if p then
+		pushState(p, nil)
+	end
+end)
+SocialService.Start()
 
 local playerInitStarted: { [number]: boolean } = {}
 
 PlayerStateService.SetOnSessionLost(function(player: Player, reason: string)
 	EncounterService.CleanupPlayer(player)
+	SocialService.CleanupPlayer(player)
 	ProductionService.CleanupPlayer(player)
 	EconomyService.LockPlayer(player)
 	PassiveIncomeService.CleanupPlayer(player)
@@ -444,6 +459,7 @@ end)
 
 local function cleanupAllPlayerServices(player: Player)
 	EncounterService.CleanupPlayer(player)
+	SocialService.CleanupPlayer(player)
 	TradeService.CleanupPlayer(player)
 	ProductionService.CleanupPlayer(player)
 	WorldSessionService.CleanupPlayer(player)
@@ -1018,6 +1034,35 @@ resumeProductionJobFunc.OnServerInvoke = function(player: Player, buildingId: an
 		stateUpdatedEvent:FireClient(player, st)
 	end
 	return { ok = ok, reason = reason, production = info, state = st }
+end
+
+requestSocialSummaryFunc.OnServerInvoke = function(player: Player, sortCategory: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	return { ok = true, social = SocialService.GetSummary(player, sortCategory) }
+end
+
+sendDuelInviteFunc.OnServerInvoke = function(player: Player, targetUserId: any)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, inv = SocialService.SendDuelInvite(player, targetUserId)
+	local st = buildStatePayload(player, nil)
+	return { ok = ok, reason = reason, invite = inv, state = st }
+end
+
+respondDuelInviteFunc.OnServerInvoke = function(player: Player, action: any, inviteId: any)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, info = false, "Geçersiz davet işlemi", nil
+	if action == "Accept" then
+		ok, reason, info = SocialService.AcceptDuelInvite(player, inviteId)
+	elseif action == "Decline" then
+		ok, reason = SocialService.DeclineDuelInvite(player, inviteId)
+	elseif action == "Cancel" then
+		ok, reason = SocialService.CancelDuelInvite(player, inviteId)
+	end
+	local st = buildStatePayload(player, nil)
+	return { ok = ok, reason = reason, info = info, state = st }
 end
 
 placeWorldCampFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any, variantId: any?)

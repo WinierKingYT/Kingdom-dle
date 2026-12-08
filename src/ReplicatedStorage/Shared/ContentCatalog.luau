@@ -1469,20 +1469,67 @@ function ContentCatalog.GetRarityDef(rarityId: string): any
 	return ContentCatalog.RARITIES[rarityId] or ContentCatalog.RARITIES.Common
 end
 
-function ContentCatalog.IsContentEligible(def: any, playerContext: { mergeCount: number? }?): boolean
+function ContentCatalog.IsContentEligible(def: any, playerContext: { mergeCount: number?, age: number? }?): boolean
 	if type(def) ~= "table" or def.enabled == false then
 		return false
 	end
 	if type(playerContext) == "table" then
 		local req = def.unlockRequirements
-		if type(req) == "table" and type(req.minMerge) == "number" and req.minMerge > 0 then
-			local mc = tonumber(playerContext.mergeCount) or 0
-			if mc < req.minMerge then
-				return false
+		if type(req) == "table" then
+			if type(req.minMerge) == "number" and req.minMerge > 0 then
+				local mc = tonumber(playerContext.mergeCount) or 0
+				if mc < req.minMerge then
+					return false
+				end
+			end
+			if type(req.minAge) == "number" and req.minAge > 1 then
+				local ag = tonumber(playerContext.age) or 1
+				if ag < req.minAge then
+					return false
+				end
 			end
 		end
 	end
 	return true
+end
+
+-- G8.0 Explicit Collection Completion Rate (excludes disabled & locked items so neither numerator nor denominator is distorted)
+-- Categories included: KeepVariant, Weapon, Armor, King, WorkerVariant, SoldierVariant, BuildingVariant.
+function ContentCatalog.ComputeCollectionCompletion(
+	ownedMap: { [string]: boolean }?,
+	playerContext: { mergeCount: number?, age: number? }?
+): { owned: number, total: number, percent: number, excludedLockedOrDisabled: number }
+	local catalogs = {
+		ContentCatalog.KEEP_VARIANTS,
+		ContentCatalog.EQUIPMENT,
+		ContentCatalog.KINGS,
+		ContentCatalog.WORKER_VARIANTS,
+		ContentCatalog.SOLDIER_VARIANTS,
+		ContentCatalog.BUILDING_VARIANTS,
+	}
+	local ownedCount = 0
+	local totalCount = 0
+	local excluded = 0
+	local owned = if type(ownedMap) == "table" then ownedMap else {}
+	for _, cat in ipairs(catalogs) do
+		for id, def in pairs(cat) do
+			if ContentCatalog.IsContentEligible(def, playerContext) then
+				totalCount += 1
+				if owned[id] == true then
+					ownedCount += 1
+				end
+			else
+				excluded += 1
+			end
+		end
+	end
+	local pct = if totalCount > 0 then math.round((ownedCount / totalCount) * 1000) / 10 else 0
+	return {
+		owned = ownedCount,
+		total = totalCount,
+		percent = pct,
+		excludedLockedOrDisabled = excluded,
+	}
 end
 
 function ContentCatalog.GetEligibleTableEntries(tbl: any, playerContext: { mergeCount: number? }?): { { contentId: string, weight: number, def: any } }

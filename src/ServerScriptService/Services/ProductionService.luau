@@ -22,11 +22,13 @@ export type ProductionJob = {
 	buildingId: string,
 	recipeId: string,
 	jobId: string,
-	state: string, -- "Idle" | "WaitingForInputs" | "Processing" | "Paused" | "Completed"
+	state: string, -- "Idle" | "WaitingForInputs" | "Processing" | "OutputPending" | "Paused" | "Completed"
 	remainingDuration: number,
 	totalDuration: number,
 	paused: boolean,
 	inputsConsumed: boolean,
+	outputPending: boolean,
+	pendingOutputs: { [string]: number }?,
 	autoRepeat: boolean,
 	completedCount: number,
 	sourceCivRunId: string?,
@@ -34,13 +36,50 @@ export type ProductionJob = {
 }
 
 local playerJobs: { [number]: { [string]: ProductionJob } } = {} -- userId -> buildingId -> job
+local deliveredJobIds: { [number]: { [string]: boolean } } = {} -- Idempotency guard against duplicate output delivery
 local frozenUsers: { [number]: boolean } = {}
 local onStateChangedCallback: ((Player) -> ())? = nil
 local ageProvider: ((Player) -> number)? = nil
 local mergeCountProvider: ((Player) -> number)? = nil
 local civContextProvider: ((Player) -> (string?, number))? = nil
 local sessionValidator: ((number) -> boolean)? = nil
+local studioDeliveryFault: ((Player, ProductionJob) -> boolean)? = nil
 local loopStarted = false
+
+function ProductionService.SetStudioDeliveryFaultForTest(fn: ((Player, ProductionJob) -> boolean)?)
+	if RunService:IsStudio() then
+		studioDeliveryFault = fn
+	end
+end
+
+local function copyOutputMap(raw: any): { [string]: number }?
+	if type(raw) ~= "table" then
+		return nil
+	end
+	local out: { [string]: number } = {}
+	local anyValid = false
+	for resId, amt in pairs(raw) do
+		if EconomyService.IsValidResource(resId) and type(amt) == "number" and amt == amt and amt ~= math.huge and amt > 0 then
+			out[resId] = math.floor(amt)
+			anyValid = true
+		end
+	end
+	return if anyValid then out else nil
+end
+
+local function isJobDelivered(userId: number, jobId: string): boolean
+	local m = deliveredJobIds[userId]
+	return m ~= nil and m[jobId] == true
+end
+
+local function markJobDelivered(userId: number, jobId: string)
+	local m = deliveredJobIds[userId]
+	if not m then
+		m = {}
+		deliveredJobIds[userId] = m
+	end
+	m[jobId] = true
+end
 
 function ProductionService.SetAgeProvider(fn: ((Player) -> number)?)
 	ageProvider = fn
@@ -120,7 +159,7 @@ end
 
 -- Try starting a single production cycle on an idle/waiting job (consumes Inputs ONCE atomically)
 local function tryBeginCycle(player: Player, job: ProductionJob, recipe: RecipeCatalog.RecipeDef): boolean
-	if job.paused or job.inputsConsumed then
+	if job.paused or job.inputsConsumed or job.outputPending then
 		return false
 	end
 	local accOk = checkRecipeAccess(player, recipe)
@@ -136,6 +175,8 @@ local function tryBeginCycle(player: Player, job: ProductionJob, recipe: RecipeC
 	local cid, cgen = getCivContext(player)
 	job.jobId = "Job_" .. HttpService:GenerateGUID(false)
 	job.inputsConsumed = true
+	job.outputPending = false
+	job.pendingOutputs = nil
 	job.totalDuration = dur
 	job.remainingDuration = dur
 	job.state = "Processing"
@@ -144,9 +185,63 @@ local function tryBeginCycle(player: Player, job: ProductionJob, recipe: RecipeC
 	return true
 end
 
+-- G8.0 Verified output delivery: NEVER mark Completed, increment completedCount, or start next cycle unless AddResources succeeds.
+-- On failure: transitions/stays OutputPending without losing outputs or re-consuming inputs; idempotent by jobId.
+local function tryDeliverJobOutput(player: Player, job: ProductionJob, recipe: RecipeCatalog.RecipeDef): boolean
+	local userId = player.UserId
+	local outputs = copyOutputMap(job.pendingOutputs) or copyOutputMap(recipe.Outputs)
+	if not outputs then
+		return false
+	end
+
+	-- Duplicate delivery protection: if this exact jobId was already credited, never double-grant
+	if isJobDelivered(userId, job.jobId) then
+		job.inputsConsumed = false
+		job.outputPending = false
+		job.pendingOutputs = nil
+		job.state = if job.paused then "Paused" else "Idle"
+		return false
+	end
+
+	local addOk = false
+	if RunService:IsStudio() and studioDeliveryFault and studioDeliveryFault(player, job) then
+		addOk = false
+	else
+		addOk = EconomyService.AddResources(player, outputs)
+	end
+
+	if not addOk then
+		-- Preserve finished output safely in OutputPending; never lose outputs, never re-consume inputs, never start next cycle
+		job.inputsConsumed = false
+		job.outputPending = true
+		job.pendingOutputs = outputs
+		job.remainingDuration = 0
+		job.state = "OutputPending"
+		return false
+	end
+
+	markJobDelivered(userId, job.jobId)
+	job.inputsConsumed = false
+	job.outputPending = false
+	job.pendingOutputs = nil
+	job.remainingDuration = 0
+	job.completedCount += 1
+	job.state = "Completed"
+
+	if job.paused then
+		job.state = "Paused"
+	elseif job.autoRepeat then
+		tryBeginCycle(player, job, recipe)
+	else
+		job.state = "Idle"
+	end
+	return true
+end
+
 function ProductionService.InitPlayer(player: Player, savedJobs: { any }?)
 	local userId = player.UserId
 	frozenUsers[userId] = nil
+	deliveredJobIds[userId] = {}
 	local map: { [string]: ProductionJob } = {}
 	playerJobs[userId] = map
 
@@ -185,16 +280,22 @@ function ProductionService.InitPlayer(player: Player, savedJobs: { any }?)
 			continue
 		end
 		local inputsConsumed = entry.inputsConsumed == true
+		local outputPending = entry.outputPending == true or entry.state == "OutputPending"
+		local pendingOutputs = if outputPending then (copyOutputMap(entry.pendingOutputs) or copyOutputMap(recipe.Outputs)) else nil
+		if outputPending and not pendingOutputs then
+			outputPending = false
+		end
 		local paused = entry.paused == true
 		local totalDur = math.max(1, tonumber(entry.totalDuration) or recipe.Duration)
-		local remDur = math.clamp(tonumber(entry.remainingDuration) or totalDur, 0, totalDur)
-		local restoredState = if paused
-			then "Paused"
+		local remDur = if outputPending then 0 else math.clamp(tonumber(entry.remainingDuration) or totalDur, 0, totalDur)
+		local restoredState = if outputPending
+			then "OutputPending"
+			elseif paused then "Paused"
 			elseif inputsConsumed then "Processing"
 			elseif entry.state == "Idle" then "Idle"
 			else "WaitingForInputs"
 
-		-- Never re-consume already-consumed inputs and never simulate offline processed production (G7.2 Section 15)
+		-- Never re-consume already-consumed inputs, preserve OutputPending safely, and never simulate offline processed production (G7.2 / G8.0)
 		map[targetBId] = {
 			buildingId = targetBId,
 			recipeId = recipe.RecipeId,
@@ -203,7 +304,9 @@ function ProductionService.InitPlayer(player: Player, savedJobs: { any }?)
 			remainingDuration = remDur,
 			totalDuration = totalDur,
 			paused = paused,
-			inputsConsumed = inputsConsumed,
+			inputsConsumed = if outputPending then false else inputsConsumed,
+			outputPending = outputPending,
+			pendingOutputs = pendingOutputs,
 			autoRepeat = if entry.autoRepeat == nil then recipe.AutoRepeat else (entry.autoRepeat == true),
 			completedCount = math.max(0, math.floor(tonumber(entry.completedCount) or 0)),
 			sourceCivRunId = cid,
@@ -224,6 +327,8 @@ function ProductionService.Serialize(player: Player): { any }
 			totalDuration = job.totalDuration,
 			paused = job.paused == true,
 			inputsConsumed = job.inputsConsumed == true,
+			outputPending = job.outputPending == true,
+			pendingOutputs = if job.outputPending then copyOutputMap(job.pendingOutputs) else nil,
 			autoRepeat = job.autoRepeat == true,
 			completedCount = job.completedCount or 0,
 		})
@@ -233,6 +338,7 @@ end
 
 function ProductionService.CleanupPlayer(player: Player)
 	playerJobs[player.UserId] = nil
+	deliveredJobIds[player.UserId] = nil
 	frozenUsers[player.UserId] = nil
 end
 
@@ -269,6 +375,14 @@ function ProductionService.StartJob(player: Player, buildingId: any, recipeId: a
 
 	local existing = map[buildingId]
 	if existing then
+		-- Pending finished output must be delivered first without double-consuming inputs (G8.0)
+		if existing.outputPending then
+			existing.paused = false
+			existing.autoRepeat = recipe.AutoRepeat
+			local existingRecipe = RecipeCatalog.GetRecipe(existing.recipeId) or recipe
+			tryDeliverJobOutput(player, existing, existingRecipe)
+			return true, nil, ProductionService.GetSummary(player)
+		end
 		-- Restarting while already processing or paused with consumed inputs MUST NOT double-consume or grant free output (G7.2 Section 14)
 		if existing.inputsConsumed then
 			existing.paused = false
@@ -295,6 +409,8 @@ function ProductionService.StartJob(player: Player, buildingId: any, recipeId: a
 		totalDuration = recipe.Duration,
 		paused = false,
 		inputsConsumed = false,
+		outputPending = false,
+		pendingOutputs = nil,
 		autoRepeat = recipe.AutoRepeat,
 		completedCount = 0,
 		sourceCivRunId = cid,
@@ -318,7 +434,9 @@ function ProductionService.PauseJob(player: Player, buildingId: any): (boolean, 
 		return false, "Bu binada aktif üretim kaydı yok", nil
 	end
 	job.paused = true
-	job.state = "Paused"
+	if not job.outputPending then
+		job.state = "Paused"
+	end
 	return true, nil, ProductionService.GetSummary(player)
 end
 
@@ -336,6 +454,10 @@ function ProductionService.ResumeJob(player: Player, buildingId: any): (boolean,
 		return false, "Geçersiz tarif", nil
 	end
 	job.paused = false
+	if job.outputPending then
+		tryDeliverJobOutput(player, job, recipe)
+		return true, nil, ProductionService.GetSummary(player)
+	end
 	if job.inputsConsumed then
 		-- Preserved progress resumes cleanly without re-consuming inputs
 		job.state = "Processing"
@@ -366,14 +488,10 @@ local function stepPlayerJobs(player: Player, dt: number): boolean
 			dirty = true
 			continue
 		end
-		-- Stale civilization callback protection (G7.2 Section 15): old-civ jobs can NEVER produce in a new civilization
-		if curCivId ~= nil and job.sourceCivRunId ~= nil and (job.sourceCivRunId ~= curCivId or job.sourceCivGen ~= curCivGen) then
+		-- Stale civilization callback protection (G7.2 / G8.0): old-civ jobs NEVER deliver outputs or produce in a new civilization
+		if curCivId ~= nil and (job.sourceCivRunId == nil or job.sourceCivRunId ~= curCivId or job.sourceCivGen ~= curCivGen) then
 			map[bId] = nil
 			dirty = true
-			continue
-		end
-		if job.paused then
-			job.state = "Paused"
 			continue
 		end
 		local recipe = RecipeCatalog.GetRecipe(job.recipeId)
@@ -381,20 +499,26 @@ local function stepPlayerJobs(player: Player, dt: number): boolean
 			continue
 		end
 
+		if job.outputPending or job.state == "OutputPending" then
+			-- Retry verified output delivery before any new cycle can begin
+			if tryDeliverJobOutput(player, job, recipe) then
+				dirty = true
+			end
+			continue
+		end
+		if job.paused then
+			job.state = "Paused"
+			continue
+		end
+
 		if job.state == "Processing" and job.inputsConsumed then
 			job.remainingDuration -= dt
 			if job.remainingDuration <= 0 then
-				-- Single atomic output grant when inputsConsumed == true
-				job.inputsConsumed = false
-				job.remainingDuration = 0
-				EconomyService.AddResources(player, recipe.Outputs)
-				job.completedCount += 1
-				job.state = "Completed"
-				dirty = true
-				if job.autoRepeat then
-					tryBeginCycle(player, job, recipe)
-				else
-					job.state = "Idle"
+				-- G8.0 Verified output delivery (AddResources failure transitions to OutputPending without losing output)
+				if tryDeliverJobOutput(player, job, recipe) then
+					dirty = true
+				elseif job.outputPending then
+					dirty = true
 				end
 			end
 		elseif job.state == "WaitingForInputs" and not job.inputsConsumed then
@@ -456,6 +580,8 @@ function ProductionService.GetSummary(player: Player)
 			state = if job then job.state else "Idle",
 			paused = if job then job.paused else false,
 			inputsConsumed = if job then job.inputsConsumed else false,
+			outputPending = if job then job.outputPending == true else false,
+			pendingOutputs = if job and job.outputPending then copyOutputMap(job.pendingOutputs) else nil,
 			remainingDuration = if job then math.round(math.max(0, job.remainingDuration) * 10) / 10 else effDur,
 			totalDuration = if job then job.totalDuration else effDur,
 			effectiveDuration = effDur,

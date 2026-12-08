@@ -50,6 +50,7 @@ local towerShotEvent = Remotes:WaitForChild("TowerShot") :: RemoteEvent
 local Debris = game:GetService("Debris")
 local upgradeSkillFunc = Remotes:WaitForChild("UpgradeSkill") :: RemoteFunction
 local SkillTreeUI = require(script.Parent:WaitForChild("SkillTreeUI"))
+local SharedWorldUI = require(script.Parent:WaitForChild("SharedWorldUI"))
 local requestLeaderboardFunc = Remotes:WaitForChild("RequestLeaderboard") :: RemoteFunction
 local leaderboardUpdatedEvent = Remotes:WaitForChild("LeaderboardUpdated") :: RemoteEvent
 local requestNewWorldFunc = Remotes:WaitForChild("RequestNewWorld") :: RemoteFunction
@@ -3029,6 +3030,8 @@ local function refreshWorkerList()
 	end
 end
 
+local sharedWorldWidget: any = nil
+
 local function applyState(st: any)
 	if st then
 		currentState = st
@@ -3330,6 +3333,9 @@ local function applyState(st: any)
 				nextAgeInfoLbl.Text = "Mevcut maksimum çağdasın (Çağ 3 · Çağ 4 henüz kapalı)."
 			end
 		end
+		if sharedWorldWidget then
+			sharedWorldWidget.update(st)
+		end
 		if st.offlineGain and (st.offlineGain.Wood > 0 or st.offlineGain.Stone > 0 or st.offlineGain.Food > 0) then
 			feedbackEvent:Fire({
 				ok = true,
@@ -3338,6 +3344,14 @@ local function applyState(st: any)
 		end
 	end
 end
+
+sharedWorldWidget = SharedWorldUI.Mount({
+	screenGui = screenGui,
+	topActionBar = topActionBar,
+	focusEvent = focusEvent,
+	feedbackEvent = feedbackEvent,
+	onStateReceived = applyState,
+})
 
 task.spawn(function()
 	local ok, info = pcall(function()

@@ -27,6 +27,12 @@ pcall(function()
 	dataStore = DataStoreService:GetDataStore(DATASTORE_NAME)
 end)
 
+export type DuelStats = {
+	wins: number,
+	losses: number,
+	draws: number,
+}
+
 export type PersistentProfile = {
 	mergeCount: number,
 	playerLevel: number,
@@ -35,6 +41,7 @@ export type PersistentProfile = {
 	encounterFirstClears: { [string]: boolean },
 	recentRewardIds: { string },
 	encounterCooldowns: { [string]: number },
+	duelStats: DuelStats,
 	permanentUnlocks: { [string]: boolean },
 }
 
@@ -99,6 +106,24 @@ local function sanitizeEncounterCooldowns(raw: any): { [string]: number }
 		end
 	end
 	return out
+end
+
+local function sanitizeDuelStats(raw: any): DuelStats
+	if type(raw) ~= "table" then
+		return { wins = 0, losses = 0, draws = 0 }
+	end
+	local function nonNegInt(v: any): number
+		local n = tonumber(v)
+		if not n or n ~= n or math.abs(n) == math.huge or n < 0 then
+			return 0
+		end
+		return math.floor(n)
+	end
+	return {
+		wins = nonNegInt(raw.wins),
+		losses = nonNegInt(raw.losses),
+		draws = nonNegInt(raw.draws),
+	}
 end
 
 local function normalizeRecentTransitionIds(rawList: any, lastId: string?): { string }
@@ -208,6 +233,7 @@ local function ensureProfileDefaults(prof: any)
 	prof.encounterFirstClears = sanitizeFirstClears(prof.encounterFirstClears)
 	prof.recentRewardIds = normalizeRecentRewardIds(prof.recentRewardIds)
 	prof.encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns)
+	prof.duelStats = sanitizeDuelStats(prof.duelStats)
 	if type(prof.permanentUnlocks) ~= "table" then
 		prof.permanentUnlocks = {}
 	end
@@ -482,6 +508,39 @@ function PlayerStateService.GetHighestTowerFloor(player: Player): number
 	return if prof then (prof.highestTowerFloor or 0) else 0
 end
 
+-- G8.0 / G8.2 Backward-compatible persistent PvP duel statistics (wins / losses / draws; zero economic payout)
+function PlayerStateService.GetDuelStats(player: Player): DuelStats
+	local prof = persistentProfiles[player.UserId]
+	return sanitizeDuelStats(prof and prof.duelStats or nil)
+end
+
+function PlayerStateService.RecordDuelResult(player: Player, duelRunId: string, outcome: string): boolean
+	if type(duelRunId) ~= "string" or duelRunId == "" then
+		return false
+	end
+	if outcome ~= "Win" and outcome ~= "Loss" and outcome ~= "Draw" then
+		return false
+	end
+	local prof = persistentProfiles[player.UserId]
+	if not prof then
+		return false
+	end
+	local dedupKey = "DuelResult:" .. duelRunId
+	if PlayerStateService.HasProcessedRewardId(player, dedupKey) then
+		return false
+	end
+	PlayerStateService.RecordProcessedRewardId(player, dedupKey)
+	prof.duelStats = sanitizeDuelStats(prof.duelStats)
+	if outcome == "Win" then
+		prof.duelStats.wins += 1
+	elseif outcome == "Loss" then
+		prof.duelStats.losses += 1
+	elseif outcome == "Draw" then
+		prof.duelStats.draws += 1
+	end
+	return true
+end
+
 function PlayerStateService.RecordHighestTowerFloor(player: Player, floor: number): boolean
 	if not PlayerStateService.IsSessionActive(player) or PlayerStateService.IsTransitionUnknown(player) then
 		return false
@@ -704,6 +763,7 @@ function PlayerStateService.GetPersistentProfile(player: Player): PersistentProf
 			encounterFirstClears = {},
 			recentRewardIds = {},
 			encounterCooldowns = {},
+			duelStats = { wins = 0, losses = 0, draws = 0 },
 			permanentUnlocks = {},
 		}
 	end
@@ -719,6 +779,7 @@ function PlayerStateService.GetPersistentProfile(player: Player): PersistentProf
 		encounterFirstClears = sanitizeFirstClears(prof.encounterFirstClears),
 		recentRewardIds = normalizeRecentRewardIds(prof.recentRewardIds),
 		encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
+		duelStats = sanitizeDuelStats(prof.duelStats),
 		permanentUnlocks = unlocksCopy,
 	}
 end
@@ -922,6 +983,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 					encounterFirstClears = sanitizeFirstClears(prof.encounterFirstClears),
 					recentRewardIds = normalizeRecentRewardIds(prof.recentRewardIds),
 					encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
+					duelStats = sanitizeDuelStats(prof.duelStats),
 					permanentUnlocks = deepCopy(prof.permanentUnlocks),
 				}
 				local offlineGain = computedOfflineGain or { seconds = 0, Wood = 0, Stone = 0, Food = 0 }
@@ -953,6 +1015,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 					encounterFirstClears = sanitizeFirstClears(prof.encounterFirstClears),
 					recentRewardIds = normalizeRecentRewardIds(prof.recentRewardIds),
 					encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
+					duelStats = sanitizeDuelStats(prof.duelStats),
 					permanentUnlocks = deepCopy(prof.permanentUnlocks),
 				}
 				local newCivId = "Civ_" .. HttpService:GenerateGUID(false)
@@ -1055,6 +1118,7 @@ local function buildPersistentProfilePayload(player: Player)
 		encounterFirstClears = {},
 		recentRewardIds = {},
 		encounterCooldowns = {},
+		duelStats = { wins = 0, losses = 0, draws = 0 },
 		permanentUnlocks = {},
 	}
 	return {
@@ -1065,6 +1129,7 @@ local function buildPersistentProfilePayload(player: Player)
 		encounterFirstClears = sanitizeFirstClears(prof.encounterFirstClears),
 		recentRewardIds = normalizeRecentRewardIds(prof.recentRewardIds),
 		encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
+		duelStats = sanitizeDuelStats(prof.duelStats),
 		rng = RNGService.Serialize(player) or defaultRNGData(),
 		permanentUnlocks = deepCopy(prof.permanentUnlocks),
 	}
@@ -1479,6 +1544,7 @@ function PlayerStateService.SyncFromAuthoritativeRecord(player: Player, record: 
 		encounterFirstClears = sanitizeFirstClears(prof.encounterFirstClears),
 		recentRewardIds = normalizeRecentRewardIds(prof.recentRewardIds),
 		encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
+		duelStats = sanitizeDuelStats(prof.duelStats),
 		permanentUnlocks = deepCopy(prof.permanentUnlocks),
 	}
 	activeCivMeta[userId] = {

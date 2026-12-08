@@ -1,0 +1,372 @@
+-- StarterPlayer/StarterPlayerScripts/SharedWorldUI.luau
+-- G8 Minimal functional client interface for Social Comparison, Duel Invites, Territories (G8.1), Duels (G8.2) & World Boss (G8.3)
+-- No final visual design / mobile layout / VFX; strictly functional Remote wiring
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local SharedWorldUI = {}
+
+local function addCorner(inst: GuiObject, radius: number)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, radius)
+	c.Parent = inst
+end
+
+function SharedWorldUI.Mount(opts: {
+	screenGui: ScreenGui,
+	topActionBar: Frame,
+	focusEvent: BindableEvent,
+	feedbackEvent: BindableEvent,
+	onStateReceived: (any) -> (),
+})
+	local localPlayer = Players.LocalPlayer
+	local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+	local requestSocialSummaryFunc = Remotes:WaitForChild("RequestSocialSummary") :: RemoteFunction
+	local sendDuelInviteFunc = Remotes:WaitForChild("SendDuelInvite") :: RemoteFunction
+	local respondDuelInviteFunc = Remotes:WaitForChild("RespondDuelInvite") :: RemoteFunction
+
+	local toggleBtn = Instance.new("TextButton")
+	toggleBtn.Name = "SharedWorldToggleButton"
+	toggleBtn.LayoutOrder = 11
+	toggleBtn.Size = UDim2.new(0, 70, 0, 32)
+	toggleBtn.BackgroundColor3 = Color3.fromRGB(58, 92, 138)
+	toggleBtn.TextColor3 = Color3.fromRGB(240, 246, 255)
+	toggleBtn.Font = Enum.Font.GothamBold
+	toggleBtn.TextSize = 11
+	toggleBtn.Text = "Sosyal/G8"
+	toggleBtn.Parent = opts.topActionBar
+	addCorner(toggleBtn, 8)
+
+	local panel = Instance.new("Frame")
+	panel.Name = "SharedWorldPanel"
+	panel.Size = UDim2.new(0, 380, 0, 440)
+	panel.Position = UDim2.new(1, -392, 0, 104)
+	panel.BackgroundColor3 = Color3.fromRGB(20, 26, 36)
+	panel.BackgroundTransparency = 0.08
+	panel.Visible = false
+	panel.Parent = opts.screenGui
+	addCorner(panel, 10)
+
+	local header = Instance.new("TextLabel")
+	header.Name = "Header"
+	header.Size = UDim2.new(1, -16, 0, 24)
+	header.Position = UDim2.new(0, 8, 0, 6)
+	header.BackgroundTransparency = 1
+	header.TextXAlignment = Enum.TextXAlignment.Left
+	header.Font = Enum.Font.GothamBold
+	header.TextSize = 13
+	header.TextColor3 = Color3.fromRGB(238, 244, 255)
+	header.Text = "G8 · Sosyal, Bölge, Düello & Dünya Bossu"
+	header.Parent = panel
+
+	local tabBar = Instance.new("Frame")
+	tabBar.Name = "TabBar"
+	tabBar.Size = UDim2.new(1, -16, 0, 26)
+	tabBar.Position = UDim2.new(0, 8, 0, 34)
+	tabBar.BackgroundTransparency = 1
+	tabBar.Parent = panel
+	local tabLayout = Instance.new("UIListLayout")
+	tabLayout.FillDirection = Enum.FillDirection.Horizontal
+	tabLayout.Padding = UDim.new(0, 4)
+	tabLayout.Parent = tabBar
+
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "ContentScroll"
+	scroll.Size = UDim2.new(1, -16, 1, -72)
+	scroll.Position = UDim2.new(0, 8, 0, 64)
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.ScrollBarThickness = 5
+	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll.Parent = panel
+	local scrollLayout = Instance.new("UIListLayout")
+	scrollLayout.Padding = UDim.new(0, 6)
+	scrollLayout.Parent = scroll
+
+	local activeTab = "Social"
+	local activeSortCategory = "mergeCount"
+	local lastState: any = {}
+
+	local tabDefs = {
+		{ id = "Social", label = "Sosyal" },
+		{ id = "Territories", label = "Bölgeler" },
+		{ id = "Duel", label = "Düello" },
+		{ id = "WorldBoss", label = "Boss" },
+	}
+	local tabButtons: { [string]: TextButton } = {}
+	local extraTabRenderers: { [string]: (ScrollingFrame, any) -> () } = {}
+
+	local function clearScroll()
+		for _, child in ipairs(scroll:GetChildren()) do
+			if not child:IsA("UIListLayout") then
+				child:Destroy()
+			end
+		end
+	end
+
+	local function addInfoText(text: string, height: number?): TextLabel
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -6, 0, height or 32)
+		lbl.BackgroundColor3 = Color3.fromRGB(30, 38, 52)
+		lbl.TextColor3 = Color3.fromRGB(228, 236, 248)
+		lbl.Font = Enum.Font.Gotham
+		lbl.TextSize = 11
+		lbl.TextWrapped = true
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Text = " " .. text
+		lbl.Parent = scroll
+		addCorner(lbl, 6)
+		return lbl
+	end
+
+	local function addActionButton(parent: Instance, text: string, size: UDim2, pos: UDim2?, color: Color3, onClick: () -> ()): TextButton
+		local btn = Instance.new("TextButton")
+		btn.Size = size
+		if pos then
+			btn.Position = pos
+		end
+		btn.BackgroundColor3 = color
+		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 10
+		btn.Text = text
+		btn.Parent = parent
+		addCorner(btn, 6)
+		btn.Activated:Connect(onClick)
+		return btn
+	end
+
+	local renderCurrentTab: () -> ()
+
+	local function renderSocialTab(st: any)
+		local soc = st.social
+		if not soc then
+			addInfoText("Sosyal özet yükleniyor...")
+			return
+		end
+
+		local ds = soc.duelStats or { wins = 0, losses = 0, draws = 0 }
+		addInfoText(string.format("Düello İstatistiğin: %dG / %dM / %dB (Davet süresi: %dsn)", ds.wins or 0, ds.losses or 0, ds.draws or 0, soc.inviteTimeoutSec or 30), 24)
+
+		-- Sort category selector row (separate categories, NO arbitrary PowerScore)
+		local sortRow = Instance.new("Frame")
+		sortRow.Size = UDim2.new(1, -6, 0, 26)
+		sortRow.BackgroundTransparency = 1
+		sortRow.Parent = scroll
+		local sl = Instance.new("UIListLayout")
+		sl.FillDirection = Enum.FillDirection.Horizontal
+		sl.Padding = UDim.new(0, 4)
+		sl.Parent = sortRow
+		local sortCats = {
+			{ id = "mergeCount", lbl = "Merge" },
+			{ id = "age", lbl = "Çağ" },
+			{ id = "playerLevel", lbl = "Sv" },
+			{ id = "collectionRate", lbl = "Kol%" },
+			{ id = "passiveGoldPerMin", lbl = "Altın" },
+			{ id = "duelWins", lbl = "Düello" },
+		}
+		for _, sc in ipairs(sortCats) do
+			addActionButton(
+				sortRow,
+				sc.lbl,
+				UDim2.new(0, 56, 0, 24),
+				nil,
+				if activeSortCategory == sc.id then Color3.fromRGB(66, 134, 218) else Color3.fromRGB(44, 54, 72),
+				function()
+					activeSortCategory = sc.id
+					task.spawn(function()
+						local ok, res = pcall(function()
+							return requestSocialSummaryFunc:InvokeServer(activeSortCategory)
+						end)
+						if ok and res and res.ok and res.social then
+							lastState.social = res.social
+							renderCurrentTab()
+						end
+					end)
+				end
+			)
+		end
+
+		-- Incoming invites
+		for _, inv in ipairs(soc.incomingInvites or {}) do
+			local row = Instance.new("Frame")
+			row.Size = UDim2.new(1, -6, 0, 42)
+			row.BackgroundColor3 = Color3.fromRGB(42, 54, 76)
+			row.Parent = scroll
+			addCorner(row, 6)
+
+			local txt = Instance.new("TextLabel")
+			txt.Size = UDim2.new(1, -132, 1, 0)
+			txt.Position = UDim2.new(0, 6, 0, 0)
+			txt.BackgroundTransparency = 1
+			txt.TextXAlignment = Enum.TextXAlignment.Left
+			txt.TextWrapped = true
+			txt.Font = Enum.Font.GothamBold
+			txt.TextSize = 11
+			txt.TextColor3 = Color3.fromRGB(255, 244, 200)
+			txt.Text = string.format("Gelen Düello Daveti: %s (%dsn)", tostring(inv.senderName), inv.remainingSec or 0)
+			txt.Parent = row
+
+			addActionButton(row, "Kabul", UDim2.new(0, 56, 0, 26), UDim2.new(1, -124, 0.5, -13), Color3.fromRGB(46, 152, 86), function()
+				local ok, res = pcall(function()
+					return respondDuelInviteFunc:InvokeServer("Accept", inv.inviteId)
+				end)
+				if ok and res then
+					if res.state then opts.onStateReceived(res.state) end
+					opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "Düello daveti kabul edildi" else tostring(res.reason or "Hata") })
+				end
+			end)
+			addActionButton(row, "Reddet", UDim2.new(0, 56, 0, 26), UDim2.new(1, -62, 0.5, -13), Color3.fromRGB(168, 56, 56), function()
+				local ok, res = pcall(function()
+					return respondDuelInviteFunc:InvokeServer("Decline", inv.inviteId)
+				end)
+				if ok and res then
+					if res.state then opts.onStateReceived(res.state) end
+					opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "Davet reddedildi" else tostring(res.reason or "Hata") })
+				end
+			end)
+		end
+
+		-- Outgoing invites
+		for _, inv in ipairs(soc.outgoingInvites or {}) do
+			local row = Instance.new("Frame")
+			row.Size = UDim2.new(1, -6, 0, 34)
+			row.BackgroundColor3 = Color3.fromRGB(36, 44, 60)
+			row.Parent = scroll
+			addCorner(row, 6)
+
+			local txt = Instance.new("TextLabel")
+			txt.Size = UDim2.new(1, -76, 1, 0)
+			txt.Position = UDim2.new(0, 6, 0, 0)
+			txt.BackgroundTransparency = 1
+			txt.TextXAlignment = Enum.TextXAlignment.Left
+			txt.Font = Enum.Font.Gotham
+			txt.TextSize = 11
+			txt.TextColor3 = Color3.fromRGB(210, 224, 244)
+			txt.Text = string.format("Gönderilen: %s (%dsn)", tostring(inv.targetName), inv.remainingSec or 0)
+			txt.Parent = row
+
+			addActionButton(row, "İptal", UDim2.new(0, 62, 0, 24), UDim2.new(1, -68, 0.5, -12), Color3.fromRGB(132, 72, 54), function()
+				local ok, res = pcall(function()
+					return respondDuelInviteFunc:InvokeServer("Cancel", inv.inviteId)
+				end)
+				if ok and res and res.state then
+					opts.onStateReceived(res.state)
+				end
+			end)
+		end
+
+		-- Active players comparison list
+		for idx, p in ipairs(soc.players or {}) do
+			local row = Instance.new("Frame")
+			row.Size = UDim2.new(1, -6, 0, 56)
+			row.BackgroundColor3 = Color3.fromRGB(28, 36, 48)
+			row.Parent = scroll
+			addCorner(row, 6)
+
+			local txt = Instance.new("TextLabel")
+			txt.Size = UDim2.new(1, -80, 1, -4)
+			txt.Position = UDim2.new(0, 6, 0, 2)
+			txt.BackgroundTransparency = 1
+			txt.TextXAlignment = Enum.TextXAlignment.Left
+			txt.TextWrapped = true
+			txt.Font = Enum.Font.Gotham
+			txt.TextSize = 10
+			txt.TextColor3 = Color3.fromRGB(232, 240, 250)
+			txt.Text = string.format(
+				"#%d %s · M%d · Ç%d · Sv.%d · Kol:%%%.1f (%d/%d)\nBina:%d · Asker:%d · Altın:%.1f/dk · Kule:%d · Bölge:%d · Düello:%dG",
+				idx,
+				tostring(p.displayName),
+				p.mergeCount or 0,
+				p.age or 1,
+				p.playerLevel or 1,
+				p.collectionRate or 0,
+				p.collectionOwned or 0,
+				p.collectionTotal or 0,
+				p.buildingCount or 0,
+				p.soldierCount or 0,
+				p.passiveGoldPerMin or 0,
+				p.highestTowerFloor or 0,
+				p.controlledTerritories or 0,
+				p.duelWins or 0
+			)
+			txt.Parent = row
+
+			if p.userId ~= localPlayer.UserId then
+				addActionButton(row, "Düello", UDim2.new(0, 68, 0, 24), UDim2.new(1, -74, 0, 6), Color3.fromRGB(168, 72, 62), function()
+					local ok, res = pcall(function()
+						return sendDuelInviteFunc:InvokeServer(p.userId)
+					end)
+					if ok and res then
+						if res.state then opts.onStateReceived(res.state) end
+						opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "Düello daveti gönderildi" else tostring(res.reason or "Gönderilemedi") })
+					end
+				end)
+			end
+			if p.origin then
+				addActionButton(row, "Ziyaret", UDim2.new(0, 68, 0, 20), UDim2.new(1, -74, 0, 32), Color3.fromRGB(52, 118, 198), function()
+					opts.focusEvent:Fire(p.origin)
+				end)
+			end
+		end
+	end
+
+	renderCurrentTab = function()
+		for id, btn in pairs(tabButtons) do
+			btn.BackgroundColor3 = if id == activeTab then Color3.fromRGB(64, 128, 212) else Color3.fromRGB(36, 46, 64)
+		end
+		clearScroll()
+		if activeTab == "Social" then
+			renderSocialTab(lastState)
+		elseif extraTabRenderers[activeTab] then
+			extraTabRenderers[activeTab](scroll, lastState)
+		else
+			addInfoText("Bu sekme henüz aktif veri içermiyor.")
+		end
+	end
+
+	for _, td in ipairs(tabDefs) do
+		local b = Instance.new("TextButton")
+		b.Name = "Tab_" .. td.id
+		b.Size = UDim2.new(0, 86, 0, 24)
+		b.BackgroundColor3 = Color3.fromRGB(36, 46, 64)
+		b.TextColor3 = Color3.fromRGB(240, 245, 255)
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 11
+		b.Text = td.label
+		b.Parent = tabBar
+		addCorner(b, 6)
+		b.Activated:Connect(function()
+			activeTab = td.id
+			renderCurrentTab()
+		end)
+		tabButtons[td.id] = b
+	end
+
+	toggleBtn.Activated:Connect(function()
+		panel.Visible = not panel.Visible
+		if panel.Visible then
+			renderCurrentTab()
+		end
+	end)
+
+	return {
+		panel = panel,
+		toggleButton = toggleBtn,
+		addInfoText = addInfoText,
+		addActionButton = addActionButton,
+		registerTabRenderer = function(tabId: string, fn: (ScrollingFrame, any) -> ())
+			extraTabRenderers[tabId] = fn
+		end,
+		update = function(st: any)
+			lastState = st or {}
+			if panel.Visible then
+				renderCurrentTab()
+			end
+		end,
+	}
+end
+
+return SharedWorldUI

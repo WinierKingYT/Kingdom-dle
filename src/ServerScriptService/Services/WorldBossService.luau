@@ -66,7 +66,6 @@ export type WorldBossRecord = {
 }
 
 local bosses: { [string]: WorldBossRecord } = {}
-local soldierAttackTimers: { [string]: number } = {}
 local processedRewardIdsInMemory: { [number]: { [string]: boolean } } = {}
 local pendingPersistRewardIds: { [number]: { [string]: boolean } } = {}
 local settlementInProgress: { [number]: boolean } = {} -- G9.2-A F05: Blocks Merge/NewWorld during WorldBoss reward save/verify
@@ -315,6 +314,13 @@ function WorldBossService.Init()
 		bosses[id] = rec
 		spawnBossVisual(rec, def)
 	end
+	-- G9.2-B F02/F07: Unify WorldBoss soldier combat inside CombatService (single cooldown/state machine)
+	CombatService.SetWorldBossCombatHooks({
+		getAliveBoss = WorldBossService.GetAliveBossInfo,
+		damageBoss = function(attackerPlayer: Player, bossId: string, expectedSpawnGen: number?, rawDamage: number, attackerPos: Vector3)
+			return WorldBossService.DamageBoss(attackerPlayer, bossId, expectedSpawnGen, rawDamage, "Soldier", attackerPos, nil)
+		end,
+	})
 end
 
 -- Explicitly documented reset/heal policy: when StoneGolem resets out of combat, HP returns to max & contribution ledger is cleared cleanly
@@ -759,6 +765,22 @@ function WorldBossService.DamageBoss(
 	}
 end
 
+function WorldBossService.GetAliveBossInfo(bossId: string): { id: string, pos: Vector3, spawnGen: number, model: Model? }?
+	if not WorldBossService.IsWorldBossesAllowed() then
+		return nil
+	end
+	local boss = bosses[bossId]
+	if not boss or not boss.alive or boss.hp <= 0 then
+		return nil
+	end
+	return {
+		id = boss.id,
+		pos = boss.pos,
+		spawnGen = boss.spawnGen,
+		model = boss.model,
+	}
+end
+
 function WorldBossService.SendSoldiersToBoss(player: Player, bossId: any?, soldierIds: { string }?): (boolean, string?, number)
 	if not WorldBossService.IsWorldBossesAllowed() then
 		return false, "Dünya bossu üretim ortamında henüz etkinleştirilmedi", 0
@@ -768,10 +790,10 @@ function WorldBossService.SendSoldiersToBoss(player: Player, bossId: any?, soldi
 	end
 	local targetId = if type(bossId) == "string" and bossId ~= "" then bossId else "StoneGolem"
 	local boss = bosses[targetId]
-	if not boss then
-		return false, "Dünya bossu bulunamadı", 0
+	if not boss or not boss.alive or boss.hp <= 0 then
+		return false, "Dünya bossu şu anda hayatta değil", 0
 	end
-	return CombatService.SendSoldiersToPoint(player, boss.pos, soldierIds)
+	return CombatService.CommandSoldiersAttackWorldBoss(player, boss.id, soldierIds)
 end
 
 local function stepWorldBoss(boss: WorldBossRecord, dt: number): boolean
@@ -806,41 +828,7 @@ local function stepWorldBoss(boss: WorldBossRecord, dt: number): boolean
 	local dirty = false
 	local activePlayers = getAllActivePlayers()
 
-	-- 1. Open-world soldiers within range of boss automatically engage it (respecting LoS, range, attackInterval; towers excluded)
-	for _, p in ipairs(activePlayers) do
-		local uid = p.UserId
-		if not isPlayerSessionValid(uid) then
-			continue
-		end
-		for _, s in ipairs(CombatService.GetLivingSoldiersForPlayer(uid)) do
-			if ResourceService.IsInsideAnyPlot(s.pos) then
-				continue
-			end
-			local dist = (boss.pos - s.pos).Magnitude
-			if dist <= s.range + 1.0 then
-				local losOk = if s.range > 10 then CombatService.HasRangedLineOfSight(s.pos, boss.pos, boss.model, s.model) else true
-				if losOk then
-					local rem = (soldierAttackTimers[s.id] or 0) - dt
-					if rem <= 0 then
-						soldierAttackTimers[s.id] = s.attackInterval
-						local ok = WorldBossService.DamageBoss(p, boss.id, boss.spawnGen, s.damage, "Soldier", s.pos, nil)
-						if ok then
-							dirty = true
-							if s.range > 10 and onShotVisualCallback then
-								onShotVisualCallback(s.pos + Vector3.new(0, 2.2, 0), boss.pos + Vector3.new(0, 2.5, 0))
-							end
-						end
-						if not boss.alive then
-							return true
-						end
-					else
-						soldierAttackTimers[s.id] = rem
-					end
-				end
-			end
-		end
-	end
-
+	-- 1. Soldier attacks on WorldBoss are now unified inside CombatService (G9.2-B F02/F07)
 	-- 2. Resolve active telegraphed AoE (GolemQuake: 8 stud radius, 25 dmg, 1.5s pre-warning; never hits inside safe plots)
 	if boss.activeTelegraph then
 		boss.activeTelegraph.remaining -= dt

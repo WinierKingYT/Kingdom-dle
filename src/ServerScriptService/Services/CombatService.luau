@@ -119,7 +119,30 @@ local getKingPosCallback: ((number) -> Vector3?)? = nil
 local onTowerShotCallback: ((Vector3, Vector3) -> ())? = nil
 local onMobKilledCallback: ((Player, { id: string, defId: string }, AttackerContext?) -> ())? = nil
 local sessionValidator: ((number) -> boolean)? = nil
+local worldBossCombatHooks: {
+	getAliveBoss: (string) -> ({ id: string, pos: Vector3, spawnGen: number, model: Model? }?),
+	damageBoss: (Player, string, number?, number, Vector3) -> (boolean, string?, any?),
+}? = nil
 local loopStarted = false
+
+local WORLD_BOSS_TARGET_PREFIX = "WorldBoss:"
+
+local function parseWorldBossTargetId(targetId: string?): string?
+	if type(targetId) == "string" and string.sub(targetId, 1, #WORLD_BOSS_TARGET_PREFIX) == WORLD_BOSS_TARGET_PREFIX then
+		local bossId = string.sub(targetId, #WORLD_BOSS_TARGET_PREFIX + 1)
+		if bossId ~= "" then
+			return bossId
+		end
+	end
+	return nil
+end
+
+function CombatService.SetWorldBossCombatHooks(hooks: {
+	getAliveBoss: (string) -> ({ id: string, pos: Vector3, spawnGen: number, model: Model? }?),
+	damageBoss: (Player, string, number?, number, Vector3) -> (boolean, string?, any?),
+}?)
+	worldBossCombatHooks = hooks
+end
 
 function CombatService.SetSessionValidator(fn: ((number) -> boolean)?)
 	sessionValidator = fn
@@ -1175,8 +1198,17 @@ local function stepCombat(dt: number)
 			elseif s.state == "Marching" then
 				local targetPos = campPos
 				local targetModel: Model? = nil
-				local mobTarget = s.targetId and mobs[s.targetId] or nil
-				if s.targetId and s.targetId ~= "EnemyCamp" then
+				local bossTargetId = parseWorldBossTargetId(s.targetId)
+				local bossTarget: { id: string, pos: Vector3, spawnGen: number, model: Model? }? = nil
+				local mobTarget = if not bossTargetId and s.targetId then mobs[s.targetId] else nil
+				if bossTargetId then
+					bossTarget = worldBossCombatHooks and worldBossCombatHooks.getAliveBoss(bossTargetId) or nil
+					if not bossTarget or bossTarget.spawnGen ~= s.targetGen or ResourceService.IsInsideAnyPlot(bossTarget.pos) then
+						s.state = "Idle"; s.targetId = nil; s.targetGen = nil; s.path = nil; dirty = true; continue
+					end
+					targetPos = bossTarget.pos
+					targetModel = bossTarget.model
+				elseif s.targetId and s.targetId ~= "EnemyCamp" then
 					if not mobTarget or not mobTarget.alive or mobTarget.spawnGen ~= s.targetGen or ResourceService.IsInsideAnyPlot(mobTarget.pos) then
 						s.state = "Idle"; s.targetId = nil; s.targetGen = nil; s.path = nil; dirty = true; continue
 					end
@@ -1187,18 +1219,22 @@ local function stepCombat(dt: number)
 					targetModel = (wf and wf:FindFirstChild("EnemyCamp")) :: Model?
 				end
 				local toTarget = targetPos - s.pos
-				local canEngage = toTarget.Magnitude <= s.range and (not isRangedSoldier(s) or CombatService.HasRangedLineOfSight(s.pos, targetPos, targetModel))
+				local engageRange = if bossTarget then (s.range + 1.0) else s.range
+				local bossSafePlotBlocked = bossTarget ~= nil and ResourceService.IsInsideAnyPlot(s.pos)
+				local canEngage = not bossSafePlotBlocked
+					and toTarget.Magnitude <= engageRange
+					and (not isRangedSoldier(s) or CombatService.HasRangedLineOfSight(s.pos, targetPos, targetModel, s.model))
 				if canEngage then
 					s.path = nil
 					s.state = "Fighting"
-					s.attackTimer = 0.2
+					s.attackTimer = math.min(s.attackTimer, 0.2)
 					faceSoldierToward(s, targetPos)
 					if not s.targetId or s.targetId == "EnemyCamp" then
 						anyFighting = true
 					end
 				else
-					-- Throttled repath for moving mob targets (W4 Section 10)
-					if mobTarget then
+					-- Throttled repath for moving mob/WorldBoss targets (W4 Section 10 / G9.2-B)
+					if mobTarget or bossTarget then
 						s.repathTimer -= dt
 						if s.unreachableRetryTimer > 0 then
 							s.unreachableRetryTimer -= dt
@@ -1217,7 +1253,7 @@ local function stepCombat(dt: number)
 					end
 					local arrived, blocked = stepSoldierMove(s, targetPos, dt)
 					if blocked then
-						if mobTarget then
+						if mobTarget or bossTarget then
 							s.path = nil
 							s.unreachableRetryTimer = cg.UNREACHABLE_RETRY_INTERVAL
 						else
@@ -1225,11 +1261,53 @@ local function stepCombat(dt: number)
 							s.path = nil
 							dirty = true
 						end
-					elseif arrived and (targetPos - s.pos).Magnitude > s.range then
+					elseif arrived and (targetPos - s.pos).Magnitude > engageRange then
 						s.path = nil
 					end
 				end
 			elseif s.state == "Fighting" then
+				local bossTargetId = parseWorldBossTargetId(s.targetId)
+				if bossTargetId then
+					-- G9.2-B F02/F07: Unified WorldBoss soldier attack inside CombatService (single attackTimer, LoS, no normal mob loot)
+					local bossTarget = worldBossCombatHooks and worldBossCombatHooks.getAliveBoss(bossTargetId) or nil
+					if not bossTarget or bossTarget.spawnGen ~= s.targetGen or ResourceService.IsInsideAnyPlot(bossTarget.pos) then
+						s.state = "Idle"; s.targetId = nil; s.targetGen = nil; s.path = nil; dirty = true; continue
+					end
+					if ResourceService.IsInsideAnyPlot(s.pos) or (bossTarget.pos - s.pos).Magnitude > s.range + 1.5 then
+						s.path = nil
+						s.repathTimer = 0
+						s.state = "Marching"
+						continue
+					end
+					s.attackTimer -= dt
+					if s.attackTimer <= 0 then
+						if ResourceService.IsInsideAnyPlot(s.pos) or (bossTarget.pos - s.pos).Magnitude > s.range + 1.0 then
+							s.path = nil
+							s.repathTimer = 0
+							s.state = "Marching"
+							continue
+						end
+						if isRangedSoldier(s) and not CombatService.HasRangedLineOfSight(s.pos, bossTarget.pos, bossTarget.model, s.model) then
+							s.path = nil
+							s.repathTimer = 0
+							s.state = "Marching"
+							continue
+						end
+						s.attackTimer = s.attackInterval
+						faceSoldierToward(s, bossTarget.pos)
+						local okHit, _, hitInfo = (worldBossCombatHooks :: any).damageBoss(ownerRef, bossTarget.id, s.targetGen, s.damage, s.pos)
+						if okHit then
+							if isRangedSoldier(s) and onTowerShotCallback then
+								onTowerShotCallback(s.pos + Vector3.new(0, 2.2, 0), bossTarget.pos + Vector3.new(0, 2.5, 0))
+							end
+							if type(hitInfo) == "table" and hitInfo.killed then
+								s.state = "Idle"; s.targetId = nil; s.targetGen = nil; s.path = nil
+							end
+						end
+						dirty = true
+					end
+					continue
+				end
 				local mobTarget = s.targetId and mobs[s.targetId] or nil
 				if s.targetId and s.targetId ~= "EnemyCamp" then
 					local isGuardAuto = (s.autoEnabled and guardAnchorPos ~= nil)
@@ -2517,6 +2595,44 @@ function CombatService.IssueCommand(
 			soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
 			soldier.state = "Marching"
 			return true, nil
+		elseif parseWorldBossTargetId(targetId) then
+			local bossId = parseWorldBossTargetId(targetId) :: string
+			local boss = worldBossCombatHooks and worldBossCombatHooks.getAliveBoss(bossId) or nil
+			if not boss then
+				return false, "Dünya bossu şu anda hayatta değil veya devre dışı"
+			end
+			if ResourceService.IsInsideAnyPlot(boss.pos) then
+				return false, "Güvenli köy sınırındaki hedefe saldırılamaz"
+			end
+			local inRangedDirect = not ResourceService.IsInsideAnyPlot(soldier.pos)
+				and isRangedSoldier(soldier)
+				and (boss.pos - soldier.pos).Magnitude <= soldier.range + 1.0
+				and CombatService.HasRangedLineOfSight(soldier.pos, boss.pos, boss.model, soldier.model)
+			local path, ok
+			if not inRangedDirect then
+				path, ok = NavigationService.ComputePath(soldier.pos, boss.pos)
+				if not ok or not path then
+					return false, "Dünya bossuna giden yol kapalı"
+				end
+			end
+			soldier.targetId = WORLD_BOSS_TARGET_PREFIX .. boss.id
+			soldier.targetGen = boss.spawnGen
+			soldier.lastTargetPos = boss.pos
+			soldier.repathTimer = Config.CAMP_GUARD.REPATH_INTERVAL
+			soldier.unreachableRetryTimer = 0
+			soldier.moveTargetPos = nil
+			soldier.path = path
+			soldier.pathIndex = 1
+			soldier.pathNavVersion = NavigationService.GetVersion()
+			soldier.activeOrder = commandType
+			soldier.orderSource = cmdSource
+			soldier.autoEnabled = (cmdSource == UnitCommands.Source.Auto)
+			soldier.state = if inRangedDirect then "Fighting" else "Marching"
+			if inRangedDirect then
+				soldier.attackTimer = math.min(soldier.attackTimer, 0.2)
+				faceSoldierToward(soldier, boss.pos)
+			end
+			return true, nil
 		else
 			local mob = type(targetId) == "string" and mobs[targetId] or nil
 			if not mob or not mob.alive then
@@ -2600,7 +2716,7 @@ function CombatService.GetLivingSoldiersInRadius(centerPos: Vector3, radius: num
 			continue
 		end
 		for _, s in ipairs(list) do
-			if s.hp > 0 then
+			if s.hp > 0 and not ResourceService.IsInsideAnyPlot(s.pos) then
 				local flatDist = Vector3.new(s.pos.X - centerPos.X, 0, s.pos.Z - centerPos.Z).Magnitude
 				if flatDist <= radius then
 					if not byUser[userId] then
@@ -2614,14 +2730,34 @@ function CombatService.GetLivingSoldiersInRadius(centerPos: Vector3, radius: num
 	return byUser
 end
 
-function CombatService.GetAssignedTerritoryGuardCount(userId: number, territoryId: string): number
+-- G9.2-B F03: Validates active session, living state, exclusive territory guard assignment, and when centerPos is provided, physical presence inside radius & outside safe plots
+function CombatService.GetAssignedTerritoryGuardCount(
+	userId: number,
+	territoryId: string,
+	centerPos: Vector3?,
+	maxRadius: number?
+): number
+	if not isOwnerSessionValid({ UserId = userId }) then
+		return 0
+	end
 	local list = playerSoldiers[userId]
 	if not list then
 		return 0
 	end
+	local defaultRadius = (Config.TERRITORY_RULES and Config.TERRITORY_RULES.GUARD_RADIUS) or 20
 	local count = 0
 	for _, s in ipairs(list) do
 		if s.hp > 0 and s.assignedTerritoryId == territoryId and s.assignedGuardCampId == nil then
+			if centerPos ~= nil then
+				if ResourceService.IsInsideAnyPlot(s.pos) then
+					continue
+				end
+				local radius = maxRadius or s.guardRadius or defaultRadius
+				local flatDist = Vector3.new(s.pos.X - centerPos.X, 0, s.pos.Z - centerPos.Z).Magnitude
+				if flatDist > radius then
+					continue
+				end
+			end
 			count += 1
 		end
 	end
@@ -2784,13 +2920,63 @@ function CombatService.SendSoldiersToPoint(player: Player, targetPos: Vector3, s
 		elseif s.assignedGuardCampId ~= nil or s.assignedTerritoryId ~= nil then
 			continue
 		end
-		local ok = CombatService.IssueCommand(player, s.id, UnitCommands.Type.Move, { targetPos = targetPos }, UnitCommands.Source.Manual)
+		local ok = CombatService.IssueCommand(player, s.id, UnitCommands.Type.Move, { position = targetPos }, UnitCommands.Source.Manual)
 		if ok then
 			applied += 1
 		end
 	end
 	if applied == 0 then
 		return false, "Bölgeye gönderilebilecek uygun asker yok", 0
+	end
+	return true, nil, applied
+end
+
+-- G9.2-B F02: Unified WorldBoss soldier command (never pulls camp/territory guards; uses CombatService single attack/cooldown loop)
+function CombatService.CommandSoldiersAttackWorldBoss(player: Player, bossId: string, soldierIds: { string }?): (boolean, string?, number)
+	if not isOwnerSessionValid(player) then
+		return false, "Aktif oturum gerekli", 0
+	end
+	local list = playerSoldiers[player.UserId]
+	if not list or #list == 0 then
+		return false, "Gönderilebilecek asker yok", 0
+	end
+	local wanted: { [string]: boolean }? = nil
+	if type(soldierIds) == "table" and #soldierIds > 0 then
+		wanted = {}
+		for _, id in ipairs(soldierIds) do
+			if type(id) == "string" then
+				wanted[id] = true
+			end
+		end
+	end
+	local applied = 0
+	local skippedGuards = 0
+	local lastErr: string? = nil
+	for _, s in ipairs(list) do
+		if s.hp <= 0 then
+			continue
+		end
+		if wanted and not wanted[s.id] then
+			continue
+		end
+		if s.assignedGuardCampId ~= nil or s.assignedTerritoryId ~= nil then
+			skippedGuards += 1
+			continue
+		end
+		local ok, err = CombatService.IssueCommand(player, s.id, UnitCommands.Type.Attack, {
+			targetId = WORLD_BOSS_TARGET_PREFIX .. bossId,
+		}, UnitCommands.Source.Manual)
+		if ok then
+			applied += 1
+		elseif err then
+			lastErr = err
+		end
+	end
+	if applied == 0 then
+		if skippedGuards > 0 then
+			return false, "Kamp veya bölge muhafızları dünya bossuna gönderilemez; önce muhafızlıktan ayır", 0
+		end
+		return false, lastErr or "Dünya bossuna gönderilebilecek uygun asker yok", 0
 	end
 	return true, nil, applied
 end

@@ -499,7 +499,8 @@ local function stepTerritory(t: TerritoryRecord, dt: number): boolean
 			return true
 		end
 
-		local assignedGuards = CombatService.GetAssignedTerritoryGuardCount(ownerId, t.TerritoryId)
+		local guardCheckRadius = rules.GUARD_RADIUS or t.CaptureRadius
+		local assignedGuards = CombatService.GetAssignedTerritoryGuardCount(ownerId, t.TerritoryId, t.WorldPosition, guardCheckRadius)
 		local inRadius = CombatService.GetLivingSoldiersInRadius(t.WorldPosition, t.CaptureRadius)
 		local otherEligible = false
 		for uid, sIds in pairs(inRadius) do
@@ -712,7 +713,8 @@ function TerritoryService.GetSummary(player: Player)
 	for _, tid in ipairs(orderedIds) do
 		local t = territories[tid]
 		if t then
-			local ownGuards = if t.OwnerUserId then CombatService.GetAssignedTerritoryGuardCount(t.OwnerUserId, t.TerritoryId) else 0
+			local guardCheckRadius = rules.GUARD_RADIUS or t.CaptureRadius
+			local ownGuards = if t.OwnerUserId then CombatService.GetAssignedTerritoryGuardCount(t.OwnerUserId, t.TerritoryId, t.WorldPosition, guardCheckRadius) else 0
 			table.insert(list, {
 				territoryId = t.TerritoryId,
 				territoryType = t.TerritoryType,

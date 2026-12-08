@@ -57,6 +57,10 @@ export type PlayerComparisonRow = {
 	duelWins: number,
 	duelLosses: number,
 	duelDraws: number,
+	arenaWins: number,
+	arenaLosses: number,
+	arenaDraws: number,
+	arenaMatchesPlayed: number,
 	popUsed: number,
 	popCap: number,
 }
@@ -85,6 +89,7 @@ local VALID_SORT_CATEGORIES: { [string]: string } = {
 	highestTowerFloor = "highestTowerFloor",
 	controlledTerritories = "controlledTerritories",
 	duelWins = "duelWins",
+	arenaWins = "arenaWins",
 }
 
 local function nowSec(): number
@@ -265,6 +270,7 @@ function SocialService.GetPlayerSummary(player: any): PlayerComparisonRow?
 	local passive = PassiveIncomeService.GetRateSummary(player)
 	local highestFloor = PlayerStateService.GetHighestTowerFloor(player)
 	local duelStats = PlayerStateService.GetDuelStats(player)
+	local arenaStats = PlayerStateService.GetArenaStats(player)
 	local controlledTerritories = if territoryCountProvider then territoryCountProvider(player.UserId) else 0
 
 	return {
@@ -287,6 +293,10 @@ function SocialService.GetPlayerSummary(player: any): PlayerComparisonRow?
 		duelWins = duelStats.wins,
 		duelLosses = duelStats.losses,
 		duelDraws = duelStats.draws,
+		arenaWins = arenaStats.arenaWins,
+		arenaLosses = arenaStats.arenaLosses,
+		arenaDraws = arenaStats.arenaDraws,
+		arenaMatchesPlayed = arenaStats.arenaMatchesPlayed,
 		popUsed = UnitService.GetPopulationUsed(player),
 		popCap = BuildingService.GetPopulationCapacity(player),
 	}
@@ -556,6 +566,7 @@ function SocialService.GetSummary(player: Player, sortCategory: any?)
 		incomingInvites = invites.incoming,
 		outgoingInvites = invites.outgoing,
 		duelStats = PlayerStateService.GetDuelStats(player),
+		arenaStats = PlayerStateService.GetArenaStats(player),
 		inviteTimeoutSec = (Config.SOCIAL and Config.SOCIAL.DUEL_INVITE_TIMEOUT) or 30,
 	}
 end

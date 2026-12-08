@@ -33,6 +33,13 @@ export type DuelStats = {
 	draws: number,
 }
 
+export type ArenaStats = {
+	arenaWins: number,
+	arenaLosses: number,
+	arenaDraws: number,
+	arenaMatchesPlayed: number,
+}
+
 export type PersistentProfile = {
 	mergeCount: number,
 	playerLevel: number,
@@ -43,6 +50,7 @@ export type PersistentProfile = {
 	recentDuelIds: { string }, -- G9.2-A F09: Separated from economic reward dedup ring
 	encounterCooldowns: { [string]: number },
 	duelStats: DuelStats,
+	arenaStats: ArenaStats, -- G9.4-C: Separate CollectionArena competitive stats (zero economic rewards)
 	permanentUnlocks: { [string]: boolean },
 }
 
@@ -133,6 +141,29 @@ local function sanitizeDuelStats(raw: any): DuelStats
 		wins = nonNegInt(raw.wins),
 		losses = nonNegInt(raw.losses),
 		draws = nonNegInt(raw.draws),
+	}
+end
+
+local function sanitizeArenaStats(raw: any): ArenaStats
+	if type(raw) ~= "table" then
+		return { arenaWins = 0, arenaLosses = 0, arenaDraws = 0, arenaMatchesPlayed = 0 }
+	end
+	local function nonNegInt(v: any): number
+		local n = tonumber(v)
+		if not n or n ~= n or math.abs(n) == math.huge or n < 0 then
+			return 0
+		end
+		return math.floor(n)
+	end
+	local w = nonNegInt(raw.arenaWins)
+	local l = nonNegInt(raw.arenaLosses)
+	local d = nonNegInt(raw.arenaDraws)
+	local mp = math.max(nonNegInt(raw.arenaMatchesPlayed), w + l + d)
+	return {
+		arenaWins = w,
+		arenaLosses = l,
+		arenaDraws = d,
+		arenaMatchesPlayed = mp,
 	}
 end
 
@@ -246,6 +277,7 @@ local function ensureProfileDefaults(prof: any)
 	prof.recentDuelIds = normalizeRecentDuelIds(prof.recentDuelIds)
 	prof.encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns)
 	prof.duelStats = sanitizeDuelStats(prof.duelStats)
+	prof.arenaStats = sanitizeArenaStats(prof.arenaStats)
 	if type(prof.permanentUnlocks) ~= "table" then
 		prof.permanentUnlocks = {}
 	end
@@ -534,7 +566,20 @@ function PlayerStateService.GetDuelStats(player: Player): DuelStats
 	return sanitizeDuelStats(prof and prof.duelStats or nil)
 end
 
-function PlayerStateService.HasProcessedDuelId(player: Player, duelRunId: string): boolean
+-- G9.4-C Backward-compatible persistent CollectionArena competitive statistics (zero economic payout)
+function PlayerStateService.GetArenaStats(player: Player): ArenaStats
+	local prof = persistentProfiles[player.UserId]
+	return sanitizeArenaStats(prof and prof.arenaStats or nil)
+end
+
+local function makeModeScopedDuelKey(duelRunId: string, gameMode: string?): string
+	if type(gameMode) == "string" and gameMode ~= "" then
+		return gameMode .. ":" .. duelRunId
+	end
+	return duelRunId
+end
+
+function PlayerStateService.HasProcessedDuelId(player: Player, duelRunId: string, gameMode: string?): boolean
 	if type(duelRunId) ~= "string" or duelRunId == "" then
 		return false
 	end
@@ -542,19 +587,27 @@ function PlayerStateService.HasProcessedDuelId(player: Player, duelRunId: string
 	if not prof or type(prof.recentDuelIds) ~= "table" then
 		return false
 	end
+	local scoped = if type(gameMode) == "string" and gameMode ~= "" then makeModeScopedDuelKey(duelRunId, gameMode) else nil
 	for _, oldId in ipairs(prof.recentDuelIds) do
-		if oldId == duelRunId then
-			return true
+		if scoped then
+			if oldId == scoped or oldId == duelRunId then
+				return true
+			end
+		else
+			if oldId == duelRunId or oldId == ("ArmyDuel:" .. duelRunId) or oldId == ("CollectionArena:" .. duelRunId) then
+				return true
+			end
 		end
 	end
 	return false
 end
 
-function PlayerStateService.RecordProcessedDuelId(player: Player, duelRunId: string): boolean
+function PlayerStateService.RecordProcessedDuelId(player: Player, duelRunId: string, gameMode: string?): boolean
 	if not PlayerStateService.IsSessionActive(player) or PlayerStateService.IsTransitionUnknown(player) then
 		return false
 	end
-	if type(duelRunId) ~= "string" or duelRunId == "" or #duelRunId > 80 then
+	local key = makeModeScopedDuelKey(duelRunId, gameMode)
+	if type(duelRunId) ~= "string" or duelRunId == "" or #key > 96 then
 		return false
 	end
 	local prof = persistentProfiles[player.UserId]
@@ -563,18 +616,19 @@ function PlayerStateService.RecordProcessedDuelId(player: Player, duelRunId: str
 	end
 	prof.recentDuelIds = prof.recentDuelIds or {}
 	for _, oldId in ipairs(prof.recentDuelIds) do
-		if oldId == duelRunId then
+		if oldId == key or oldId == duelRunId then
 			return false
 		end
 	end
-	table.insert(prof.recentDuelIds, duelRunId)
+	table.insert(prof.recentDuelIds, key)
 	while #prof.recentDuelIds > MAX_RECENT_DUEL_IDS do
 		table.remove(prof.recentDuelIds, 1)
 	end
 	return true
 end
 
-function PlayerStateService.RecordDuelResult(player: Player, duelRunId: string, outcome: string): boolean
+-- G9.4-C Record CollectionArena match result strictly once via mode-scoped recentDuelIds (NEVER writes to recentRewardIds)
+function PlayerStateService.RecordArenaResult(player: Player, duelRunId: string, outcome: string): boolean
 	if type(duelRunId) ~= "string" or duelRunId == "" then
 		return false
 	end
@@ -585,11 +639,44 @@ function PlayerStateService.RecordDuelResult(player: Player, duelRunId: string, 
 	if not prof then
 		return false
 	end
-	-- G9.2-A F09: Strictly isolated from economic recentRewardIds ring (32 duels NEVER evict Encounter/WorldBoss rewards)
-	if PlayerStateService.HasProcessedDuelId(player, duelRunId) then
+	if PlayerStateService.HasProcessedDuelId(player, duelRunId, "CollectionArena") then
 		return false
 	end
-	if not PlayerStateService.RecordProcessedDuelId(player, duelRunId) then
+	if not PlayerStateService.RecordProcessedDuelId(player, duelRunId, "CollectionArena") then
+		return false
+	end
+	prof.arenaStats = sanitizeArenaStats(prof.arenaStats)
+	if outcome == "Win" then
+		prof.arenaStats.arenaWins += 1
+	elseif outcome == "Loss" then
+		prof.arenaStats.arenaLosses += 1
+	elseif outcome == "Draw" then
+		prof.arenaStats.arenaDraws += 1
+	end
+	prof.arenaStats.arenaMatchesPlayed += 1
+	return true
+end
+
+function PlayerStateService.RecordDuelResult(player: Player, duelRunId: string, outcome: string, gameMode: string?): boolean
+	if gameMode == "CollectionArena" then
+		return PlayerStateService.RecordArenaResult(player, duelRunId, outcome)
+	end
+	if type(duelRunId) ~= "string" or duelRunId == "" then
+		return false
+	end
+	if outcome ~= "Win" and outcome ~= "Loss" and outcome ~= "Draw" then
+		return false
+	end
+	local prof = persistentProfiles[player.UserId]
+	if not prof then
+		return false
+	end
+	local modeTag = if type(gameMode) == "string" and gameMode ~= "" then gameMode else "ArmyDuel"
+	-- G9.2-A F09 / G9.4-C: Strictly isolated from economic recentRewardIds ring and bound to gameMode
+	if PlayerStateService.HasProcessedDuelId(player, duelRunId, modeTag) then
+		return false
+	end
+	if not PlayerStateService.RecordProcessedDuelId(player, duelRunId, modeTag) then
 		return false
 	end
 	prof.duelStats = sanitizeDuelStats(prof.duelStats)
@@ -738,7 +825,10 @@ function PlayerStateService.AddPlayerXP(player: Player, amount: number, _source:
 			highestTowerFloor = 0,
 			encounterFirstClears = {},
 			recentRewardIds = {},
+			recentDuelIds = {},
 			encounterCooldowns = {},
+			duelStats = { wins = 0, losses = 0, draws = 0 },
+			arenaStats = { arenaWins = 0, arenaLosses = 0, arenaDraws = 0, arenaMatchesPlayed = 0 },
 			permanentUnlocks = {},
 		}
 		persistentProfiles[userId] = prof
@@ -827,6 +917,7 @@ function PlayerStateService.GetPersistentProfile(player: Player): PersistentProf
 			recentDuelIds = {},
 			encounterCooldowns = {},
 			duelStats = { wins = 0, losses = 0, draws = 0 },
+			arenaStats = { arenaWins = 0, arenaLosses = 0, arenaDraws = 0, arenaMatchesPlayed = 0 },
 			permanentUnlocks = {},
 		}
 	end
@@ -844,6 +935,7 @@ function PlayerStateService.GetPersistentProfile(player: Player): PersistentProf
 		recentDuelIds = normalizeRecentDuelIds(prof.recentDuelIds),
 		encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
 		duelStats = sanitizeDuelStats(prof.duelStats),
+		arenaStats = sanitizeArenaStats(prof.arenaStats),
 		permanentUnlocks = unlocksCopy,
 	}
 end
@@ -1049,6 +1141,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 					recentDuelIds = normalizeRecentDuelIds(prof.recentDuelIds),
 					encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
 					duelStats = sanitizeDuelStats(prof.duelStats),
+					arenaStats = sanitizeArenaStats(prof.arenaStats),
 					permanentUnlocks = deepCopy(prof.permanentUnlocks),
 				}
 				local offlineGain = computedOfflineGain or { seconds = 0, Wood = 0, Stone = 0, Food = 0 }
@@ -1082,6 +1175,7 @@ function PlayerStateService.LoadPlayer(player: Player, maxRetries: number?): (st
 					recentDuelIds = normalizeRecentDuelIds(prof.recentDuelIds),
 					encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
 					duelStats = sanitizeDuelStats(prof.duelStats),
+					arenaStats = sanitizeArenaStats(prof.arenaStats),
 					permanentUnlocks = deepCopy(prof.permanentUnlocks),
 				}
 				local newCivId = "Civ_" .. HttpService:GenerateGUID(false)
@@ -1186,6 +1280,7 @@ local function buildPersistentProfilePayload(player: Player)
 		recentDuelIds = {},
 		encounterCooldowns = {},
 		duelStats = { wins = 0, losses = 0, draws = 0 },
+		arenaStats = { arenaWins = 0, arenaLosses = 0, arenaDraws = 0, arenaMatchesPlayed = 0 },
 		permanentUnlocks = {},
 	}
 	return {
@@ -1198,6 +1293,7 @@ local function buildPersistentProfilePayload(player: Player)
 		recentDuelIds = normalizeRecentDuelIds(prof.recentDuelIds),
 		encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
 		duelStats = sanitizeDuelStats(prof.duelStats),
+		arenaStats = sanitizeArenaStats(prof.arenaStats),
 		rng = RNGService.Serialize(player) or defaultRNGData(),
 		permanentUnlocks = deepCopy(prof.permanentUnlocks),
 	}
@@ -1618,6 +1714,7 @@ function PlayerStateService.SyncFromAuthoritativeRecord(player: Player, record: 
 		recentDuelIds = normalizeRecentDuelIds(prof.recentDuelIds),
 		encounterCooldowns = sanitizeEncounterCooldowns(prof.encounterCooldowns),
 		duelStats = sanitizeDuelStats(prof.duelStats),
+		arenaStats = sanitizeArenaStats(prof.arenaStats),
 		permanentUnlocks = deepCopy(prof.permanentUnlocks),
 	}
 	activeCivMeta[userId] = {

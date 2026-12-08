@@ -46,6 +46,7 @@ export type DuelUnit = {
 }
 
 export type DuelResult = {
+	gameMode: string,
 	outcome: string, -- "Win" | "Draw" | "Forfeit" | "Cancelled"
 	winnerUserId: number?,
 	loserUserId: number?,
@@ -456,6 +457,7 @@ local function finalizeDuel(run: DuelRun, finalState: string, outcome: string, w
 	run.State = finalState
 	run.EndTime = os.clock()
 	run.Result = {
+		gameMode = run.GameMode,
 		outcome = outcome,
 		winnerUserId = winnerUserId,
 		loserUserId = loserUserId,
@@ -464,24 +466,32 @@ local function finalizeDuel(run: DuelRun, finalState: string, outcome: string, w
 		durationSec = math.round(run.ElapsedSec * 10) / 10,
 	}
 
-	-- Record ONLY persistent win/loss/draw stats (strictly once per DuelRunId; ZERO economic payout; cancelled duels record nothing)
+	-- Record ONLY persistent win/loss/draw stats (strictly once per GameMode+DuelRunId; ZERO economic payout; cancelled matches record nothing — G9.4-C)
 	if not run.ResultRecorded and finalState == "Completed" then
 		run.ResultRecorded = true
+		local mode = run.GameMode or "ArmyDuel"
+		local function recordForPlayer(p: any, resTag: string)
+			if mode == "CollectionArena" then
+				PlayerStateService.RecordArenaResult(p, run.DuelRunId, resTag)
+			else
+				PlayerStateService.RecordDuelResult(p, run.DuelRunId, resTag, mode)
+			end
+		end
 		if outcome == "Draw" then
 			for _, uid in ipairs(run.Participants) do
 				local p = findPlayer(uid)
 				if p then
-					PlayerStateService.RecordDuelResult(p, run.DuelRunId, "Draw")
+					recordForPlayer(p, "Draw")
 				end
 			end
 		elseif winnerUserId and loserUserId then
 			local wP = findPlayer(winnerUserId)
 			local lP = findPlayer(loserUserId)
 			if wP then
-				PlayerStateService.RecordDuelResult(wP, run.DuelRunId, "Win")
+				recordForPlayer(wP, "Win")
 			end
 			if lP then
-				PlayerStateService.RecordDuelResult(lP, run.DuelRunId, "Loss")
+				recordForPlayer(lP, "Loss")
 			end
 		end
 	end
@@ -507,6 +517,7 @@ local function finalizeDuel(run: DuelRun, finalState: string, outcome: string, w
 		end
 		lastOutcomeByUser[uid] = {
 			duelRunId = run.DuelRunId,
+			gameMode = run.GameMode,
 			state = finalState,
 			result = run.Result,
 			endedAt = os.time(),
@@ -1303,6 +1314,7 @@ function DuelService.GetSummary(player: Player)
 		active = activeDto,
 		lastOutcome = lastOutcomeByUser[uid],
 		stats = PlayerStateService.GetDuelStats(player),
+		arenaStats = PlayerStateService.GetArenaStats(player),
 	}
 end
 

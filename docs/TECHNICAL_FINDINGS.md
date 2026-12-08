@@ -1,28 +1,30 @@
 # Idle Kingdoms — Teknik Bulgular ve Öncelikli Kusur Listesi (`TECHNICAL_FINDINGS.md`)
 
-**Referans Commit:** `cdf2513` · **Yöntem:** Doğrudan kaynak kodu incelemesi ve statik denetim (`scratch/g9_static_audit.py`).  
+**Son Güncelleme:** 2026-12-08 (G9.2 Teknik Onarımları tamamlandı; canlı Luau çalışma zamanı doğrulaması `RunG9VerifySuite` ile `TEST_BACKLOG.md`'de bekliyor).  
+**Referans Commit:** `a8ab840` → **G9.2 Onarım Serisi (`581f3b1`, `9a661e0`, `f6921f5`, `3c322de`)** · **Yöntem:** Doğrudan kaynak kodu onarımı + Rojo derleme + statik denetim (`scratch/g9_repair_verify.py`).  
+**Durum Sınıfları:** `Fixed (Kod Onarıldı — RuntimeVerificationPending)` | `Partial (Sınır Korunuyor)` | `Deferred (P3 / Düşük Risk)`  
 **Öncelikler:** `P0` (Veri kaybı / çoğaltma / kritik güvenlik / temel ilerleme engeli) · `P1` (Önemli mekanik hatası veya eksik entegrasyon) · `P2` (Denge, bellek/kullanılabilirlik veya ikincil kusur) · `P3` (Gelecek iyileştirme).
 
 ---
 
-## 1. Özet Tablo
+## 1. Özet Tablo (G9.2 Sonrası Durum)
 
-| FindingId | Tür | Öncelik | İlgili MechanicId | Başlık |
-|---|---|---|---|---|
-| **F01** | **Kanıtlanmış Kod Kusuru** | **P0** | `MECH-037` | Dünya bossu `rewardId` sunucular arası çakışma (`spawnGen = 1`) → geçerli ödülün yanlışlıkla reddi |
-| **F05** | **Kanıtlanmış Mimari Risk & Boşluk** | **P0 / P1** | `MECH-031`, `MECH-032`, `MECH-037`, `MECH-038` | G6.4 & G8.3 ödül kalıcılığı (çökme penceresi, pending retry eksikliği, WorldBoss-Merge yarışı, paylaşılan 32'lik `recentRewardIds` taşması) |
-| **F02** | **Kanıtlanmış Kod Kusuru** | **P1** | `MECH-037`, `MECH-026`, `MECH-027` | Dünya bossu asker döngüsü `CombatService`'ten kopuk: çift saldırı, `HoldPosition`/muhafızlık ihlali, atamasız angajman |
-| **F03** | **Kanıtlanmış Kod Kusuru** | **P1** | `MECH-035`, `MECH-026` | `GetAssignedTerritoryGuardCount` fiziksel mesafe kontrolü yapmıyor → güvenli köydeki askerle süresiz bölge tutma |
-| **F06** | **Kanıtlanmış Kod Kusuru (Kısmi Kaçak)** | **P1** | `MECH-034`, `MECH-036`, `MECH-037`, `MECH-039` | 7/7 prod bayrağı `false` ancak `SendDuelInvite` ön-kapısız (`F06-A`) ve `StoneGolem` kapalıyken 3D spawn oluyor (`F06-B`) |
-| **F08** | **Kanıtlanmış Kod Kusuru** | **P1** | `MECH-001`, `MECH-012`, `MECH-026` | `OnSessionLost` `UnitService`/`CombatService` freeze etmiyor |
-| **F09** | **Kanıtlanmış Kod Kusuru** | **P1** | `MECH-001`, `MECH-036`, `MECH-037` | `RecordDuelResult` aynı `32`'lik `recentRewardIds` halkasını paylaşıyor → Düello/Encounter/Boss dedup taşması |
-| **F04** | **Kanıtlanmış Kod Kusuru** | **P2** | `MECH-017` | `ProductionService.deliveredJobIds` sınırsız bellek büyümesi |
-| **F07** | **Kanıtlanmış Kod Kusuru** | **P2** | `MECH-037` | `WorldBossService.soldierAttackTimers` ölen asker / ayrılan oyuncu temizliği eksik |
-| **F11** | **Kanıtlanmış Eksik Bağlantı** | **P2** | `MECH-016`, `MECH-038` | `WorldSessionService` resetinde `TradeService.CleanupPlayer` çağrılmıyor |
-| **F12** | **Potansiyel Risk / Tutarsızlık** | **P2** | `MECH-022`, `MECH-031` | `EquipItem` güvenli köy kontrolü yapmıyor; `KingMoveInput` `IsInitialized`/`IsTransitionUnknown` kontrol etmiyor |
-| **F10** | **Kanıtlanmış Küçük Tutarsızlık** | **P3** | `MECH-024`, `MECH-025` | `PlayerStateService.ensureProfileDefaults` M2/M3 standartlarını eksik listeliyor (`RNGService.InitPlayer` telafi ediyor) |
+| FindingId | Tür | Öncelik | İlgili MechanicId | Durum (`G9.2`) | Başlık & Onarım Özeti |
+|---|---|---|---|---|---|
+| **F01** | **Kanıtlanmış Kod Kusuru** | **P0** | `MECH-037` | **Fixed · `RuntimeVerificationPending`** (`581f3b1`) | `WorldBossService` her spawn/respawn için GUID tabanlı `bossSpawnId` üretir; `rewardId = WorldBoss:<bossSpawnId>:<uid>`. |
+| **F05** | **Mimari Risk & Boşluk** | **P0 / P1** | `MECH-031`, `MECH-032`, `MECH-037`, `MECH-038` | **Partial (Kod Koruması Eklendi) · `RuntimeVerificationPending`** (`581f3b1`) | `settlementInProgress` kilidi + `WorldSessionService.AddActiveActivityChecker` + `IsSaveInProgress` geçiş reddi + `AddOnSaveSucceededListener` (`ReconcilePendingRewards`) eklendi. **Ani sunucu çökme penceresi** mimari sınır olarak korunur (`ALLOW_ENCOUNTERS_IN_PROD`/`ALLOW_WORLD_BOSSES_IN_PROD = false`). |
+| **F02** | **Kanıtlanmış Kod Kusuru** | **P1** | `MECH-037`, `MECH-026`, `MECH-027` | **Fixed · `RuntimeVerificationPending`** (`9a661e0`) | Asker Dünya Bossu savaşı `CombatService` tek `attackTimer` + `"WorldBoss:<bossId>"` hedef hattına taşındı; `Stop`/`HoldPosition` ve kamp/bölge muhafızları korunur; normal mob ganimeti tetiklenmez. |
+| **F03** | **Kanıtlanmış Kod Kusuru** | **P1** | `MECH-035`, `MECH-026` | **Fixed · `RuntimeVerificationPending`** (`9a661e0`) | `CombatService.GetAssignedTerritoryGuardCount` aktif oturum + `not IsInsideAnyPlot` + fiziksel yarıçap (`flatDist <= guardRadius`) doğrular (`TerritoryService` güncellendi). |
+| **F06** | **Kanıtlanmış Kod Kusuru** | **P1** | `MECH-034`, `MECH-036`, `MECH-037`, `MECH-039` | **Fixed · `RuntimeVerificationPending`** (`f6921f5`) | `7/7` prod bayrağı `false`; `SocialService.SetPvPAllowedProvider(DuelService.IsPvPAllowed)` ile `SendDuelInvite`/`AcceptDuelInvite` ön-kapılı; `WorldBossService.Init` kapalıyken 3D model spawn etmez & `GetSummary` `boss = nil` döner. |
+| **F08** | **Kanıtlanmış Kod Kusuru** | **P1** | `MECH-001`, `MECH-012`, `MECH-026` | **Fixed · `RuntimeVerificationPending`** (`f6921f5`) | `KingService.SetPlayerFrozen` eklendi; `OnSessionLost` ve `TransitionUnknown` yalnızca ilgili oyuncunun tüm 10 servisini dondurur/temizler; diğer oyuncular etkilenmez. |
+| **F09** | **Kanıtlanmış Kod Kusuru** | **P1** | `MECH-001`, `MECH-036`, `MECH-037` | **Fixed · `RuntimeVerificationPending`** (`581f3b1`) | `PlayerStateService` ayrı `recentDuelIds` (`MAX_RECENT_DUEL_IDS = 32`) halkasına geçirildi; `RecordDuelResult` ekonomik `recentRewardIds` halkasını taşırıp bozamaz. |
+| **F04** | **Kanıtlanmış Kod Kusuru** | **P2** | `MECH-017` | **Fixed · `RuntimeVerificationPending`** (`3c322de`) | `ProductionService` sınırsız `deliveredJobIds` yerine `MAX_DELIVERED_JOB_IDS = 64` FIFO halka + bina bazlı `lastDeliveredJobId`/`jobSeq` kullanır (`OutputPending` korunur; 24 sa AFK belleği `6075 KB → 7.5 KB`). |
+| **F07** | **Kanıtlanmış Kod Kusuru** | **P2** | `MECH-037` | **Fixed · `RuntimeVerificationPending`** (`9a661e0`) | `WorldBossService.soldierAttackTimers` tablosu tamamen kaldırıldı (`F02` ile birleştirildi). |
+| **F11** | **Kanıtlanmış Eksik Bağlantı** | **P2** | `MECH-016`, `MECH-038` | **Fixed · `RuntimeVerificationPending`** (`3c322de`) | `WorldSessionService.AddOnCivilizationChangedListener(TradeService.CleanupPlayer)` bağlandı; bayat `expectedSourceCivId` hâlâ dedup öncesi reddedilir. |
+| **F12** | **Potansiyel Risk / Tutarsızlık** | **P2** | `MECH-022`, `MECH-031` | **Fixed · `RuntimeVerificationPending`** (`3c322de`) | `EquipItem`/`EquipKing` Encounter/Duel/güvenli-köy & hız sınırıyla sertleştirildi; `KingMoveInput` `requireSession` + `NaN`/`Inf` + `0.03s` hız sınırına alındı; koordinatlı Remote'larda sonlu sayı/`Vector3` doğrulaması eklendi. |
+| **F10** | **Küçük Tutarsızlık** | **P3** | `MECH-024`, `MECH-025` | **Deferred** | `PlayerStateService.ensureProfileDefaults` M2/M3 standartlarını eksik listelese de `RNGService.InitPlayer` oturumda telafi ediyor; düşük riskli, sonraki şema bakımına bırakıldı. |
 
-*(Toplam: **12** bulgu — **1 P0**, **1 P0/P1**, **5 P1**, **4 P2**, **1 P3**; **10** kanıtlanmış kod kusuru, **2** mimari risk/tutarsızlık.)*
+*(G9.2 Özeti: **10 Fixed**, **1 Partial [F05 ani çökme sınırı belgeli]**, **1 Deferred [F10 P3]** — tüm onarımlar `RunG9VerifySuite` ile canlı Studio Play doğrulaması bekliyor.)*
 
 ---
 

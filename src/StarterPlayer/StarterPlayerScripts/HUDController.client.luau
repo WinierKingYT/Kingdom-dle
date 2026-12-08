@@ -57,6 +57,8 @@ local requestNewWorldFunc = Remotes:WaitForChild("RequestNewWorld") :: RemoteFun
 local requestMergeFunc = Remotes:WaitForChild("RequestMerge") :: RemoteFunction
 local demolishBuildingFunc = Remotes:WaitForChild("DemolishBuilding") :: RemoteFunction
 local moveBuildingFunc = Remotes:WaitForChild("MoveBuilding") :: RemoteFunction
+local dismissWorkerFunc = Remotes:WaitForChild("DismissWorker") :: RemoteFunction
+local dismissSoldierFunc = Remotes:WaitForChild("DismissSoldier") :: RemoteFunction
 local HttpService = game:GetService("HttpService")
 
 local focusEvent = script.Parent:WaitForChild("FocusPlotEvent") :: BindableEvent
@@ -1871,8 +1873,46 @@ attackBtn.TextSize = 13
 attackBtn.Text = "Haydut Kampına Saldır"
 attackBtn.Parent = armyPanel
 addCorner(attackBtn, 8)
-armyPanel.Size = UDim2.new(0, 312, 0, 364)
-armyPanel.Position = UDim2.new(1, -324, 1, -430)
+
+-- G9.3-C Minimal soldier dismissal button (dismisses first non-fighting own soldier, 0 refund)
+local dismissSoldierBtn = Instance.new("TextButton")
+dismissSoldierBtn.Name = "DismissSoldierButton"
+dismissSoldierBtn.Size = UDim2.new(1, -16, 0, 28)
+dismissSoldierBtn.Position = UDim2.new(0, 8, 0, 362)
+dismissSoldierBtn.BackgroundColor3 = Color3.fromRGB(154, 52, 52)
+dismissSoldierBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+dismissSoldierBtn.Font = Enum.Font.GothamBold
+dismissSoldierBtn.TextSize = 11
+dismissSoldierBtn.Text = "Seçili/Boşta Askeri Terhis Et (0 İade)"
+dismissSoldierBtn.Parent = armyPanel
+addCorner(dismissSoldierBtn, 8)
+dismissSoldierBtn.Activated:Connect(function()
+	local soldiers = currentState and currentState.combat and currentState.combat.soldiers or {}
+	local targetId: string? = nil
+	for _, s in ipairs(soldiers) do
+		if s.state ~= "Fighting" and s.state ~= "GuardChasing" then
+			targetId = s.id
+			break
+		end
+	end
+	if not targetId then
+		feedbackEvent:Fire({ ok = false, text = "Terhis edilebilecek savaş dışı asker yok" })
+		return
+	end
+	local reqId = "DisSol_" .. HttpService:GenerateGUID(false)
+	local civId = currentState and currentState.civilizationRunId or nil
+	local ok, res = pcall(function()
+		return dismissSoldierFunc:InvokeServer(targetId, reqId, civId)
+	end)
+	if ok and res and res.ok then
+		feedbackEvent:Fire({ ok = true, text = "Asker terhis edildi (0 iade)" })
+	else
+		feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "Asker terhis edilemedi" })
+	end
+end)
+
+armyPanel.Size = UDim2.new(0, 312, 0, 398)
+armyPanel.Position = UDim2.new(1, -324, 1, -464)
 
 local ageBtn = Instance.new("TextButton")
 ageBtn.Name = "AdvanceAgeButton"
@@ -3063,7 +3103,7 @@ local function refreshWorkerList()
 			else "Boşta"
 
 		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(1, -158, 1, 0)
+		lbl.Size = UDim2.new(1, -196, 1, 0)
 		lbl.Position = UDim2.new(0, 8, 0, 0)
 		lbl.BackgroundTransparency = 1
 		lbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -3075,6 +3115,30 @@ local function refreshWorkerList()
 			else ""
 		lbl.Text = string.format("#%d %s· %s", w.index or 0, varTag, roleText)
 		lbl.Parent = row
+
+		-- G9.3-C Minimal worker dismissal button (0 refund; server enforces last-worker floor & cargo guard)
+		local disBtn = Instance.new("TextButton")
+		disBtn.Size = UDim2.new(0, 34, 0, 26)
+		disBtn.Position = UDim2.new(1, -186, 0.5, -13)
+		disBtn.BackgroundColor3 = Color3.fromRGB(154, 52, 52)
+		disBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		disBtn.Font = Enum.Font.GothamBold
+		disBtn.TextSize = 10
+		disBtn.Text = "Sil"
+		disBtn.Parent = row
+		addCorner(disBtn, 6)
+		disBtn.Activated:Connect(function()
+			local reqId = "DisW_" .. HttpService:GenerateGUID(false)
+			local civId = currentState and currentState.civilizationRunId or nil
+			local ok, res = pcall(function()
+				return dismissWorkerFunc:InvokeServer(w.id, reqId, civId)
+			end)
+			if ok and res and res.ok then
+				feedbackEvent:Fire({ ok = true, text = "İşçi #" .. tostring(w.index) .. " terhis edildi (0 iade)" })
+			else
+				feedbackEvent:Fire({ ok = false, text = (res and res.reason) or "İşçi terhis edilemedi" })
+			end
+		end)
 
 		local woodBtn = Instance.new("TextButton")
 		woodBtn.Size = UDim2.new(0, 46, 0, 26)

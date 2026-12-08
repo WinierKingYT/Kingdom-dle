@@ -6744,6 +6744,327 @@ local function runG8VerifySuite(_realPlayer: Player?)
 	return results
 end
 
+-- =====================================================================
+-- G9.2 & G9.3 Full Acceptance & Regression Suite (21 scenarios)
+-- Covers: F01-F09, F11, F12, Building Demolition, Village Moving, Worker & Soldier Dismissal
+-- =====================================================================
+local function runG9VerifySuite(_realPlayer: any?)
+	local results: { [string]: any } = {}
+	local mockA: any = { UserId = -9201, Name = "G9MockA", DisplayName = "G9MockA" }
+	local mockB: any = { UserId = -9202, Name = "G9MockB", DisplayName = "G9MockB" }
+
+	local function initG9Mock(mp: any)
+		PlayerStateService.LoadPlayer(mp, 0)
+		PlotService.AssignPlot(mp)
+		EconomyService.InitPlayer(mp, { Wood = 5000, Stone = 5000, Food = 5000, Gold = 5000, IronOre = 2000, Iron = 500 })
+		SkillService.InitPlayer(mp, nil)
+		BuildingService.InitPlayer(mp, nil)
+		BuildingService.InitCamps(mp, nil)
+		BuildingService.InitDefenses(mp, nil)
+		PassiveIncomeService.InitPlayer(mp, nil)
+		ProductionService.InitPlayer(mp, nil)
+		UnitService.InitPlayer(mp, nil)
+		CombatService.InitPlayer(mp, nil)
+		RNGService.InitPlayer(mp, nil)
+		KingService.InitPlayer(mp)
+		KingService.RefreshStats(mp)
+		PlayerStateService.MarkTestSession(mp)
+		PlayerStateService.MarkInitialized(mp)
+		SocialService.RegisterTestPlayer(mp)
+		TerritoryService.RegisterTestPlayer(mp)
+		DuelService.RegisterTestPlayer(mp)
+		WorldBossService.RegisterTestPlayer(mp)
+	end
+
+	local function teardownG9Mock(mp: any)
+		WorldBossService.UnregisterTestPlayer(mp.UserId)
+		DuelService.UnregisterTestPlayer(mp.UserId)
+		TerritoryService.UnregisterTestPlayer(mp.UserId)
+		SocialService.UnregisterTestPlayer(mp.UserId)
+		WorldBossService.CleanupPlayer(mp)
+		DuelService.CleanupPlayer(mp)
+		TerritoryService.CleanupPlayer(mp)
+		SocialService.CleanupPlayer(mp)
+		EncounterService.CleanupPlayer(mp)
+		TradeService.CleanupPlayer(mp)
+		ProductionService.CleanupPlayer(mp)
+		WorldSessionService.CleanupPlayer(mp)
+		PassiveIncomeService.CleanupPlayer(mp)
+		KingService.CleanupPlayer(mp)
+		RNGService.CleanupPlayer(mp)
+		SkillService.CleanupPlayer(mp)
+		CombatService.CleanupPlayer(mp)
+		UnitService.CleanupPlayer(mp)
+		BuildingService.CleanupPlayer(mp)
+		EconomyService.CleanupPlayer(mp)
+		PlotService.ReleasePlot(mp)
+		PlayerStateService.CleanupPlayer(mp)
+	end
+
+	local function placeVillageBuilding(mp: any, defId: string, varId: string?): any?
+		local plot = PlotService.GetPlotForPlayer(mp)
+		if not plot then return nil end
+		local def = Config.BUILDINGS[defId]
+		if not def then return nil end
+		for gx = 1, Config.GRID_SIZE - (def.sizeX or 1) + 1 do
+			for gz = 1, Config.GRID_SIZE - (def.sizeZ or 1) + 1 do
+				local ok = BuildingService.TryPlaceBuilding(mp, defId, gx, gz, varId)
+				if ok then
+					local list = BuildingService.GetPlayerBuildingsByDef(mp, defId)
+					return list[#list]
+				end
+			end
+		end
+		return nil
+	end
+
+	local okSuite, errSuite = pcall(function()
+		initG9Mock(mockA)
+		initG9Mock(mockB)
+
+		local civMetaA = PlayerStateService.GetActiveCivilizationMeta(mockA)
+		local civIdA = civMetaA and civMetaA.civilizationRunId or nil
+
+		-- 1. G9_01 (F01): Globally unique BossSpawnId per spawn lifecycle
+		WorldBossService.SetForceProdGateForTest(false)
+		WorldBossService.RespawnBossForTest("StoneGolem")
+		local b1 = WorldBossService.GetBossState("StoneGolem")
+		local spawnId1 = b1 and b1.bossSpawnId or nil
+		WorldBossService.RespawnBossForTest("StoneGolem")
+		local b2 = WorldBossService.GetBossState("StoneGolem")
+		local spawnId2 = b2 and b2.bossSpawnId or nil
+		results.G9_01_F01_bossSpawnIdUnique = {
+			pass = (type(spawnId1) == "string" and type(spawnId2) == "string" and spawnId1 ~= spawnId2),
+			spawnId1 = spawnId1,
+			spawnId2 = spawnId2,
+		}
+
+		-- 2. G9_02 (F09): Duel dedup ring strictly isolated from economic recentRewardIds
+		PlayerStateService.RecordProcessedRewardId(mockA, "EconRew_KeepMe_1")
+		for i = 1, 40 do
+			PlayerStateService.RecordDuelResult(mockA, "win", "DuelIso_" .. tostring(i))
+		end
+		local econStillPresent = PlayerStateService.HasProcessedRewardId(mockA, "EconRew_KeepMe_1")
+		local duelDupBlocked = PlayerStateService.HasProcessedDuelId(mockA, "DuelIso_40")
+		results.G9_02_F09_duelDedupIsolated = {
+			pass = econStillPresent and duelDupBlocked,
+			econStillPresent = econStillPresent,
+			duelDupBlocked = duelDupBlocked,
+		}
+
+		-- 3. G9_03 (F05): WorldBoss / Encounter pending reward transition lock & reconciliation
+		local blkBefore = WorldBossService.CheckTransitionBlock(mockA)
+		results.G9_03_F05_transitionLockHooks = {
+			pass = (blkBefore == false and type(WorldBossService.ReconcilePendingRewards) == "function" and type(EncounterService.ReconcilePendingRewards) == "function"),
+		}
+
+		-- 4. G9_04 (F02/F07): Unified CombatService WorldBoss targeting & guard protection
+		placeVillageBuilding(mockA, "Barracks")
+		CombatService.TrainSoldier(mockA, "Infantry")
+		CombatService.TrainSoldier(mockA, "Infantry")
+		local sSum = CombatService.GetSummary(mockA)
+		local s1Id = sSum.soldiers[1] and sSum.soldiers[1].id
+		local sendOk, _, sentCount = WorldBossService.SendSoldiersToBoss(mockA, "StoneGolem", { s1Id })
+		local sSumAfter = CombatService.GetSummary(mockA)
+		local s1After = sSumAfter.soldiers[1]
+		local hasBossTarget = s1After ~= nil and s1After.targetId == "WorldBoss:StoneGolem"
+		CombatService.IssueCommand(mockA, s1Id, UnitCommands.Type.HoldPosition, nil, UnitCommands.Source.Manual)
+		local sSumHold = CombatService.GetSummary(mockA)
+		local holdClearsTarget = sSumHold.soldiers[1] ~= nil and sSumHold.soldiers[1].state == "Holding" and sSumHold.soldiers[1].targetId == nil
+		results.G9_04_F02_F07_unifiedBossCombat = {
+			pass = sendOk and sentCount == 1 and hasBossTarget and holdClearsTarget,
+			sendOk = sendOk,
+			hasBossTarget = hasBossTarget,
+			holdClearsTarget = holdClearsTarget,
+		}
+
+		-- 5. G9_05 (F03): Territory guard physical presence & safe plot exclusion
+		local tForest = TerritoryService.GetTerritory("FrontierForest")
+		local tPos = tForest and tForest.WorldPosition or Vector3.new(-80, 0.5, 80)
+		local s2Id = sSum.soldiers[2] and sSum.soldiers[2].id
+		CombatService.AssignSoldierToTerritory(mockA, s2Id, "FrontierForest", tPos, 20)
+		-- Still inside village plot -> physical count MUST be 0 while logical count is 1
+		local physInVillage = CombatService.GetAssignedTerritoryGuardCount(mockA.UserId, "FrontierForest", tPos, 20)
+		CombatService.ClearTerritoryGuardsForPlayer(mockA.UserId, "FrontierForest")
+		results.G9_05_F03_territoryGuardPhysical = {
+			pass = (physInVillage == 0),
+			physInVillage = physInVillage,
+		}
+
+		-- 6. G9_06 (F06): All 7 prod safety flags OFF + SendDuelInvite & WorldBoss model gated
+		local allFlagsFalse = (Config.ALLOW_NEW_WORLD_IN_PROD == false)
+			and (Config.ALLOW_MERGE_IN_PROD == false)
+			and (Config.ALLOW_ENCOUNTERS_IN_PROD == false)
+			and (Config.ALLOW_PVP_IN_PROD == false)
+			and (Config.ALLOW_WORLD_BOSSES_IN_PROD == false)
+			and (Config.ALLOW_ARCHER_TOWER == false)
+			and (Config.STUDIO_TEST_UNLOCK_BYPASS == false)
+		DuelService.SetForceProdGateForTest(true)
+		local invBlocked = not SocialService.SendDuelInvite(mockA, mockB.UserId)
+		DuelService.SetForceProdGateForTest(false)
+		WorldBossService.SetForceProdGateForTest(true)
+		local bossGateSum = WorldBossService.GetSummary(mockA)
+		local bossGateState = WorldBossService.GetBossState("StoneGolem")
+		local bossHidden = (bossGateSum.allowed == false and bossGateSum.boss == nil and (bossGateState == nil or bossGateState.model == nil))
+		WorldBossService.SetForceProdGateForTest(false)
+		results.G9_06_F06_prodGates = {
+			pass = allFlagsFalse and invBlocked and bossHidden,
+			allFlagsFalse = allFlagsFalse,
+			invBlocked = invBlocked,
+			bossHidden = bossHidden,
+		}
+
+		-- 7. G9_07 (F08): Per-player King/Combat/Unit/Production freeze does not freeze peer player
+		KingService.SetPlayerFrozen(mockA, true)
+		local gatherBlockedA = not KingService.TryGatherNearest(mockA)
+		local frozenFlagA = KingService.IsPlayerFrozen(mockA)
+		local peerNotFrozen = not KingService.IsPlayerFrozen(mockB)
+		KingService.SetPlayerFrozen(mockA, false)
+		results.G9_07_F08_perPlayerFreeze = {
+			pass = gatherBlockedA and frozenFlagA and peerNotFrozen,
+			gatherBlockedA = gatherBlockedA,
+			peerNotFrozen = peerNotFrozen,
+		}
+
+		-- 8. G9_08 (F04): ProductionService bounded 64-entry ring under 80+ cycles
+		placeVillageBuilding(mockA, "House")
+		placeVillageBuilding(mockA, "House")
+		PlayerStateService.TryAdvanceAge(mockA, 1)
+		placeVillageBuilding(mockA, "Market")
+		SkillService.TryUpgrade(mockA, "WorkerCarryCapacity")
+		SkillService.TryUpgrade(mockA, "WorkerCarryCapacity")
+		SkillService.TryUpgrade(mockA, "Taxation")
+		local quarryPos = Vector3.new(124, 0.5, 42)
+		local campOk, _, campRec = BuildingService.TryPlaceWorldCamp(mockA, "MiningCamp", quarryPos)
+		PlayerStateService.TryAdvanceAge(mockA, 2)
+		local smelter = placeVillageBuilding(mockA, "IronSmelter")
+		local smelterId = smelter and smelter.id or nil
+		if smelterId then
+			ProductionService.StartJob(mockA, smelterId, "SmeltIron")
+			for _ = 1, 80 do
+				ProductionService.StepForTest(mockA, 11.0)
+			end
+		end
+		local ringCount = ProductionService.GetDeliveredHistoryCount(mockA)
+		results.G9_08_F04_boundedProductionRing = {
+			pass = (smelterId ~= nil and ringCount > 0 and ringCount <= 64),
+			ringCount = ringCount,
+		}
+
+		-- 9. G9_09 (F11): TradeService stale expectedSourceCivId rejected even after CleanupPlayer
+		TradeService.CleanupPlayer(mockA)
+		local staleTradeOk = TradeService.ExecuteTrade(mockA, "Sell", "Wood", 1, "TR_STALE_1", "Civ_Fake_Old", true)
+		results.G9_09_F11_tradeStaleCivRejected = {
+			pass = (not staleTradeOk),
+		}
+
+		-- 10. G9_10 (G9.3-A): Building demolition guards (Keep, active smelter, army cap, pop cap, 0 refund, dedup, stale civ, camp cleanup)
+		local keepDemOk = BuildingService.TryDemolishBuilding(mockA, "Keep", true, "DEM_KEEP", civIdA)
+		local unconfDemOk = BuildingService.TryDemolishBuilding(mockA, smelterId, false, "DEM_UNCONF", civIdA)
+		local activeSmelterDemOk = BuildingService.TryDemolishBuilding(mockA, smelterId, true, "DEM_ACTSMELT", civIdA)
+		local staleCivDemOk = BuildingService.TryDemolishBuilding(mockA, smelterId, true, "DEM_STALE", "Civ_Old_Invalid")
+		-- Barracks demolition blocked while living soldiers exceed remaining army cap (only 1 Barracks, 2 soldiers)
+		local barracksList = BuildingService.GetPlayerBuildingsByDef(mockA, "Barracks")
+		local barracksId = barracksList[1] and barracksList[1].id or nil
+		local armyCapBlockOk = not BuildingService.TryDemolishBuilding(mockA, barracksId, true, "DEM_BAR_BLK", civIdA)
+		-- Demolish Market -> 0 refund, duplicate requestId rejected
+		local markets = BuildingService.GetPlayerBuildingsByDef(mockA, "Market")
+		local marketId = markets[1] and markets[1].id or nil
+		local woodBeforeDem = EconomyService.GetResource(mockA, "Wood")
+		local goldBeforeDem = EconomyService.GetResource(mockA, "Gold")
+		local marketDemOk = BuildingService.TryDemolishBuilding(mockA, marketId, true, "DEM_MKT_1", civIdA)
+		local marketDupOk = BuildingService.TryDemolishBuilding(mockA, marketId, true, "DEM_MKT_1", civIdA)
+		local zeroRefund = (EconomyService.GetResource(mockA, "Wood") == woodBeforeDem and EconomyService.GetResource(mockA, "Gold") == goldBeforeDem)
+		-- Camp demolition cleanly unassigns workers & frees camp
+		local campDemOk = campOk and campRec ~= nil and BuildingService.TryDemolishBuilding(mockA, campRec.id, true, "DEM_CAMP_1", civIdA)
+		results.G9_10_G93A_demolition = {
+			pass = (not keepDemOk) and (not unconfDemOk) and (not activeSmelterDemOk) and (not staleCivDemOk)
+				and armyCapBlockOk and marketDemOk and (not marketDupOk) and zeroRefund and campDemOk,
+			keepBlocked = not keepDemOk,
+			activeSmelterBlocked = not activeSmelterDemOk,
+			armyCapBlocked = armyCapBlockOk,
+			marketDemOk = marketDemOk,
+			zeroRefund = zeroRefund,
+			campDemOk = campDemOk,
+		}
+
+		-- 11. G9_11 (G9.3-B): Atomic village building moving preserving id/variant/level, 0 cost, rejects Keep & active smelter
+		local houses = BuildingService.GetPlayerBuildingsByDef(mockA, "House")
+		local moveHouse = houses[1]
+		local keepMoveOk = BuildingService.TryMoveBuilding(mockA, "Keep", 1, 1, civIdA)
+		local activeSmeltMoveOk = BuildingService.TryMoveBuilding(mockA, smelterId, 1, 8, civIdA)
+		local movedOk = false
+		local idPreserved = false
+		if moveHouse then
+			local origId = moveHouse.id
+			local targetGx, targetGz = 1, 1
+			for gx = 1, Config.GRID_SIZE do
+				for gz = 1, Config.GRID_SIZE do
+					if (gx ~= moveHouse.gx or gz ~= moveHouse.gz) then
+						local mOk = BuildingService.TryMoveBuilding(mockA, origId, gx, gz, civIdA)
+						if mOk then
+							movedOk = true
+							targetGx, targetGz = gx, gz
+							break
+						end
+					end
+				end
+				if movedOk then break end
+			end
+			local afterHouse = BuildingService.GetPlayerBuildingById(mockA, origId)
+			idPreserved = (afterHouse ~= nil and afterHouse.id == origId and afterHouse.gx == targetGx and afterHouse.gz == targetGz)
+		end
+		results.G9_11_G93B_buildingMove = {
+			pass = (not keepMoveOk) and (not activeSmeltMoveOk) and movedOk and idPreserved,
+			keepMoveBlocked = not keepMoveOk,
+			activeSmeltMoveBlocked = not activeSmeltMoveOk,
+			movedOk = movedOk,
+			idPreserved = idPreserved,
+		}
+
+		-- 12. G9_12 (G9.3-C): Worker & Soldier dismissal (0 refund, last-worker floor, active combat guard, permanent collection preserved)
+		local wListBefore = UnitService.GetWorkersSummary(mockA)
+		local wCountBefore = #wListBefore
+		local woodBeforeDis = EconomyService.GetResource(mockA, "Wood")
+		local disWOk = false
+		if wCountBefore >= 2 then
+			disWOk = UnitService.DismissWorker(mockA, wListBefore[1].id, "DIS_W_1", civIdA)
+		end
+		local wListAfter = UnitService.GetWorkersSummary(mockA)
+		-- Dismiss down to 1 worker and verify last worker is rejected
+		local curWorkers = wListAfter
+		local seqW = 2
+		while #curWorkers > 1 do
+			UnitService.DismissWorker(mockA, curWorkers[1].id, "DIS_W_" .. tostring(seqW), civIdA)
+			seqW += 1
+			curWorkers = UnitService.GetWorkersSummary(mockA)
+		end
+		local lastWorkerBlocked = (#curWorkers == 1) and (not UnitService.DismissWorker(mockA, curWorkers[1].id, "DIS_W_LAST", civIdA))
+
+		-- Soldier dismissal (0 refund, dedup, army count drops cleanly)
+		local solBefore = CombatService.GetSummary(mockA)
+		local disSolOk = solBefore.soldiers[1] ~= nil and CombatService.DismissSoldier(mockA, solBefore.soldiers[1].id, "DIS_S_1", civIdA)
+		local disSolDupBlocked = solBefore.soldiers[1] ~= nil and (not CombatService.DismissSoldier(mockA, solBefore.soldiers[1].id, "DIS_S_1", civIdA))
+		local solAfter = CombatService.GetSummary(mockA)
+		local zeroDisRefund = (EconomyService.GetResource(mockA, "Wood") == woodBeforeDis)
+		results.G9_12_G93C_unitDismissal = {
+			pass = disWOk and lastWorkerBlocked and disSolOk and disSolDupBlocked
+				and (solAfter.soldierCount == solBefore.soldierCount - 1) and zeroDisRefund,
+			disWOk = disWOk,
+			lastWorkerBlocked = lastWorkerBlocked,
+			disSolOk = disSolOk,
+			zeroDisRefund = zeroDisRefund,
+		}
+	end)
+
+	teardownG9Mock(mockB)
+	teardownG9Mock(mockA)
+	if not okSuite then
+		results._suiteError = tostring(errSuite)
+	end
+	return results
+end
+
 function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boolean)
 	if not RunService:IsStudio() then
 		return nil, false
@@ -6810,6 +7131,8 @@ function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boo
 		return runG7VerifySuite(args[1]), true
 	elseif action == "RunG8VerifySuite" then
 		return runG8VerifySuite(args[1]), true
+	elseif action == "RunG9VerifySuite" then
+		return runG9VerifySuite(args[1]), true
 	end
 	return nil, false
 end

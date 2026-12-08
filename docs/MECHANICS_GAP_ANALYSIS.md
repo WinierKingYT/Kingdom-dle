@@ -36,11 +36,11 @@
 |---|---|---|
 | **Köy konumunu seçme** | `MISSING` | `PlotService.AssignPlot` ilk boş plot'u (`1..4`) otomatik atar; oyuncu seçimi yok. |
 | **Plot ataması** | `IMPLEMENTED` | 4 plot, 12×12 grid, 5. oyuncuda güvenli `NoFreePlot` + `ReleaseSessionLockOnly`. |
-| **Bina taşıma** | `PARTIAL` (`MISSING` köy için) | Yalnızca `pendingPlacement` açık dünya kamp/kulesi taşınabilir; aktif köy binası taşınamaz (`MECH-007`). |
-| **Bina yıkma** | `MISSING` | `BuildingService.luau` içinde hiç yıkma/kaldırma fonksiyonu yok (`MECH-008`). Bina limiti dolunca yeni RNG varyantı kurulamıyor! |
+| **Bina taşıma** | **`IMPLEMENTED` (`G9.3-B`)** | Normal köy binaları atomik `PlotService.MoveCells` + `BuildingService.TryMoveBuilding` ile taşınır (`id`/`variant`/`level` korunur, 0 maliyet, Keep/kamp/kule/aktif eritme engelli). |
+| **Bina yıkma** | **`IMPLEMENTED` (`G9.3-A`)** | `BuildingService.TryDemolishBuilding` (köy binaları, kamplar, kuleler; `Keep` yasak; 0 iade; nüfus/ordu/aktif üretim korumaları + kamp işçi/muhafız temizliği; kalıcı koleksiyon korunur). |
 | **Bina yükseltme** | `PARTIAL` | Yalnızca `House` (`Lv.1→2→3`) yükseltilebilir; Kışla/Ahır/Eritme/Kuleler `maxLevel = 1`. |
 | **Yerleşim alanı genişletme** | `PARTIAL` | `HouseCapacity` ve `SmelterCapacity` bina sayısını artırır; 12×12 fiziksel grid sabittir (mevcut tüm binalar max `54/144` hücre kaplar). |
-| **İşçi & ordu kapasitesi yönetimi** | `PARTIAL` | Nüfus/ordu artışı çalışıyor ancak **mevcut işçiyi/askeri terhis etme (dismiss)** yok (`MECH-046`); kapasite dolunca yeni RNG işçi/asker varyantı için ek ev/bina şart. |
+| **İşçi & ordu kapasitesi yönetimi** | **`IMPLEMENTED` (`G9.3-C`)** | `UnitService.DismissWorker` (0 iade, son işçi tabanı, yük koruması) ve `CombatService.DismissSoldier` (0 iade, aktif savaş koruması, muhafız/boss temizliği) eklendi; yeni RNG varyantları için yer açılabilir. |
 
 ---
 
@@ -92,9 +92,9 @@
 
 | Eksik / Kısmi Mekanik | Önerilen Karar | Gerekçe |
 |---|---|---|
-| **Bina Yıkma (`MECH-008`)** | **QA öncesinde tamamlanmalı** | Limit dolduğunda yeni açılan RNG Ev/Kamp/Kule varyantını kuramamak hem RNG hem Idle Tycoon temel döngüsünü tıkar; düşük karmaşıklıktadır. |
-| **İşçi / Asker Terhis (`MECH-046`)** | **QA öncesinde tamamlanmalı** | Nüfus/ordu doluyken kazanılan RNG İşçi/Asker varyantını yetiştirebilmek için kritik; küçük sunucu eklemesidir. |
-| **Aktif Köy Binası Taşıma (`MECH-007`)** | **QA sonrasında geliştirilebilir** | Yıkma eklendiğinde acil blokaj kalkar; serbest grid taşıma kaliteli yaşam iyileştirmesidir. |
+| **Bina Yıkma (`MECH-008`)** | **Tamamlandı (`G9.3-A` — `RuntimeVerificationPending`)** | Sunucu otoriteli yıkım (`0` iade, `Keep` yasağı, nüfus/ordu/üretim korumaları, kamp temizliği) eklendi; canlı Studio Play bekliyor. |
+| **İşçi / Asker Terhis (`MECH-046`)** | **Tamamlandı (`G9.3-C` — `RuntimeVerificationPending`)** | `DismissWorker` ve `DismissSoldier` (`0` iade, son işçi/yük/aktif savaş korumaları) eklendi; canlı Studio Play bekliyor. |
+| **Aktif Köy Binası Taşıma (`MECH-007`)** | **Tamamlandı (`G9.3-B` — `RuntimeVerificationPending`)** | `PlotService.MoveCells` + `BuildingService.TryMoveBuilding` atomik köy taşıması eklendi; canlı Studio Play bekliyor. |
 | **İlk Giriş & Hedef Rehberi (`MECH-040`)** | **UI aşamasına bırakılmalı** *(veri kancası G9.2'de sadeleştirilebilir)* | Sunucu `merge` ve `nextAge` verileri zaten mevcut; anlaşılır yönlendirme esasen UI/UX aşamasının işidir. |
 | **RNG Arena (`MECH-047`)** | **Kullanıcı tasarım kararı gerekli** | Ayrı mod mu yoksa `DuelService` içinde bütçeli/koleksiyonlu kural seti mi istendiği netleşmeden kodlanmamalıdır. |
 | **Surlar & Kapılar (`MECH-010`)** | **İlk sürüm kapsamı dışında kalmalı** *(veya Köy Baskını ile birlikte)* | Güvenli köylere saldırı olmadığı için sur/kapı şu an gerçek savaş işlevi üretmez; navigasyon karmaşıklığı ekler. |

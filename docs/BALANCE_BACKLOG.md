@@ -90,3 +90,19 @@
   - Tüm bonuslar toplamsal ve üst sınırlıdır (`gather cap 2.5`, `gold cap 5.0`, `soldier dmg cap 4.0`, fiziksel tabanlar `Wood 0.6s`, `Stone 0.8s`, `IronOre 1.0s`, `Smelt 2.0s`).
   - Maksimum istiflemede G8 karakol bonusları (`+%10`) üssel patlama oluşturmaz (Odun `-%5.0`, Demir Cevheri `-%3.8`, Pasif Altın `+%6.1`, `RoyalKnight` hasarı `20→21`).
   - **Savunma Yoğunluğu Notu:** `ArcherTower (2)` + `MageTower (2)` = toplam `4` kule; ileride küresel savunma limiti (`GlobalDefenseCap`) değerlendirilmelidir.
+
+---
+
+## 7. Gelecek G9.4 RNG Arena Puan Bütçesi Referans Notları **[Offline Analitik — Kod Uygulanmadı]**
+
+*(G9.2/G9.3 kapsamında RNG Arena kodlanmamıştır; yalnızca mevcut `Config.SOLDIER_TYPES` statlarından türetilen analitik puan bütçesi referans tablosudur.)*
+
+| Temel Birim | HP | Tek-Hedef DPS | Etkin DPS (`AoE` dahil) | Menzil | Bileşik Güç İndeksi (`√(HP×EffDPS)×RangeF`) | Referans Puan (`Infantry = 10`) |
+|---|---:|---:|---:|---:|---:|---:|
+| `Infantry` | `70` | `14.0` | `14.0` | `8.0` | `33.65` | **10 pt** |
+| `Archer` | `40` | `14.1` | `14.1` | `22.0` | `33.86` | **10 pt** |
+| `Mage` | `55` | `8.0` | `15.2` | `20.0` | `39.76` | **12 pt** |
+| `Cavalry` | `140` | `13.3` | `13.3` | `8.0` | `46.45` | **14 pt** |
+
+- **Önerilen Varyant Ek Puanları (Gelecek Tasarım Referansı):** Standart `+0 pt`, Nadir (`Rare`) `+2 pt`, Destansı/Kraliyet (`Epic`/`Royal`) `+3..+4 pt`; örnek `80–100 pt` arena kadro bütçesiyle `8×Cavalry` (`112 pt`) slot üstünlüğü doğal olarak dengelenir (`6×Cavalry = 84 pt` vs `8×Infantry/Archer = 80 pt` veya karma kadrolar).
+- **Uzun AFK `ProductionService` Bellek Notu (`F04` Analitik):** `2× IronSmelter` (`3.33 sn` tavan hız) için 24 saatlik AFK oturumunda eski sınırsız `deliveredJobIds` tablosu `~6.075 KB/oyuncu` büyürken G9.2-D `64`'lük FIFO halka `7.50 KB/oyuncu` sabit kalır (`810×` azalma; 72 saatte `2.430×`).

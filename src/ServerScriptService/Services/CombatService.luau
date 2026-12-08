@@ -119,6 +119,9 @@ local getKingPosCallback: ((number) -> Vector3?)? = nil
 local onTowerShotCallback: ((Vector3, Vector3) -> ())? = nil
 local onMobKilledCallback: ((Player, { id: string, defId: string }, AttackerContext?) -> ())? = nil
 local sessionValidator: ((number) -> boolean)? = nil
+local civRunIdProvider: ((Player) -> string?)? = nil
+local dismissSoldierDedupRings: { [number]: { map: { [string]: boolean }, queue: { string } } } = {}
+local MAX_DISMISS_SOLDIER_DEDUP = 64
 local worldBossCombatHooks: {
 	getAliveBoss: (string) -> ({ id: string, pos: Vector3, spawnGen: number, model: Model? }?),
 	damageBoss: (Player, string, number?, number, Vector3) -> (boolean, string?, any?),
@@ -146,6 +149,33 @@ end
 
 function CombatService.SetSessionValidator(fn: ((number) -> boolean)?)
 	sessionValidator = fn
+end
+
+function CombatService.SetCivRunIdProvider(fn: ((Player) -> string?)?)
+	civRunIdProvider = fn
+end
+
+local function isDuplicateSoldierDismiss(userId: number, key: string): boolean
+	local rec = dismissSoldierDedupRings[userId]
+	return rec ~= nil and rec.map[key] == true
+end
+
+local function recordSoldierDismiss(userId: number, key: string)
+	local rec = dismissSoldierDedupRings[userId]
+	if not rec then
+		rec = { map = {}, queue = {} }
+		dismissSoldierDedupRings[userId] = rec
+	end
+	if not rec.map[key] then
+		rec.map[key] = true
+		table.insert(rec.queue, key)
+		while #rec.queue > MAX_DISMISS_SOLDIER_DEDUP do
+			local oldest = table.remove(rec.queue, 1)
+			if oldest then
+				rec.map[oldest] = nil
+			end
+		end
+	end
 end
 
 function CombatService.SetOnMobKilled(fn: ((Player, { id: string, defId: string }, AttackerContext?) -> ())?)
@@ -2288,6 +2318,7 @@ function CombatService.CleanupPlayer(player: Player)
 	end
 	playerSoldiers[player.UserId] = nil
 	frozenUsers[player.UserId] = nil
+	dismissSoldierDedupRings[player.UserId] = nil
 	campHpByUser[player.UserId] = nil
 	campConqueredByUser[player.UserId] = nil
 	campAttackTimerByUser[player.UserId] = nil
@@ -2987,6 +3018,99 @@ function CombatService.CommandSoldiersAttackWorldBoss(player: Player, bossId: st
 		return false, lastErr or "Dünya bossuna gönderilebilecek uygun asker yok", 0
 	end
 	return true, nil, applied
+end
+
+-- G9.3-C: Server-authoritative Soldier Dismissal
+-- Zero reward/refund; rejects active combat; clears camp/territory guard, WorldBoss target, timers, paths, mob aggro; preserves SoldierVariant collection & Duel snapshot isolation
+function CombatService.DismissSoldier(
+	player: Player,
+	soldierId: any,
+	requestId: any?,
+	expectedSourceCivId: any?
+): (boolean, string?, any?)
+	local uid = player.UserId
+	if not isOwnerSessionValid(player) or EconomyService.IsLocked(player) then
+		return false, "Geçersiz veya kilitli oyuncu oturumu", nil
+	end
+	if type(soldierId) ~= "string" or soldierId == "" or #soldierId > 96 then
+		return false, "Geçersiz asker kimliği", nil
+	end
+	if type(requestId) ~= "string" or requestId == "" or #requestId > 64 then
+		return false, "Geçerli işlem kimliği (requestId) zorunludur", nil
+	end
+	local activeCivId = if civRunIdProvider then civRunIdProvider(player) else nil
+	if expectedSourceCivId ~= nil and activeCivId ~= nil and expectedSourceCivId ~= activeCivId then
+		return false, "Eski medeniyete ait asker terhis isteği reddedildi", nil
+	end
+	local dedupKey = (activeCivId or "civ") .. ":" .. requestId
+	if isDuplicateSoldierDismiss(uid, dedupKey) then
+		return false, "Mükerrer asker terhis isteği reddedildi", { duplicate = true }
+	end
+
+	local list = playerSoldiers[uid]
+	if not list or #list == 0 then
+		return false, "Asker bulunamadı", nil
+	end
+
+	local targetIdx: number? = nil
+	local target: SoldierRecord? = nil
+	for idx, s in ipairs(list) do
+		if s.id == soldierId and s.hp > 0 then
+			targetIdx = idx
+			target = s
+			break
+		end
+	end
+	if not target or not targetIdx then
+		return false, "Bu asker sana ait değil veya hayatta değil", nil
+	end
+
+	-- Reject active combat (Fighting / GuardChasing or directly engaged by a live mob)
+	if target.state == "Fighting" or target.state == "GuardChasing" then
+		return false, "Aktif savaşta olan asker terhis edilemez; önce çatışmadan çıkar", nil
+	end
+	for _, mob in pairs(mobs) do
+		if mob.alive and mob.currentTargetKind == "Soldier" and mob.currentTargetUserId == uid and mob.currentTargetUnitId == target.id then
+			return false, "Düşman saldırısı altındaki asker terhis edilemez", nil
+		end
+	end
+
+	-- Clear camp guard, territory guard, WorldBoss target, timers, paths, orders & any stale mob targeting
+	target.assignedGuardCampId = nil
+	target.assignedTerritoryId = nil
+	target.territoryCenterPos = nil
+	target.guardPosition = nil
+	target.targetId = nil
+	target.targetGen = nil
+	target.moveTargetPos = nil
+	target.path = nil
+	target.attackTimer = 0
+	target.repathTimer = 0
+	target.unreachableRetryTimer = 0
+	target.activeOrder = UnitCommands.Type.Stop
+	target.state = "Idle"
+	for _, mob in pairs(mobs) do
+		if mob.currentTargetUserId == uid and mob.currentTargetUnitId == target.id then
+			mob.currentTargetKind = nil
+			mob.currentTargetUserId = nil
+			mob.currentTargetUnitId = nil
+			mob.path = nil
+		end
+	end
+
+	if target.model then
+		target.model:Destroy()
+	end
+	table.remove(list, targetIdx)
+	recordSoldierDismiss(uid, dedupKey)
+
+	return true, nil, {
+		dismissedSoldierId = target.id,
+		unitType = target.unitType,
+		soldierVariantId = target.soldierVariantId,
+		remainingSoldiers = #list,
+		refund = 0,
+	}
 end
 
 -- G8.2 Server-authoritative Duel Army Snapshot Validator (excludes open-world territory bonuses; never heals/modifies real soldiers)

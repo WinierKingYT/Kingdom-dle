@@ -1,6 +1,6 @@
 # Idle Kingdoms — Test ve QA Kapsam Matrisi (`QA_COVERAGE_MATRIX.md`)
 
-**Referans Commit:** `cdf2513` · **İncelenen Kaynaklar:** `StudioTestSuite.luau` (`31` eylem), `Bootstrap.server.luau` (`StudioTestHook`), `docs/PROJECT_STATUS.md`, `docs/TEST_BACKLOG.md`.  
+**Son Güncelleme:** 2026-12-08 (G9.2 & G9.3 kodlama tamamlandı; `StudioTestSuite.luau` artık `32` eylem ve `RunG9VerifySuite` içeriyor).  
 **Kural:** Offline Python kontrolleri ve `rojo build` **canlı Luau çalışma zamanı doğrulaması değildir**; aşağıda kesin olarak ayrılmıştır.
 
 ---
@@ -14,7 +14,8 @@
 | `MECH-003` | Ana Köy İnşaatı | `T05`, `T06`, `RunM1/G54/M2/M3/G7VerifySuite` | `RunG54VerifySuite` | M2 (**PASS**); M3/G7 **Çalıştırılmadı** | `MageAcademy`, `Market`, `IronSmelter` canlı Studio | Studio Play | `IronSmelter`/`Market` canlı yerleştirme & 2×2 engel testi |
 | `MECH-004` | Ev Yükseltme (`Lv.1–3`) | `RunP2VerifySuite` (`P2-T07/T14`), `RunG54VerifySuite` | `RunM2VerifySuite` | M2 oturumu (**PASS**) | Fare tıklamasıyla görsel çatı QA | Studio Play | Diğer binalarda yükseltme yok |
 | `MECH-005` | `pendingPlacement` Taşıma | `RunW4/W5/G54VerifySuite` | `RunM2VerifySuite` | M2 oturumu (**PASS**) | `MageTower` `pendingPlacement` (`RunM3VerifySuite`) | Studio Play | `IronMiningCamp` `pendingPlacement` testi |
-| `MECH-007/008` | Bina Taşıma & Yıkma | **Yok** | **Yok** | — | Mekanik `MISSING` | G9.2 sonrası | Tüm testler eksik |
+| `MECH-007/008` | Bina Taşıma & Yıkma (`G9.3-A/B`) | `RunG9VerifySuite` (`G9_10`, `G9_11`) | `RunG9VerifySuite` | **Çalıştırılmadı** *(Rojo/statik OK)* | **`RunG9VerifySuite`** | Studio Play | Canlı 3D model taşıma/yıkma & DataStore reload |
+| `MECH-046` | İşçi & Asker Terhis (`G9.3-C`) | `RunG9VerifySuite` (`G9_12`) | `RunG9VerifySuite` | **Çalıştırılmadı** *(Rojo/statik OK)* | **`RunG9VerifySuite`** | Studio Play | Canlı yük taşıma + aktif savaş + Düello snapshot izolasyon testi |
 | `MECH-009` | Savunma Kuleleri | `RunW5VerifySuite`, `RunM2VerifySuite`, `RunM3VerifySuite` | `RunW5VerifySuite` | `ArcherTower` M2 (**PASS**); `MageTower` **Çalıştırılmadı** | **`RunM3VerifySuite`** (`MageTower` AoE, parapet LoS) | Studio Play | Canlı `workspace:Raycast` parapet LoS + 4 kule yoğunluğu |
 | `MECH-010` | Surlar & Kapılar | **Yok** | **Yok** | — | Mekanik `MISSING` | Kapsam dışı / karar bekliyor | N/A |
 | `MECH-011` | Kaynaklar & Bölgeler | `W1/W2`, `RunG7VerifySuite` (`G7_05`) | `RunW4/W5/G5VerifySuite` | `SharedForest/Quarry` M2 (**PASS**); `IronMine` **Çalıştırılmadı** | **`RunG7VerifySuite`**, canlı `IronVein` 40 kap & 90–150 sn respawn | Studio Play | 4 oyunculu eş zamanlı `IronVein` tüketim yarış testi |
@@ -49,5 +50,6 @@ Aşağıdaki 4 aşama **kodlanmış ve `rojo build` (`EXIT=0`) ile derlenmiştir
 2. **G6 & G6.4 (`9a32872..14d43f9`):** Kral 5 yeteneği, `PlayerLevel/XP`, `EncounterService`, `BanditHideout`, `BattleTower` (5 kat), `GroundSlam`/`Enrage50`, G6.4 geri alma & `VerifyAuthoritativeRecord` → `RunG6VerifySuite`, `RunG7VerifySuite` (`G7_09`).
 3. **G7 (`be26353..6b5cab4`):** `Config.RESOURCES` (`IronOre`/`Iron`), `Market` & `TradeService`, `Age 3`, `IronMine`, `IronMiningCamp`, `IronSmelter`, `ProductionService`, 3 Çağ 3 teknolojisi → `RunG7VerifySuite` (`G7_00..G7_10`).
 4. **G8 (`6ff2034..cdf2513`):** `ProductionService` `OutputPending`, `SocialService`, `TerritoryService`, `DuelService`, `WorldBossService`, `SharedWorldUI` → `RunG8VerifySuite` (`G8_00..G8_08`).
+5. **G9.2 & G9.3 (Teknik Onarımlar & Yönetim Mekanikleri):** `F01–F09`, `F11`, `F12` onarımları + Bina Yıkma (`G9.3-A`), Köy Binası Taşıma (`G9.3-B`), İşçi/Asker Terhis (`G9.3-C`) → `RunG9VerifySuite` (`G9_01..G9_12`).
 
 > Tüm mevcut `docs/TEST_BACKLOG.md` kayıtları korunmuştur; canlı Studio Play oturumu başlatılmadan bu mekaniklerin hiçbiri "canlı doğrulandı" olarak kabul edilmez.

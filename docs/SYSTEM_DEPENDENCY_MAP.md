@@ -1,6 +1,7 @@
 # Idle Kingdoms — Sistem Bağımlılık ve Yaşam Döngüsü Haritası (`SYSTEM_DEPENDENCY_MAP.md`)
 
-**Referans Commit:** `cdf2513` · **Kapsam:** `22` sunucu servisi + `Bootstrap.server.luau` + `6` paylaşılan modül + `6` istemci modülü.
+**Son Güncelleme:** 2026-12-08 (G9.2 & G9.3 güncellemeleri işlendi: `65` Remote, `0` döngüsel bağımlılık, tüm `F06/F07/F08/F11` yaşam döngüsü kancaları tamamlandı).  
+**Kapsam:** `22` sunucu servisi + `Bootstrap.server.luau` + `6` paylaşılan modül + `6` istemci modülü.
 
 ---
 
@@ -58,7 +59,7 @@ flowchart TD
 
 | Sıra | İşlem (`Bootstrap.server.luau`) | Açıklama |
 |---|---|---|
-| 1 | `L31–91`: `ensureRemote` (`61` Remote) | 57 `RemoteFunction` + 4 `RemoteEvent` oluşturulur. |
+| 1 | `L31–95`: `ensureRemote` (`65` Remote) | 61 `RemoteFunction` (`DemolishBuilding`, `MoveBuilding`, `DismissWorker`, `DismissSoldier` dahil) + 4 `RemoteEvent`. |
 | 2 | `L93–115`: Servis `require` | 22 servis tek sefer yüklenir (`StudioTestSuite` hariç — yalnızca `IsStudio()`). |
 | 3 | `L117–120`: Dünya Kurulumu | `PlotService.Init()` → `ResourceService.InitAllPlots()` → `ResourceService.InitSharedRegions()` → `CombatService.Init()`. |
 | 4 | `L121–145`: Erişim & Seviye Provider'ları | `BuildingService`, `SkillService`, `RNGService`, `ResourceService` (`Age`/`MergeCount`/`HasContent`/`CivGen`/`CivRunId`); `PlayerStateService.SetServerWorldRunId`; `ModifierService.SetPlayerLevelProvider`; `PlayerStateService.SetOnPlayerLevelChanged → KingService.RefreshStats`; `UnitService.SetCivGenProvider`. |
@@ -72,11 +73,14 @@ flowchart TD
 - **Döngüsel bağımlılık:** `0`.
 - **Başlatılmayan servis:** `0` (tüm `Init`/`Start` fonksiyonları çağrılıyor).
 - **Kullanılmayan callback:** `EncounterService.SetRewardCallbacks` (`EncounterService.luau:L440`) üretim akışında boş (yalnızca test enjeksiyonu için — bilinçli). `SocialService.RegisterTestPlayer` / `StepForTest` vb. yalnızca `IsStudio()` test yardımcılarıdır.
-- **Eksik yaşam döngüsü bağlantıları (Kanıtlanmış):**
-  1. `OnSessionLost` (`Bootstrap.server.luau:L486–505`) `UnitService.SetPlayerFrozen(player, true)` ve `CombatService.SetPlayerFrozen(player, true)` çağırmıyor (`F08`).
-  2. `WorldSessionService.resetLocalGameplayToNewCivilization` (`L226–265`) `TradeService.CleanupPlayer(player)` çağırmıyor (`F11`).
-  3. `WorldBossService.CleanupPlayer` (`L967–972`) ölen/ayrılan oyuncunun `soldierAttackTimers` kayıtlarını temizlemiyor (`F07`).
-  4. `SocialService.SendDuelInvite` (`L302`) `DuelService.IsPvPAllowed()` ön-kapısını sormuyor (`F06-A`).
+- **G9.2 / G9.3 Eklenen Koordinasyon Kancaları (Sıfır Döngüsel Bağımlılık):**
+  1. `CombatService.SetWorldBossCombatHooks` (`WorldBossService.Init` bağlar; `F02`/`F07` kapatıldı).
+  2. `SocialService.SetPvPAllowedProvider(DuelService.IsPvPAllowed)` (`F06-A` kapatıldı).
+  3. `PlayerStateService.AddOnSaveSucceededListener` (`EncounterService.ReconcilePendingRewards`, `WorldBossService.ReconcilePendingRewards`) + `WorldSessionService.AddActiveActivityChecker` (`F05` kapatıldı).
+  4. `WorldSessionService.AddOnCivilizationChangedListener(TradeService.CleanupPlayer)` (`F11` kapatıldı).
+  5. `OnSessionLost` & `TransitionUnknown` artık `UnitService`, `CombatService`, `KingService`, `ProductionService`, `PassiveIncomeService`, `EconomyService`, `EncounterService`, `TerritoryService`, `DuelService`, `WorldBossService`, `SocialService`, `TradeService` için yalnızca ilgili oyuncuyu dondurur/temizler (`F08` kapatıldı).
+  6. `BuildingService.SetManagementHooks(...)` (`DemolishBuilding` / `MoveBuilding` için döngüsüz servis enjeksiyonu, G9.3-A/B).
+  7. `UnitService.SetSessionValidator` / `SetCivRunIdProvider` ve `CombatService.SetCivRunIdProvider` (G9.3-C).
 
 ---
 
@@ -110,12 +114,12 @@ flowchart TD
 | `SkillService` | `InitPlayer` | `Serialize` | — | `Cleanup` → `Init` | — | `CleanupPlayer` |
 | `PassiveIncomeService` | `InitPlayer` | `Serialize` | `FlushNow` + `Cleanup` | `Cleanup` → `Init` | `CleanupPlayer` | `CleanupPlayer` |
 | `ProductionService` | `InitPlayer` | `Serialize` (inc. `OutputPending`) | `SetPlayerFrozen(true)` | `Cleanup` → `Init` | `CleanupPlayer` | `CleanupPlayer` |
-| `UnitService` | `InitPlayer` | `GetWorkersSummary` | `SetPlayerFrozen(true)` | `Cleanup` → `Init` | **Eksik (`F08`)** | `CleanupPlayer` |
-| `CombatService` | `InitPlayer` | `Serialize` | `SetPlayerFrozen(true)` | `Cleanup` → `Init` | **Eksik (`F08`)** | `CleanupPlayer` |
+| `UnitService` | `InitPlayer` | `GetWorkersSummary` | `SetPlayerFrozen(true)` | `Cleanup` → `Init` | `SetPlayerFrozen(true)` (`F08` Fixed) | `CleanupPlayer` |
+| `CombatService` | `InitPlayer` | `Serialize` | `SetPlayerFrozen(true)` | `Cleanup` → `Init` | `SetPlayerFrozen(true)` (`F08` Fixed) | `CleanupPlayer` |
 | `RNGService` | `InitPlayer` (`PersistentProfile`) | `Serialize` | `sessionGuardProvider` engeli | **Korunur (sıfırlanmaz)** | `EconomyService` kilitli | `CleanupPlayer` |
-| `KingService` | `InitPlayer` + `RefreshStats` | Ekipman/XP kalıcı | — | `Cleanup` → `Init` | — | `CleanupPlayer` |
-| `EncounterService` | — | Kalıcı `firstClears/rewardIds/cd` | Aktifse geçişi **reddeder** | Aktifse engelli | `CleanupPlayer` | `CleanupPlayer` |
-| `TradeService` | — | Yok (anlık işlem) | `IsTransitionInProgress` engeli | **Eksik `Cleanup` (`F11`)** | `EconomyService` kilitli | `CleanupPlayer` |
+| `KingService` | `InitPlayer` + `RefreshStats` | Ekipman/XP kalıcı | `SetPlayerFrozen(true)` (`F08` Fixed) | `Cleanup` → `Init` | `SetPlayerFrozen(true)` (`F08` Fixed) | `CleanupPlayer` |
+| `EncounterService` | — | Kalıcı `firstClears/rewardIds/cd` | Aktif/pending ise geçişi **reddeder** (`F05`) | Aktifse engelli | `CleanupPlayer` | `CleanupPlayer` |
+| `TradeService` | — | Yok (anlık işlem) | `IsTransitionInProgress` engeli | `CleanupPlayer` (`F11` Fixed) | `CleanupPlayer` + kilit | `CleanupPlayer` |
 | `SocialService` | — | `duelStats` kalıcı | — | `OnPlayerCivilizationChanged` | `CleanupPlayer` | `CleanupPlayer` |
 | `TerritoryService` | — | Yok (çalışma zamanı) | — | `OnPlayerCivilizationChanged` | `CleanupPlayer` | `CleanupPlayer` |
 | `DuelService` | — | `duelStats` kalıcı | Aktifse geçişi **reddeder** | `OnPlayerCivilizationChanged` | `CleanupPlayer` | `CleanupPlayer` |

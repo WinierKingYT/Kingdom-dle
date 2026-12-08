@@ -3,7 +3,7 @@
 **Son Güncelleme:** 2026-12-08  
 **Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1`  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **G9.0 & G9.1 Tam Mekanik Envanteri, Bağımlılık Haritası, Eksik Sistem Analizi, Teknik Bulgular (`F01..F12`), Denge Envanteri ve QA Kapsam Matrisi (`cdf2513` üzerinde yalnızca dokümantasyon) tamamlandı.** Oyun kaynak kodunda (`src/`) değişiklik yapılmadı; 7/7 üretim güvenlik bayrağı kapalı; kullanıcı incelemesi bekleniyor (G9.2, G9.3 veya Studio Play kendiliğinden başlatılmayacak).
+**Genel Durum:** **G9.2 Teknik Onarımları (`F01–F09`, `F11`, `F12`) ve G9.3 Yönetim Mekanikleri (Bina Yıkma, Köy Binası Taşıma, İşçi/Asker Terhis + `RunG9VerifySuite` + 10 Doküman) 7 commit ile kodlama kapsamında tamamlandı.** `rojo build` (`EXIT=0`), `0` mükerrer fonksiyon, `7/7` üretim güvenlik bayrağı kapalı (`false`); canlı Roblox Studio Play doğrulaması `TEST_BACKLOG.md`'de bekliyor (**`RuntimeVerificationPending`**). G9.4 RNG Arena veya canlı Studio QA kullanıcı onayı olmadan başlatılmayacak.
 
 ---
 
@@ -53,5 +53,6 @@
 
 ## 2. Onaylanan Sıradaki Aşamalar (Kullanıcı Onayı Bekleniyor)
 
-1. **G9.2 — Kritik Teknik Onarımlar & QA Öncesi Eksik Mekanikler (Önerilen):** `F01` (WorldBoss `bossSpawnId` P0), `F02`/`F07` (WorldBoss asker saldırısının `CombatService`'e taşınması), `F03` (bölge muhafızı fiziksel mesafe kontrolü), `F05`/`F09` (WorldBoss-Merge kilidi + ayrı düello dedup halkası), `F06` (`SendDuelInvite` prod kapısı & kapalı boss modeli), `F08` (`OnSessionLost` worker/combat freeze), `F04` (`deliveredJobIds` 64 sınırı) + Bina Yıkma (`MECH-008`) ve İşçi/Asker Terhis (`MECH-046`).
-2. **G9.3 — Kapsamlı Canlı Roblox Studio Play QA & Denge Revizyonu (`docs/TEST_BACKLOG.md` & `docs/QA_COVERAGE_MATRIX.md`):** `RunM3VerifySuite`, `RunM3RngDist`, `RunG6VerifySuite`, `RunG7VerifySuite`, `RunG8VerifySuite`, tüm regresyonlar (`P2..M2`), gerçek DataStore çıkış-giriş, 60 sn performans ve `docs/BALANCE_BACKLOG.md` revizyonu *(kullanıcı onayıyla başlatılacak)*.
+1. **Kapsamlı Canlı Roblox Studio Play QA & Regresyon Oturumu (Önerilen İlk Adım — `docs/TEST_BACKLOG.md` & `docs/QA_COVERAGE_MATRIX.md`):** `RunM3VerifySuite`, `RunM3RngDist`, `RunG6VerifySuite`, `RunG7VerifySuite`, `RunG8VerifySuite`, **`RunG9VerifySuite`**, tüm önceki regresyonlar (`P2..M2`), gerçek DataStore çıkış-giriş ve 60 sn performans ölçümleri.
+2. **G9.4 — RNG Arena & Denge Revizyonu (Kullanıcı Tasarım Kararı Sonrası — `docs/BALANCE_BACKLOG.md` & `docs/MECHANICS_GAP_ANALYSIS.md`):** Ayrı RNG Arena modu vs `DuelService` bütçeli/koleksiyonlu kural seti kararı + bekleyen denge maddeleri (Shard arbitrajı, Cavalry 8v8, IronMine 4 oyunculu arzı, BanditHideout tekrar Shard, StoneGolem HP).
+3. **UI/UX, Mobil & Görsel Aşama:** Tüm mekanikler canlı doğrulandıktan sonra tam UI/mobil uyumluluk, rehberlik (`MECH-040`), nihai modeller, animasyonlar ve VFX.

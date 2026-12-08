@@ -91,6 +91,8 @@ local requestMergeSummaryFunc = ensureRemote("RemoteFunction", "RequestMergeSumm
 local requestMergeFunc = ensureRemote("RemoteFunction", "RequestMerge") :: RemoteFunction
 local demolishBuildingFunc = ensureRemote("RemoteFunction", "DemolishBuilding") :: RemoteFunction
 local moveBuildingFunc = ensureRemote("RemoteFunction", "MoveBuilding") :: RemoteFunction
+local dismissWorkerFunc = ensureRemote("RemoteFunction", "DismissWorker") :: RemoteFunction
+local dismissSoldierFunc = ensureRemote("RemoteFunction", "DismissSoldier") :: RemoteFunction
 
 local PlotService = require(script.Parent.Services.PlotService)
 local EconomyService = require(script.Parent.Services.EconomyService)
@@ -172,6 +174,15 @@ local function isCombatSessionValid(userId: number): boolean
 	return EconomyService.HasWallet(userId)
 end
 CombatService.SetSessionValidator(isCombatSessionValid)
+CombatService.SetCivRunIdProvider(function(p: Player): string?
+	local meta = PlayerStateService.GetActiveCivilizationMeta(p)
+	return meta and meta.civilizationRunId or nil
+end)
+UnitService.SetSessionValidator(isCombatSessionValid)
+UnitService.SetCivRunIdProvider(function(p: Player): string?
+	local meta = PlayerStateService.GetActiveCivilizationMeta(p)
+	return meta and meta.civilizationRunId or nil
+end)
 CombatService.SetOnMobKilled(function(attackerPlayer: Player, _mobInfo: { id: string, defId: string }, attackerCtx: any?)
 	-- G6.0 Section 4: ONLY active King kills grant permanent PlayerXP (soldiers/towers never generate unlimited passive XP)
 	if attackerCtx and attackerCtx.kind == "King" then
@@ -871,6 +882,36 @@ recruitWorkerFunc.OnServerInvoke = function(player: Player, variantId: any?)
 		stateUpdatedEvent:FireClient(player, state)
 	end
 	return { ok = ok, reason = reason, state = state }
+end
+
+dismissWorkerFunc.OnServerInvoke = function(player: Player, workerId: any, requestId: any, expectedSourceCivId: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	if not checkRemoteRateLimit(player, "DismissWorker", 0.15) then
+		return { ok = false, reason = "Çok hızlı işçi terhis isteği" }
+	end
+	local ok, reason, info = UnitService.DismissWorker(player, workerId, requestId, expectedSourceCivId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+		broadcastLeaderboard()
+	end
+	return { ok = ok, reason = reason, info = info, state = st }
+end
+
+dismissSoldierFunc.OnServerInvoke = function(player: Player, soldierId: any, requestId: any, expectedSourceCivId: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	if not checkRemoteRateLimit(player, "DismissSoldier", 0.15) then
+		return { ok = false, reason = "Çok hızlı asker terhis isteği" }
+	end
+	local ok, reason, info = CombatService.DismissSoldier(player, soldierId, requestId, expectedSourceCivId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+		broadcastLeaderboard()
+	end
+	return { ok = ok, reason = reason, info = info, state = st }
 end
 
 advanceAgeFunc.OnServerInvoke = function(player: Player, expectedCurrentAge: any?, expectedSourceCivId: any?)

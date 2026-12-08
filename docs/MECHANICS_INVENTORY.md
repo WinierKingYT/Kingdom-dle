@@ -1,22 +1,34 @@
 # Idle Kingdoms — Tam Mekanik Envanteri (`MECHANICS_INVENTORY.md`)
 
-**Referans Commit:** `cdf2513` · **İncelenen Kaynak:** `36` Luau scripti (`src/`), `11` doküman  
-**Durum Sınıfları (Uygulama):** `IMPLEMENTED` | `PARTIAL` | `STUB` | `MISSING` | `DISABLED` | `DEFERRED`  
-**Önemli Kural:** Uygulama durumu ile doğrulama durumu ayrıdır. `Rojo build` tek başına mekanik doğrulaması değildir; `M3`, `G6`, `G7` ve `G8` mekanikleri henüz canlı Roblox Studio Play / Luau çalışma zamanında doğrulanmamıştır.
+**Son Güncelleme:** 2026-12-08 (G9.2 Teknik Onarımları & G9.3 Yönetim Mekanikleri eklendi; önceki `DISABLED` sayı tutarsızlığı **Uygulama Durumu**, **Üretim Erişimi** ve **Canlı Doğrulama Durumu** üç ayrı eksene ayrılarak giderildi).  
+**İncelenen Kaynak:** `36` Luau scripti (`src/`), `12` doküman  
+**Önemli Kural:** Uygulama durumu, üretim erişimi ve doğrulama durumu ayrıdır. `Rojo build` tek başına mekanik doğrulaması değildir; `M3`, `G6`, `G7`, `G8`, `G9.2` ve `G9.3` mekanikleri henüz canlı Roblox Studio Play / Luau çalışma zamanında doğrulanmamıştır.
 
-## 1. Özet İstatistikler
+## 1. Özet İstatistikler (Üç Ayrı Eksen — Toplam `48` Mekanik)
 
-| Metrik | Adet |
-|---|---|
-| Toplam Kategori | **34** |
-| Toplam Kayıtlı Mekanik (`MECH-001`..`MECH-048`) | **48** |
-| `IMPLEMENTED` (Kodda tam uygulanmış) | **32** |
-| `PARTIAL` (Kısmen uygulanmış / eksikli) | **6** |
-| `DISABLED` (Kod mevcut, prod bayrağı bilinçli kapalı) | **4** (`MECH-021`, `MECH-036`, `MECH-041`, `MECH-042`) *(not: Studio'da açık, üretimde `false`)* |
-| `MISSING` (Tasarımda var, kodda yok) | **4** (`MECH-007`, `MECH-008`, `MECH-010`, `MECH-047`) |
-| `DEFERRED` (Bilinçli ertelenmiş) | **2** (`MECH-044`, `MECH-048`) |
-| Canlı Studio Play Doğrulanmış (En az temel akış) | **24** (`P2..M2` tabanı) |
-| Canlı Luau Çalışma Zamanı Doğrulanmamış (`M3/G6/G7/G8` veya `MISSING/DEFERRED`) | **24** |
+### A. Uygulama Durumu (`48` Mekanik)
+| Metrik | Adet | Kapsam |
+|---|---|---|
+| Toplam Kategori | **34** | — |
+| Toplam Kayıtlı Mekanik (`MECH-001`..`MECH-048`) | **48** | — |
+| `IMPLEMENTED` (Kodda tam uygulanmış) | **39** | Eski `32` + prod-kapılı `4` + G9.3 yeni `3` (`MECH-007`, `MECH-008`, `MECH-046`) |
+| `PARTIAL` (Kısmen uygulanmış / eksikli) | **5** | `MECH-006`, `MECH-040`, `MECH-043`, `MECH-045` *(+ `MECH-004` sadece Ev yükseltmesi)* |
+| `MISSING` (Tasarımda var, kodda yok) | **2** | `MECH-010` (Surlar & Kapılar), `MECH-047` (RNG Arena) |
+| `DEFERRED` (Bilinçli ertelenmiş) | **2** | `MECH-044` (Köy Baskınları), `MECH-048` (Ortak Dünya Kalıcılığı) |
+
+### B. Üretim Erişimi (`Prod Access` — `7/7` Güvenlik Bayrağı `false`)
+| Üretim Durumu | Adet | İlgili Mekanikler |
+|---|---|---|
+| Üretimde Açık (`IMPLEMENTED`) | **32** | Çekirdek köy, ekonomi, işçi, ordu, RNG, Çağ 1–3, Ticaret, Üretim, Sosyal/Bölge, G9.3 yönetim |
+| Üretimde Kapalı (`Prod Flag = false`, Studio'da Açık) | **7** | `MECH-020` (`ALLOW_MERGE_IN_PROD`), `MECH-031`/`MECH-032` (`ALLOW_ENCOUNTERS_IN_PROD`), `MECH-036` (`ALLOW_PVP_IN_PROD`), `MECH-037` (`ALLOW_WORLD_BOSSES_IN_PROD`), `MECH-038`/`MECH-041` (`ALLOW_NEW_WORLD_IN_PROD`) *(ayrıca `MECH-009` içinde `ALLOW_ARCHER_TOWER = false` ve `STUDIO_TEST_UNLOCK_BYPASS = false`)* |
+| Uygulanmamış / Kısmi / Ertelenmiş | **9** | `5 PARTIAL` + `2 MISSING` + `2 DEFERRED` |
+
+### C. Canlı Doğrulama Durumu (`Runtime Verification`)
+| Doğrulama Durumu | Adet | Not |
+|---|---|---|
+| Canlı Studio Play Doğrulandı (`P2..M2` tabanı) | **24** | Önceki Studio Play oturumlarında doğrulandı |
+| `RuntimeVerificationPending` (Kod/Rojo OK — Studio Play Bekliyor) | **20** | `M3`, `G6/G6.4`, `G7`, `G8`, `G9.2`, `G9.3` (`RunG9VerifySuite` dahil) |
+| Uygulanmamış / Ertelenmiş (`MISSING` / `DEFERRED`) | **4** | `MECH-010`, `MECH-044`, `MECH-047`, `MECH-048` |
 
 ---
 
@@ -123,35 +135,35 @@ Her mekanik aşağıdaki 15 şablon alanını kapsar:
 - **Mevcut Testler:** Yok
 - **Doğrulama Durumu:** **Doğrulanmadı (Sabit 12×12)**.
 
-#### `MECH-007` — Bina Taşıma (Aktif Köy Binaları)
-- **Oyuncu Amacı:** Köy düzenini yeniden planlamak için mevcut binaları taşımak.
-- **Beklenen Davranış:** Grid üzerinde seçili binayı (Kale hariç) yeni boş hücrelere taşıyıp navigasyon gridini güncellemek.
-- **Uygulama Durumu:** `MISSING`
-- **İlgili Servisler:** `BuildingService`, `PlotService`, `NavigationService`
-- **Dosya & Fonksiyonlar:** Yok (`BuildingService.luau` içinde yalnızca `pendingPlacement` kamp/kule taşıması var)
-- **Config/Catalog:** Yok
-- **Remote & İstemci:** Yok
-- **Bağımlılıklar:** `MECH-003`
+#### `MECH-007` — Bina Taşıma (Aktif Köy Binaları — `G9.3-B`)
+- **Oyuncu Amacı:** Köy düzenini yeniden planlamak için mevcut normal köy binalarını taşımak.
+- **Beklenen Davranış:** Yalnızca normal köy binaları (`Keep`, kamplar ve kuleler hariç) atomik footprint kontrolüyle (`PlotService.MoveCells`, kendi eski hücreleriyle örtüşmeye izinli, yollar/dolu hücreler/sınır dışı engelli), `0` maliyet/iade ile ve `id`/`buildingVariantId`/`level` korunarak taşınır; aktif/OutputPending `IronSmelter` reddedilir.
+- **Uygulama Durumu:** `IMPLEMENTED` (`G9.3-B`) · **Üretim Erişimi:** Açık
+- **İlgili Servisler:** `BuildingService`, `PlotService`, `NavigationService`, `ProductionService`
+- **Dosya & Fonksiyonlar:** `PlotService.luau` (`CanMoveArea`, `MoveCells`), `BuildingService.luau` (`TryMoveBuilding`), `Bootstrap.server.luau` (`MoveBuilding`)
+- **Config/Catalog:** `Config.BUILDINGS`, `Config.PROTECTED_ROADS`
+- **Remote & İstemci:** `MoveBuilding`, `HUDController.client.luau` (`MoveBuildingButton`)
+- **Bağımlılıklar:** `MECH-003`, `MECH-017`
 - **Veri Sahipliği:** `ActiveCivilization.buildings`
-- **Merge/NewWorld Davranışı:** N/A
-- **Bilinen Riskler:** Yanlış konulan 2×2 bina (`Stable`, `Market`, `IronSmelter`) tüm medeniyet boyunca düzeltilemez.
-- **Mevcut Testler:** Yok
-- **Doğrulama Durumu:** **Uygulanmadı**.
+- **Merge/NewWorld Davranışı:** Normal köy binaları gibi sıfırlanır.
+- **Bilinen Riskler:** Açık dünya kamp/kuleleri kapsam dışıdır (yalnızca `pendingPlacement` akışı var).
+- **Mevcut Testler:** `RunG9VerifySuite` (`G9_11_G93B_buildingMove`)
+- **Doğrulama Durumu:** **`RuntimeVerificationPending`** (Rojo build + statik kontrol OK; canlı Studio Play bekliyor).
 
-#### `MECH-008` — Bina Yıkma / Kaldırma (Demolish)
-- **Oyuncu Amacı:** Standart Ev/Kamp/Kuleyi yıkıp yeni açılan RNG varyantıyla değiştirmek veya yer açmak.
-- **Beklenen Davranış:** Ana Kale hariç binayı kaldırma, nüfus/ordu/üretim işini güvenli kapatma, grid/engel temizliği, kısmi iade.
-- **Uygulama Durumu:** `MISSING`
-- **İlgili Servisler:** `BuildingService`, `PlotService`, `PassiveIncomeService`, `ProductionService`, `UnitService`, `CombatService`
-- **Dosya & Fonksiyonlar:** Yok (`BuildingService.luau` içinde hiçbir `Demolish`/`Remove` fonksiyonu yok)
-- **Config/Catalog:** Yok
-- **Remote & İstemci:** Yok
+#### `MECH-008` — Bina Yıkma / Kaldırma (Demolish — `G9.3-A`)
+- **Oyuncu Amacı:** Standart Ev/Bina/Kamp/Kuleyi yıkıp yeni açılan RNG varyantıyla değiştirmek veya yer açmak.
+- **Beklenen Davranış:** `Keep` kesinlikle yasak; normal köy binaları, açık dünya kampları ve savunma kuleleri açık onay (`confirmed == true`), zorunlu `requestId` dedup ve `expectedSourceCivId` ile `0` kaynak iadesiyle yıkılır. Evde nüfus kapasitesi + `FlushNow`, askeri binalarda ordu kapasitesi, `IronSmelter`'da aktif/OutputPending üretim koruması uygulanır; kamp yıkımında işçiler yüklerini kaybetmeden ayrılır ve muhafızlar çözülür; kalıcı RNG koleksiyonu korunur.
+- **Uygulama Durumu:** `IMPLEMENTED` (`G9.3-A`) · **Üretim Erişimi:** Açık
+- **İlgili Servisler:** `BuildingService`, `PlotService`, `PassiveIncomeService`, `ProductionService`, `UnitService`, `CombatService`, `NavigationService`
+- **Dosya & Fonksiyonlar:** `BuildingService.luau` (`TryDemolishBuilding`, `SetManagementHooks`), `ProductionService.luau` (`HasActiveOrPendingJob`, `RemoveJobForBuilding`), `UnitService.luau` (`UnassignWorkersFromCamp`), `CombatService.luau` (`ClearTowerState`)
+- **Config/Catalog:** `Config.BUILDINGS`
+- **Remote & İstemci:** `DemolishBuilding`, `HUDController.client.luau` (`DemolishBuildingButton` — çift tıklama onayı)
 - **Bağımlılıklar:** `MECH-003`, `MECH-025`
 - **Veri Sahipliği:** `ActiveCivilization.buildings`/`camps`/`defenses`
-- **Merge/NewWorld Davranışı:** N/A
-- **Bilinen Riskler:** **Yüksek oynanış sürtünmesi:** 3/3 Ev veya 1/1 Kamp / 2/2 Kule kurduktan sonra RNG'den `RoyalHouse`/`MasterLumberCamp`/`RoyalArcherTower` kazanan oyuncu bunu yeni medeniyete (Merge/NewWorld) kadar **hiç inşa edemez**!
-- **Mevcut Testler:** Yok
-- **Doğrulama Durumu:** **Uygulanmadı**.
+- **Merge/NewWorld Davranışı:** Sıfırlanır; kalıcı varyant koleksiyonu korunur.
+- **Bilinen Riskler:** `0` iade kasıtlı karardır (`DEC-049`); ileride kısmi iade istendiğinde tek noktadan ayarlanabilir.
+- **Mevcut Testler:** `RunG9VerifySuite` (`G9_10_G93A_demolition`)
+- **Doğrulama Durumu:** **`RuntimeVerificationPending`** (Rojo build + statik kontrol OK; canlı Studio Play bekliyor).
 
 ### Kategori 5 — Surlar, Kapılar ve Savunma
 
@@ -702,6 +714,6 @@ Her mekanik aşağıdaki 15 şablon alanını kapsar:
 | **`MECH-043`** | `Luck` Skill Tree Kategorisi | `PARTIAL` | `Config.SKILL_CATEGORIES.Luck` tanımlı ancak `Config.SKILLS` içinde 0 Luck düğümü var. | Uygulanmadı |
 | **`MECH-044`** | Köy Baskınları (CoC Benzeri Raid & Savunma Düzeni) | `DEFERRED` | V0.1 tasarımında uzun vadeli hedef; mevcut kodda ana köyler tamamen güvenli. | Ertelendi |
 | **`MECH-045`** | Depo Binası (`Warehouse` / Kaynak Kapasite Sınırı) | `PARTIAL` | V0.1'de planlandı; mevcut prototipte Ana Kale sonsuz depo olarak çalışıyor, ayrı Depo yok. | Uygulanmadı |
-| **`MECH-046`** | İşçi / Asker Terhis (Dismiss) & Yer Açma | `PARTIAL` | Ölüm dışında mevcut standart işçi/askeri silip yerine yeni açılan RNG varyantını koyma eylemi yok. | Uygulanmadı |
+| **`MECH-046`** | İşçi / Asker Terhis (Dismiss — `G9.3-C`) | `IMPLEMENTED` | `UnitService.DismissWorker` (0 iade, son işçi engeli `#workers <= 1`, yük taşıma reddi, kamp/nav/nüfus temizliği) & `CombatService.DismissSoldier` (0 iade, aktif savaş reddi, kamp/bölge/boss/mob hedef temizliği, Düello snapshot izolasyonu); kalıcı varyant koleksiyonu korunur. | `RuntimeVerificationPending` (`RunG9VerifySuite`) |
 | **`MECH-047`** | RNG Arena (Ayrı RNG Koleksiyon Rekabet Modu) | `MISSING` | Mevcut `DuelService` standart ordu düellosudur; saf RNG-odaklı ayrı rekabet modu/kuralları yoktur (`MECHANICS_GAP_ANALYSIS.md`). | Uygulanmadı |
 | **`MECH-048`** | Ortak Dünya Kalıcılığı & Cross-Server Dünya Restorasyonu | `DEFERRED` | Ortak kaynak düğümleri ve stratejik bölge sahipliği sunucu çalışma zamanında yaşar; sunucu kapanınca sıfırlanır. | Ertelendi |

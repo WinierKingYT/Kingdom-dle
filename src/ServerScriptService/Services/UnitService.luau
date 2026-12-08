@@ -58,6 +58,10 @@ local playerWorkers: { [number]: { WorkerRecord } } = {}
 local pendingRecruits: { [number]: number } = {}
 local frozenUsers: { [number]: boolean } = {}
 local civGenProvider: ((Player) -> number)? = nil
+local civRunIdProvider: ((Player) -> string?)? = nil
+local sessionValidator: ((number) -> boolean)? = nil
+local dismissWorkerDedupRings: { [number]: { map: { [string]: boolean }, queue: { string } } } = {}
+local MAX_DISMISS_DEDUP = 64
 local nextWorkerSeq = 0
 local onStateChangedCallback: ((Player) -> ())? = nil
 local loopStarted = false
@@ -70,6 +74,37 @@ end
 
 function UnitService.SetCivGenProvider(fn: ((Player) -> number)?)
 	civGenProvider = fn
+end
+
+function UnitService.SetCivRunIdProvider(fn: ((Player) -> string?)?)
+	civRunIdProvider = fn
+end
+
+function UnitService.SetSessionValidator(fn: ((number) -> boolean)?)
+	sessionValidator = fn
+end
+
+local function isDuplicateWorkerDismiss(userId: number, key: string): boolean
+	local rec = dismissWorkerDedupRings[userId]
+	return rec ~= nil and rec.map[key] == true
+end
+
+local function recordWorkerDismiss(userId: number, key: string)
+	local rec = dismissWorkerDedupRings[userId]
+	if not rec then
+		rec = { map = {}, queue = {} }
+		dismissWorkerDedupRings[userId] = rec
+	end
+	if not rec.map[key] then
+		rec.map[key] = true
+		table.insert(rec.queue, key)
+		while #rec.queue > MAX_DISMISS_DEDUP do
+			local oldest = table.remove(rec.queue, 1)
+			if oldest then
+				rec.map[oldest] = nil
+			end
+		end
+	end
 end
 
 function UnitService.ResetPerfMetrics()
@@ -694,6 +729,7 @@ function UnitService.CleanupPlayer(player: Player)
 	playerWorkers[player.UserId] = nil
 	pendingRecruits[player.UserId] = nil
 	frozenUsers[player.UserId] = nil
+	dismissWorkerDedupRings[player.UserId] = nil
 end
 
 function UnitService.GetPopulationUsed(player: Player): number
@@ -1212,6 +1248,81 @@ function UnitService.CampAdjustWorker(player: Player, campId: any, delta: any): 
 		end
 		return false, "Kampta atanmış işçi yok"
 	end
+end
+
+-- G9.3-C: Server-authoritative Worker Dismissal
+-- Zero resource refund; rejects last remaining worker (temporary safety floor); rejects carrying cargo; cleans camp/nav/task; preserves permanent WorkerVariant collection
+function UnitService.DismissWorker(
+	player: Player,
+	workerId: any,
+	requestId: any?,
+	expectedSourceCivId: any?
+): (boolean, string?, any?)
+	local uid = player.UserId
+	if frozenUsers[uid] or EconomyService.IsLocked(player) or (sessionValidator and not sessionValidator(uid)) then
+		return false, "Geçersiz veya kilitli oyuncu oturumu", nil
+	end
+	if type(workerId) ~= "string" or workerId == "" or #workerId > 96 then
+		return false, "Geçersiz işçi kimliği", nil
+	end
+	if type(requestId) ~= "string" or requestId == "" or #requestId > 64 then
+		return false, "Geçerli işlem kimliği (requestId) zorunludur", nil
+	end
+	local activeCivId = if civRunIdProvider then civRunIdProvider(player) else nil
+	if expectedSourceCivId ~= nil and activeCivId ~= nil and expectedSourceCivId ~= activeCivId then
+		return false, "Eski medeniyete ait terhis isteği reddedildi", nil
+	end
+	local dedupKey = (activeCivId or "civ") .. ":" .. requestId
+	if isDuplicateWorkerDismiss(uid, dedupKey) then
+		return false, "Mükerrer terhis isteği reddedildi", { duplicate = true }
+	end
+
+	local list = playerWorkers[uid]
+	if not list or #list == 0 then
+		return false, "İşçi bulunamadı", nil
+	end
+	-- Temporary safety floor: prevent dismissing the last remaining worker (soft-lock prevention)
+	if #list <= 1 then
+		return false, "Son kalan işçi terhis edilemez (en az 1 işçi gereklidir)", nil
+	end
+
+	local targetIdx: number? = nil
+	local target: WorkerRecord? = nil
+	for idx, w in ipairs(list) do
+		if w.id == workerId then
+			targetIdx = idx
+			target = w
+			break
+		end
+	end
+	if not target or not targetIdx then
+		return false, "Bu işçi sana ait değil", nil
+	end
+	if (target.carryAmount or 0) > 0 then
+		return false, "Üzerinde kaynak taşıyan işçi terhis edilemez; önce teslimatı bekle", nil
+	end
+
+	-- Clean task, camp assignment, nav path & 3D model (0 refund; permanent WorkerVariant collection untouched)
+	target.assignedCampId = nil
+	target.targetResourceId = nil
+	target.assignedResourceType = nil
+	target.assignedRegionId = nil
+	target.targetWorldPos = nil
+	target.moveTargetPos = nil
+	target.path = nil
+	target.gatherTimer = 0
+	if target.model then
+		target.model:Destroy()
+	end
+	table.remove(list, targetIdx)
+	recordWorkerDismiss(uid, dedupKey)
+
+	return true, nil, {
+		dismissedWorkerId = target.id,
+		workerVariantId = target.workerVariantId,
+		remainingWorkers = #list,
+		refund = 0,
+	}
 end
 
 return UnitService

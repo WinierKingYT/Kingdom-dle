@@ -37,6 +37,18 @@ EncounterCatalog.BOSS_ABILITIES = {
 		attackSpeedBonus = 0.15,
 		provisional = true,
 	},
+	-- G8.3 Shared World Boss telegraphed AoE ability (reuses G6 BossAbility schema; provisional)
+	GolemQuake = {
+		id = "GolemQuake",
+		displayName = "Taş Sarsıntısı",
+		kind = "TelegraphedAoE",
+		telegraphDuration = 1.5, -- 1.5s pre-warning ring; players can dodge out of 8-stud radius
+		radius = 8.0,
+		triggerRange = 12.0,
+		damage = 25,
+		cooldown = 10.0,
+		provisional = true,
+	},
 }
 
 -- Encounter-only enemies (logically separated from open-world Config.ENEMIES; zero open-world loot/respawn)

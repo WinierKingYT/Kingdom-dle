@@ -320,3 +320,32 @@
   2. **Çakışmasız `IronMine` Konumu:** `[-72, 72] × [-168, -114]` kuzey koridoru 4 plot, korunan yollar, `SharedForest`, `SharedQuarry` ve Encounter arenalarıyla sıfır çakışmalı ve mevcut `[-180, +180]` navigasyon sınırları içindedir.
   3. **Madencilik Bonus Kapsamı:** `MiningSpeed`, `IronExtraction`, `MinerKing`/`RoyalKing` ve `ExpertMiner`/`MasterWorker` `IronOre`'a uygulanır; odunculuk bonusları (`WoodGatherSpeed`, `ForestKing`, `SwiftLumberjack`) kesinlikle dışlanır.
   4. **Döngüsüz Açılım & Arbitraj:** Çağ 3, `IronMiningCamp`, `IronSmelter` ve `IronExtraction` Demir/Cevher gerektirmez; `Market` (`buy = 2× sell`) ve `SmeltIron` (`6.40G` girdi alımı → `2.00G` Demir satışı) sıfır sonsuz Altın arbitrajı üretir. `ProductionService` tek merkezi `0.5 sn` döngüyle çalışır, offline işlenmiş üretim kapalıdır ve eski medeniyet callback'leri `sourceCivRunId`/`civGen` ile reddedilir.
+
+## DEC-045: G8.0 `ProductionService` `OutputPending` Güvenliği & `SocialService`
+- **Tarih:** 2026-12-08
+- **Kararlar:**
+  1. **Doğrulanmış Üretim Teslimatı:** `ProductionService.stepPlayerJobs` içinde `EconomyService.AddResources` başarısız olursa üretim `Completed` yapılmaz; `OutputPending` durumuna geçer, `pendingOutputs` kalıcı snapshot'ta cüzdanla birlikte saklanır, girdiler tekrar tüketilmez, yeni döngü başlamaz ve `deliveredJobIds` tekilleştirmesiyle mükerrer teslim engellenir.
+  2. **Açık Koleksiyon Oranı & Keyfi `PowerScore` Reddi:** `ContentCatalog.ComputeCollectionCompletion` yalnızca etkin (`enabled ~= false`) ve oyuncunun mevcut `mergeCount`/`age` erişimine açık içerikleri sayar. `SocialService` 10 karşılaştırma kategorisini ayrı tutar; tek keyfi `PowerScore`, küresel leaderboard veya ayrı hesap sistemi oluşturulmaz.
+  3. **Davet Güvenliği:** 30 sn süreli, 5 sn anti-spam bekleme süreli, `CivilizationRunId` bağlı davetler atomik tek-kabul geçişiyle (`Pending → Accepted`) mükerrer düello oluşumunu engeller.
+
+## DEC-046: G8.1 Stratejik Bölgeler, Çalışma Zamanı Kalıcılığı & 4 Oyunculu `IronMine` Analizi
+- **Tarih:** 2026-12-08
+- **Kararlar:**
+  1. **Çakışmasız Köşe Yerleşimi & Sıkı Kapsam:** 4 karakol (`±138, ±114`, yarıçap `18`) tüm güvenli plotlar, yollar, ortak kaynak bölgeleri ve arenalarla sıfır çakışmalıdır. `TerritoryService` bonusu her karakol için en fazla bir kez uygulanır, `TradeOutpost` öncesi `PassiveIncomeService.FlushNow` ve sonrasında `CombatService.RefreshSoldierStats` çağrılır, `MilitaryOutpost` Dungeon ve PvP arena snapshot'larından hariç tutulur.
+  2. **Muhafız Karşılıklı Dışlama & Terk Edilme:** Bir asker aynı anda kamp muhafızı ve bölge muhafızı olamaz. Bölgede `0` atanmış canlı muhafız kaldığında `30 sn` terk edilme sayacı işler; süre dolunca sahiplik düşer, bonus kalkar ve PvE `TerritoryGuard` dalgası yeniden doğar.
+  3. **Ortak Dünya Kalıcılığı Sınırı (Bölüm 11):** Bölge sahipliği çalışma zamanı (`WorldRunId`/`CivilizationRunId`) verisidir ve kalıcı koleksiyona yazılmaz; sunucu kapanınca bölge sahipliğinin geri yüklenmesi henüz garanti edilmez.
+  4. **4 Oyunculu `IronMine` Talep Analizi (Bölüm 12):** Teorik bölgesel arz `~120 IronOre/dk` iken `4` gelişmiş `IronSmelter` (`SmeltingEfficiency Lv.5`) tek oyuncuda `108 IronOre/dk` (`%90`), `4` gelişmiş oyuncuda `432 IronOre/dk` (`3.60×` arz) talep eder (gerçek yürüyüş/toplama/respawn sapmaları oranı değiştirebilir). Kaynak erişimi karakol sahipliğiyle kısıtlanmaz; oyuncu sayısına bağlı düğüm arzı veya ek demir bölgesi sonraki denge geçişine kaydedildi.
+
+## DEC-047: G8.2 Karşılıklı Onaylı Kayıpsız Düellolar, `ALLOW_PVP_IN_PROD = false` & 8v8 Denge Notu
+- **Tarih:** 2026-12-08
+- **Kararlar:**
+  1. **Sıkı Rıza & Üretim Kapısı:** `Config.WORLD_SESSION.ALLOW_PVP_IN_PROD = false` açık sunucu bayrağı eklendi; açık dünyada PvP tamamen kapalıdır. Düellolar yalnızca `SocialService` karşılıklı kabulüyle `Z = 200` üzerindeki 4 izole arenada geçici asker kopyalarıyla oynanır.
+  2. **Arena Stat Kapsamı & Sıfır Ekonomik Ödül:** Düello snapshot'ları açık dünya bölge bonuslarını hariç tutar; kalıcı koleksiyon (aktif Kral, `SoldierVariant`) ve aktif medeniyet askeri yeteneklerini (`ArcheryDamage`, `MagicMastery`) korur. Ekonomik PvP ödülü yoktur; yalnızca `PersistentProfile.duelStats` (`wins/losses/draws`) tekil kaydedilir.
+  3. **8v8 Denge Bulgusu (Bölüm 27):** Offline Python simülasyonunda eşit birim slotu (`8v8`) nedeniyle yüksek canlı/hızlı `Cavalry` (`140 HP, 16 hız`) tek başına tüm diğer temel sınıflara karşı baskın çıkmıştır (`8×Cav` vs `8×Inf`/`8×Arc`/`8×Mage`/`2-2-2-2` %50–74 kalan canla kazandı). İleride düello puan/maliyet bütçesi veya sınıf karşıtlığı değerlendirilmelidir.
+
+## DEC-048: G8.3 `StoneGolem` Dünya Bossu, `ALLOW_WORLD_BOSSES_IN_PROD = false` & Ödül İzolasyonu
+- **Tarih:** 2026-12-08
+- **Kararlar:**
+  1. **PvE İzolasyonu & Sıfırlama Politikası:** `Config.WORLD_SESSION.ALLOW_WORLD_BOSSES_IN_PROD = false` eklendi. `StoneGolem` (`(0, 0.5, 144)`, `2500 HP`) `CombatService.mobs` dışında yönetildiğinden sabit savunma kuleleri hedefleyemez ve normal mob son-vuruş ödülü/XP'si tetiklenmez. `20 sn` savaş dışı kalınca boss tam cana döner ve mevcut katkı defteri temizlenir.
+  2. **Katkı, Havuz Tavanı & Aktif Kral XP:** Overkill katkıya sayılmaz; `%5` altı veya uygunsuz oyuncuların payı dağıtılmadan kalır; `math.floor` + kalan havuz tavanı ile 1.000 rastgele bölünmede havuz aşımı `0` olarak doğrulanmıştır. `XP` yalnızca `ActiveKingDamage / totalEffectiveDamage` oranından hesaplanır; otomatik asker savaşı `0 XP` üretir.
+  3. **Tek-Oyuncu Yetkili Ödül Yerleşimi:** Her oyuncunun ödülü kendi yetkili kayıt bağlamında G6.4 geri alma + `SavePlayer`/`VerifyAuthoritativeRecord` kalıbıyla işlenir; bir oyuncunun kayıt hatası diğer oyuncuları geri almaz. Ani sunucu çökmesindeki dar kalıcılık penceresi nedeniyle `ALLOW_WORLD_BOSSES_IN_PROD = false` korunur.

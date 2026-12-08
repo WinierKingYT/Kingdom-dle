@@ -30,6 +30,10 @@ local MergeService = require(script.Parent.MergeService)
 local EncounterService = require(script.Parent.EncounterService)
 local TradeService = require(script.Parent.TradeService)
 local ProductionService = require(script.Parent.ProductionService)
+local SocialService = require(script.Parent.SocialService)
+local TerritoryService = require(script.Parent.TerritoryService)
+local DuelService = require(script.Parent.DuelService)
+local WorldBossService = require(script.Parent.WorldBossService)
 
 local StudioTestSuite = {}
 
@@ -6337,6 +6341,409 @@ local function runG7VerifySuite(_player: Player)
 	return results
 end
 
+-- ============================================================================
+-- G8 — Shared World, Territory Conquest, Consensual Duels & World Boss Verify Suite (Section 26)
+-- ============================================================================
+local function runG8VerifySuite(_realPlayer: Player?)
+	local results: { [string]: any } = {}
+	local function setPass(name: string, cond: boolean)
+		results[name] = cond == true
+	end
+
+	-- G8_00: All 7 production safety flags strictly OFF
+	local wsCfg = Config.WORLD_SESSION or {}
+	local protoCfg = Config.PROTOTYPE_ACCESS or {}
+	setPass("G8_00_all7ProdFlagsClosed",
+		wsCfg.ALLOW_NEW_WORLD_IN_PROD == false
+		and wsCfg.ALLOW_MERGE_IN_PROD == false
+		and wsCfg.ALLOW_ENCOUNTERS_IN_PROD == false
+		and wsCfg.ALLOW_PVP_IN_PROD == false
+		and wsCfg.ALLOW_WORLD_BOSSES_IN_PROD == false
+		and protoCfg.ALLOW_ARCHER_TOWER == false
+		and protoCfg.STUDIO_TEST_UNLOCK_BYPASS == false
+	)
+
+	local mockA: any = { UserId = -88001, Name = "G8MockA", DisplayName = "G8MockA" }
+	local mockB: any = { UserId = -88002, Name = "G8MockB", DisplayName = "G8MockB" }
+	local mockC: any = { UserId = -88003, Name = "G8MockC", DisplayName = "G8MockC" }
+
+	local function initG8Mock(mp: any, res: any?)
+		PlayerStateService.LoadPlayer(mp, 0)
+		PlayerStateService.MarkTestSession(mp)
+		PlotService.AssignPlot(mp)
+		EconomyService.InitPlayer(mp, res or { Wood = 5000, Stone = 5000, Food = 5000, Gold = 2000, IronOre = 200, Iron = 20 })
+		SkillService.InitPlayer(mp, nil)
+		BuildingService.InitPlayer(mp, nil)
+		BuildingService.InitCamps(mp, nil)
+		BuildingService.InitDefenses(mp, nil)
+		PassiveIncomeService.InitPlayer(mp, nil)
+		ProductionService.InitPlayer(mp, nil)
+		UnitService.InitPlayer(mp, nil)
+		CombatService.InitPlayer(mp, { campConquered = true, soldiers = {} })
+		RNGService.InitPlayer(mp, nil)
+		KingService.InitPlayer(mp)
+		KingService.RefreshStats(mp)
+		PlayerStateService.MarkInitialized(mp)
+		SocialService.RegisterTestPlayer(mp)
+		TerritoryService.RegisterTestPlayer(mp)
+		DuelService.RegisterTestPlayer(mp)
+		WorldBossService.RegisterTestPlayer(mp)
+	end
+
+	local function teardownG8Mock(mp: any)
+		WorldBossService.UnregisterTestPlayer(mp.UserId)
+		DuelService.UnregisterTestPlayer(mp.UserId)
+		TerritoryService.UnregisterTestPlayer(mp.UserId)
+		SocialService.UnregisterTestPlayer(mp.UserId)
+		WorldBossService.CleanupPlayer(mp)
+		DuelService.CleanupPlayer(mp)
+		TerritoryService.CleanupPlayer(mp)
+		SocialService.CleanupPlayer(mp)
+		EncounterService.CleanupPlayer(mp)
+		TradeService.CleanupPlayer(mp)
+		ProductionService.CleanupPlayer(mp)
+		WorldSessionService.CleanupPlayer(mp)
+		PassiveIncomeService.CleanupPlayer(mp)
+		KingService.CleanupPlayer(mp)
+		RNGService.CleanupPlayer(mp)
+		SkillService.CleanupPlayer(mp)
+		CombatService.CleanupPlayer(mp)
+		UnitService.CleanupPlayer(mp)
+		BuildingService.CleanupPlayer(mp)
+		EconomyService.CleanupPlayer(mp)
+		PlotService.ReleasePlot(mp)
+		PlayerStateService.CleanupPlayer(mp)
+	end
+
+	local okSuite, errSuite = pcall(function()
+		initG8Mock(mockA)
+		initG8Mock(mockB)
+		initG8Mock(mockC)
+
+		-- ==============================================================
+		-- G8_01: ProductionService OutputPending, reload, single delivery, stale civ
+		-- ==============================================================
+		placeBuildingAnywhere(mockA, "House")
+		placeBuildingAnywhere(mockA, "House")
+		PlayerStateService.TryAdvanceAge(mockA, 1)
+		placeBuildingAnywhere(mockA, "Market")
+		placeCampInRegion(mockA, "MiningCamp", "SharedQuarry")
+		SkillService.TryUpgrade(mockA, "WorkerCarryCapacity")
+		SkillService.TryUpgrade(mockA, "WorkerCarryCapacity")
+		SkillService.TryUpgrade(mockA, "Taxation")
+		PlayerStateService.TryAdvanceAge(mockA, 2)
+		placeBuildingAnywhere(mockA, "IronSmelter")
+		local smelters = BuildingService.GetPlayerBuildingsByDef(mockA, "IronSmelter")
+		local smelterId = smelters[1] and smelters[1].id or nil
+		local oreBeforeStart = EconomyService.GetResource(mockA, "IronOre")
+		local ironBeforeStart = EconomyService.GetResource(mockA, "Iron")
+		local startOk = smelterId ~= nil and ProductionService.StartJob(mockA, smelterId, "SmeltIron")
+		local oreAfterConsume = EconomyService.GetResource(mockA, "IronOre")
+		-- Force delivery failure on completion
+		ProductionService.SetStudioDeliveryFaultForTest(function() return true end)
+		ProductionService.StepForTest(mockA, 11.0)
+		local sumPending = ProductionService.GetSummary(mockA)
+		local jobPending = sumPending.buildings[1]
+		local oreWhilePending = EconomyService.GetResource(mockA, "IronOre")
+		local ironWhilePending = EconomyService.GetResource(mockA, "Iron")
+		-- Serialize & reload with OutputPending preserved
+		local serJobs = ProductionService.Serialize(mockA)
+		ProductionService.InitPlayer(mockA, serJobs)
+		local sumAfterReload = ProductionService.GetSummary(mockA)
+		local jobAfterReload = sumAfterReload.buildings[1]
+		-- Clear fault & step: output delivered ONCE, inputs NOT re-consumed before delivery
+		ProductionService.SetStudioDeliveryFaultForTest(nil)
+		ProductionService.StepForTest(mockA, 0.5)
+		local ironAfterDeliver = EconomyService.GetResource(mockA, "Iron")
+		-- Verify duplicate delivery of same jobId cannot happen (Pause & inspect)
+		local okG801 = startOk
+			and (oreBeforeStart - oreAfterConsume) == 3
+			and jobPending ~= nil and jobPending.state == "OutputPending" and jobPending.outputPending == true and jobPending.completedCount == 0
+			and oreWhilePending == oreAfterConsume and ironWhilePending == ironBeforeStart
+			and jobAfterReload ~= nil and jobAfterReload.state == "OutputPending" and jobAfterReload.outputPending == true
+			and ironAfterDeliver == ironBeforeStart + 1
+		setPass("G8_01_productionOutputPendingReloadAndSingleDeliver", okG801)
+
+		-- ==============================================================
+		-- G8_02: Social comparison categories, collection exclusion & Duel invite security
+		-- ==============================================================
+		local compList = SocialService.GetComparisonList("mergeCount")
+		local hasAll10Cats = #compList >= 2
+			and compList[1].mergeCount ~= nil and compList[1].age ~= nil and compList[1].playerLevel ~= nil
+			and compList[1].collectionRate ~= nil and compList[1].buildingCount ~= nil and compList[1].soldierCount ~= nil
+			and compList[1].passiveGoldPerMin ~= nil and compList[1].highestTowerFloor ~= nil
+			and compList[1].controlledTerritories ~= nil and compList[1].duelWins ~= nil
+			and (compList[1] :: any).powerScore == nil
+		local colM0 = ContentCatalog.ComputeCollectionCompletion(RNGService.GetSummary(mockA).collection, { mergeCount = 0, age = 1 })
+		local colM3 = ContentCatalog.ComputeCollectionCompletion(RNGService.GetSummary(mockA).collection, { mergeCount = 3, age = 3 })
+		local okColExclusion = colM0.total > 0 and colM3.total > colM0.total and colM0.excludedLockedOrDisabled > 0
+
+		local okSelfInv = SocialService.SendDuelInvite(mockA, mockA.UserId)
+		local okInvalidInv = SocialService.SendDuelInvite(mockA, 99999999)
+		local okSend1, _, inv1 = SocialService.SendDuelInvite(mockA, mockB.UserId)
+		local okSpam = SocialService.SendDuelInvite(mockA, mockC.UserId) -- Cooldown active -> rejected
+		SocialService.AdvanceClockForTest(31) -- 30s timeout expires inv1
+		local okAcceptExpired = inv1 ~= nil and SocialService.AcceptDuelInvite(mockB, inv1.inviteId) or false
+		local okSend2, _, inv2 = SocialService.SendDuelInvite(mockA, mockB.UserId)
+		local okDecline = inv2 ~= nil and SocialService.DeclineDuelInvite(mockB, inv2.inviteId) or false
+		local okAcceptDeclined = inv2 ~= nil and SocialService.AcceptDuelInvite(mockB, inv2.inviteId) or false
+		SocialService.AdvanceClockForTest(6)
+		local okSend3, _, inv3 = SocialService.SendDuelInvite(mockA, mockC.UserId)
+		SocialService.OnPlayerCivilizationChanged(mockA) -- Stale civ cancels invite
+		local okAcceptStaleCiv = inv3 ~= nil and SocialService.AcceptDuelInvite(mockC, inv3.inviteId) or false
+		SocialService.ResetTestClock()
+		setPass("G8_02_socialComparisonAndInviteSecurity",
+			hasAll10Cats and okColExclusion
+			and okSelfInv == false and okInvalidInv == false
+			and okSend1 == true and okSpam == false and okAcceptExpired == false
+			and okSend2 == true and okDecline == true and okAcceptDeclined == false
+			and okSend3 == true and okAcceptStaleCiv == false
+		)
+
+		-- ==============================================================
+		-- G8_03 & G8_04: Territory capture, contested, max 2 cap, bonuses, mutual exclusion, abandonment & Merge cleanup
+		-- ==============================================================
+		TerritoryService.ResetAllForTest()
+		placeBuildingAnywhere(mockA, "Barracks")
+		placeBuildingAnywhere(mockB, "Barracks")
+		for _ = 1, 4 do
+			CombatService.TrainSoldier(mockA, "Infantry")
+			CombatService.TrainSoldier(mockB, "Infantry")
+		end
+		local sA = CombatService.GetSummary(mockA).soldiers
+		local sB = CombatService.GetSummary(mockB).soldiers
+		local fTerr = TerritoryService.GetTerritory("ForestOutpost")
+		local mTerr = TerritoryService.GetTerritory("MilitaryOutpost")
+		local tTerr = TerritoryService.GetTerritory("TradeOutpost")
+
+		-- Move 2 A soldiers into ForestOutpost WHILE PvE guards are still alive -> cannot capture
+		CombatService.SetSoldierPosForTest(mockA, sA[1].id, fTerr.WorldPosition)
+		CombatService.SetSoldierPosForTest(mockA, sA[2].id, fTerr.WorldPosition)
+		TerritoryService.StepForTest(5.0)
+		local blockedByPvE = (fTerr.CaptureState == "Guarded" and fTerr.OwnerUserId == nil)
+
+		-- Clear PvE guards; test < 2 soldiers cannot capture
+		TerritoryService.ClearPvEGuardsForTest("ForestOutpost")
+		CombatService.SetSoldierPosForTest(mockA, sA[2].id, Vector3.new(-58, 0.5, -58))
+		TerritoryService.StepForTest(5.0)
+		local blockedByMin1 = (fTerr.OwnerUserId == nil and fTerr.CaptureProgress == 0)
+
+		-- Move 2nd A soldier back -> capture progresses; 2 B soldiers enter -> Contested pauses progress
+		CombatService.SetSoldierPosForTest(mockA, sA[2].id, fTerr.WorldPosition)
+		TerritoryService.StepForTest(10.0)
+		local progAt10 = fTerr.CaptureProgress
+		CombatService.SetSoldierPosForTest(mockB, sB[1].id, fTerr.WorldPosition)
+		CombatService.SetSoldierPosForTest(mockB, sB[2].id, fTerr.WorldPosition)
+		TerritoryService.StepForTest(5.0)
+		local contestedPaused = (fTerr.CaptureState == "Contested" and math.abs(fTerr.CaptureProgress - progAt10) < 0.01)
+
+		-- Remove B soldiers; add 3rd A soldier -> constant speed (still needs 10s, NOT 5s!)
+		CombatService.SetSoldierPosForTest(mockB, sB[1].id, Vector3.new(58, 0.5, -58))
+		CombatService.SetSoldierPosForTest(mockB, sB[2].id, Vector3.new(58, 0.5, -58))
+		CombatService.SetSoldierPosForTest(mockA, sA[3].id, fTerr.WorldPosition)
+		TerritoryService.StepForTest(5.0)
+		local noSpeedExploit = (fTerr.OwnerUserId == nil and math.abs(fTerr.CaptureProgress - 15.0) < 0.1)
+		TerritoryService.StepForTest(5.5)
+		local capturedForest = (fTerr.OwnerUserId == mockA.UserId and fTerr.CaptureState == "Controlled")
+
+		-- Capture 2nd territory (MilitaryOutpost) & verify 3rd (TradeOutpost) blocked by max 2 cap
+		TerritoryService.ClearPvEGuardsForTest("MilitaryOutpost")
+		CombatService.SetSoldierPosForTest(mockA, sA[2].id, mTerr.WorldPosition)
+		CombatService.SetSoldierPosForTest(mockA, sA[3].id, mTerr.WorldPosition)
+		TerritoryService.StepForTest(20.5)
+		local capturedMilitary = (mTerr.OwnerUserId == mockA.UserId and TerritoryService.GetControlledCount(mockA.UserId) == 2)
+
+		TerritoryService.ClearPvEGuardsForTest("TradeOutpost")
+		CombatService.SetSoldierPosForTest(mockA, sA[3].id, tTerr.WorldPosition)
+		CombatService.SetSoldierPosForTest(mockA, sA[4].id, tTerr.WorldPosition)
+		TerritoryService.StepForTest(25.0)
+		local thirdBlocked = (tTerr.OwnerUserId == nil and TerritoryService.GetControlledCount(mockA.UserId) == 2)
+
+		setPass("G8_03_territoryCaptureContestedAndCap2",
+			blockedByPvE and blockedByMin1 and contestedPaused and noSpeedExploit
+			and capturedForest and capturedMilitary and thirdBlocked
+		)
+
+		-- Verify bonuses scope (Wood +10%, Soldier +10%, Stone unaffected by ForestOutpost), guard mutual exclusion, abandonment & civ reset
+		local tBonuses = TerritoryService.GetPlayerTerritoryBonuses(mockA)
+		local bonScopeOk = math.abs(tBonuses.woodGatherSpeed - 0.10) < 0.001
+			and math.abs(tBonuses.soldierDamageBonus - 0.10) < 0.001
+			and tBonuses.miningGatherSpeed == 0 and tBonuses.passiveGoldBonus == 0
+		-- Arena stats must exclude MilitaryOutpost bonus
+		local worldStats = ModifierService.GetSoldierEffectiveStats(mockA, "Infantry", "StandardInfantry")
+		local arenaStats = ModifierService.GetSoldierEffectiveStats(mockA, "Infantry", "StandardInfantry", { excludeTerritoryBonuses = true })
+		local arenaExcludesTerr = (worldStats.damage > arenaStats.damage)
+		-- Camp guard mutual exclusion: sA[1] is assigned to ForestOutpost -> cannot assign to MiningCamp simultaneously
+		local campsA = BuildingService.GetPlayerCamps(mockA)
+		local campIdA = campsA[1] and campsA[1].id or nil
+		local mutualExclOk = campIdA ~= nil and (CombatService.AssignSoldierToCamp(mockA, sA[1].id, campIdA, false) == false)
+		-- Recall guards from ForestOutpost -> 30s abandonment reverts to neutral & removes bonus
+		TerritoryService.RecallGuardsFromTerritory(mockA, "ForestOutpost")
+		TerritoryService.StepForTest(31.0)
+		local abandonedOk = (fTerr.OwnerUserId == nil and TerritoryService.GetPlayerTerritoryBonuses(mockA).woodGatherSpeed == 0)
+		-- Invalid/locked session stops bonuses immediately
+		EconomyService.LockPlayer(mockA)
+		local lockedStopsBonus = (TerritoryService.GetPlayerTerritoryBonuses(mockA).soldierDamageBonus == 0)
+		EconomyService.UnlockPlayer(mockA)
+		-- Civilization change clears remaining territory ownership
+		TerritoryService.OnPlayerCivilizationChanged(mockA)
+		local civResetClearsTerr = (mTerr.OwnerUserId == nil and TerritoryService.GetControlledCount(mockA.UserId) == 0)
+		setPass("G8_04_territoryBonusesMutualExclAbandonAndCleanup",
+			bonScopeOk and arenaExcludesTerr and mutualExclOk and abandonedOk and lockedStopsBonus and civResetClearsTerr
+		)
+
+		-- ==============================================================
+		-- G8_05 & G8_06: Consensual Duels (prod gate, mutual accept, validation, isolation, win/draw/forfeit, cleanup, dedup)
+		-- ==============================================================
+		DuelService.SetForceProdGateForTest(true)
+		local prodGateBlocks = (DuelService.IsPvPAllowed() == false)
+		DuelService.SetForceProdGateForTest(false)
+		local unconsentedBlocked = (DuelService.CreateFromAcceptedInvite({ state = "Pending" } :: any) == false)
+
+		SocialService.AdvanceClockForTest(10)
+		local okInvD, _, invD = SocialService.SendDuelInvite(mockA, mockB.UserId)
+		local okAccD, _, accInfo = SocialService.AcceptDuelInvite(mockB, invD and invD.inviteId or "")
+		local okDupAccD = SocialService.AcceptDuelInvite(mockB, invD and invD.inviteId or "")
+		local duelRun = accInfo and accInfo.duel
+		local duelId = duelRun and duelRun.DuelRunId or ""
+		-- Conflict locks: Encounter & Merge/NewWorld blocked during active Duel
+		local encBlockedDuringDuel = (EncounterService.CheckEligibility(mockA, "BanditHideout") == false)
+		local nwBlockedDuringDuel = (WorldSessionService.RequestNewWorld(mockA, "G8_DUEL_NW_BLOCK", true, "NewWorld") == false)
+		-- Invalid/duplicate/foreign soldier selections rejected
+		local sAList = CombatService.GetSummary(mockA).soldiers
+		local sBList = CombatService.GetSummary(mockB).soldiers
+		local dupSelRejected = (DuelService.SelectDuelArmy(mockA, duelId, { sAList[1].id, sAList[1].id }) == false)
+		local foreignSelRejected = (DuelService.SelectDuelArmy(mockA, duelId, { sBList[1].id }) == false)
+		-- Valid army selection starts Active duel without touching real soldiers or resources
+		local resABefore = EconomyService.GetResources(mockA)
+		local realCountABefore = #sAList
+		local okSelA = DuelService.SelectDuelArmy(mockA, duelId, { sAList[1].id, sAList[2].id })
+		local okSelB = DuelService.SelectDuelArmy(mockB, duelId, { sBList[1].id })
+		local activeStarted = (okSelA and okSelB and duelRun ~= nil and duelRun.State == "Active")
+		-- Run combat to resolution (2 Infantry vs 1 Infantry -> A wins)
+		local winsBefore = PlayerStateService.GetDuelStats(mockA).wins
+		DuelService.StepForTest(40.0)
+		local winsAfter = PlayerStateService.GetDuelStats(mockA).wins
+		local resAAfter = EconomyService.GetResources(mockA)
+		local realCountAAfter = CombatService.GetSummary(mockA).soldierCount
+		local staleDuelRejected = (DuelService.ForfeitDuel(mockA, duelId) == false)
+		local dupResultBlocked = (PlayerStateService.RecordDuelResult(mockA, duelId, "Win") == false)
+		local zeroEconPayout = (resAAfter.Wood == resABefore.Wood and resAAfter.Gold == resABefore.Gold and realCountAAfter == realCountABefore)
+
+		setPass("G8_05_duelConsentValidationIsolationAndOutcome",
+			prodGateBlocks and unconsentedBlocked and okInvD and okAccD and (okDupAccD == false)
+			and encBlockedDuringDuel and nwBlockedDuringDuel
+			and dupSelRejected and foreignSelRejected and activeStarted
+			and winsAfter == winsBefore + 1 and staleDuelRejected and dupResultBlocked and zeroEconPayout
+		)
+
+		-- Test Draw & Forfeit & Disconnect Cancel
+		SocialService.AdvanceClockForTest(10)
+		local _, _, invF = SocialService.SendDuelInvite(mockA, mockB.UserId)
+		local _, _, accF = SocialService.AcceptDuelInvite(mockB, invF and invF.inviteId or "")
+		local fId = accF and accF.duel and accF.duel.DuelRunId or ""
+		DuelService.SelectDuelArmy(mockA, fId, { sAList[1].id })
+		DuelService.SelectDuelArmy(mockB, fId, { sBList[1].id })
+		local bWinsBeforeForfeit = PlayerStateService.GetDuelStats(mockB).wins
+		local okForfeit = DuelService.ForfeitDuel(mockA, fId)
+		local bWinsAfterForfeit = PlayerStateService.GetDuelStats(mockB).wins
+
+		-- Disconnect/cancel during Preparing records NO stats
+		SocialService.AdvanceClockForTest(10)
+		local _, _, invC = SocialService.SendDuelInvite(mockA, mockB.UserId)
+		local _, _, accC = SocialService.AcceptDuelInvite(mockB, invC and invC.inviteId or "")
+		local cId = accC and accC.duel and accC.duel.DuelRunId or ""
+		local aWinsBeforeCancel = PlayerStateService.GetDuelStats(mockA).wins
+		DuelService.OnPlayerCivilizationChanged(mockB)
+		local cancelNoStats = (not DuelService.HasActiveDuel(mockA) and not DuelService.HasActiveDuel(mockB)
+			and PlayerStateService.GetDuelStats(mockA).wins == aWinsBeforeCancel
+			and DuelService.SelectDuelArmy(mockA, cId, { sAList[1].id }) == false)
+		SocialService.ResetTestClock()
+		setPass("G8_06_duelForfeitAndCancelCleanup", okForfeit and (bWinsAfterForfeit == bWinsBeforeForfeit + 1) and cancelNoStats)
+
+		-- ==============================================================
+		-- G8_07 & G8_08: World Boss (StoneGolem) contribution, no overkill, 5% min, pool cap, King-only XP, rollback isolation
+		-- ==============================================================
+		WorldBossService.SetForceProdGateForTest(true)
+		local wbProdBlocked = (WorldBossService.IsWorldBossesAllowed() == false)
+		WorldBossService.SetForceProdGateForTest(false)
+		WorldBossService.RespawnBossForTest("StoneGolem")
+		local boss = WorldBossService.GetBossState("StoneGolem")
+		local gen1 = boss.spawnGen
+
+		-- Test reset/heal clears contributions
+		WorldBossService.DamageBoss(mockA, "StoneGolem", gen1, 200, "King", boss.spawnPos, "atk_reset_1")
+		WorldBossService.ResetBossEncounter("StoneGolem")
+		local resetCleared = (boss.hp == boss.maxHp and boss.totalEffectiveDamage == 0)
+
+		-- Tower source rejected; stale spawnGen rejected; duplicate attackId rejected
+		local towerRejected = (WorldBossService.DamageBoss(mockA, "StoneGolem", gen1, 50, "Tower", boss.spawnPos, "atk_tower") == false)
+		local staleGenRejected = (WorldBossService.DamageBoss(mockA, "StoneGolem", gen1 - 1, 50, "King", boss.spawnPos, "atk_stale") == false)
+
+		local aWood0 = EconomyService.GetResource(mockA, "Wood")
+		local aXp0 = PlayerStateService.GetPlayerXP(mockA)
+		local bWood0 = EconomyService.GetResource(mockB, "Wood")
+		local bXp0 = PlayerStateService.GetPlayerXP(mockB)
+		local cWood0 = EconomyService.GetResource(mockC, "Wood")
+
+		-- A deals 1500 as King (60%), B deals 950 as Soldier (38% -> 0 XP!), C deals 50 as King (2% < 5% min -> 0 reward!), overkill 500 on last 50 HP capped to 50!
+		local okDmgA = WorldBossService.DamageBoss(mockA, "StoneGolem", gen1, 1500, "King", boss.spawnPos, "atk_A1")
+		local dupAtkRejected = (WorldBossService.DamageBoss(mockA, "StoneGolem", gen1, 1500, "King", boss.spawnPos, "atk_A1") == false)
+		local okDmgB = WorldBossService.DamageBoss(mockB, "StoneGolem", gen1, 950, "Soldier", boss.spawnPos, "atk_B1")
+		-- C strikes final blow with 500 raw damage when only 50 HP remains -> effective = 50 (2% < 5% -> NO reward, NO last-hit mob reward!)
+		local okDmgC, _, killInfo = WorldBossService.DamageBoss(mockC, "StoneGolem", gen1, 500, "King", boss.spawnPos, "atk_C1")
+
+		local noOverkill = (killInfo ~= nil and killInfo.effectiveDamage == 50 and killInfo.killed == true and boss.totalEffectiveDamage == 2500)
+		local aWoodGain = EconomyService.GetResource(mockA, "Wood") - aWood0
+		local bWoodGain = EconomyService.GetResource(mockB, "Wood") - bWood0
+		local cWoodGain = EconomyService.GetResource(mockC, "Wood") - cWood0
+		local aXpGain = PlayerStateService.GetPlayerXP(mockA) - aXp0
+		local bXpGain = PlayerStateService.GetPlayerXP(mockB) - bXp0
+		-- Expected: A (60% King): 180W, 120XP (or Lv2 + 20XP = total 120 XP); B (38% Soldier): 114W, 0 XP; C (2% < 5%): 0W
+		local aTotalXpEarned = (PlayerStateService.GetPlayerLevel(mockA) - 1) * 100 + aXpGain
+		local poolRespected = (aWoodGain == 180 and bWoodGain == 114 and cWoodGain == 0 and (aWoodGain + bWoodGain + cWoodGain) <= 300)
+		local kingOnlyXpOk = (aTotalXpEarned >= 100 and bXpGain == 0 and PlayerStateService.GetPlayerLevel(mockB) == 1)
+
+		setPass("G8_07_worldBossContributionPoolCapAndKingOnlyXP",
+			wbProdBlocked and resetCleared and towerRejected and staleGenRejected
+			and okDmgA and dupAtkRejected and okDmgB and okDmgC
+			and noOverkill and poolRespected and kingOnlyXpOk
+		)
+
+		-- G8_08: Per-player reward rollback isolation (fault on mockA rolls back ONLY mockA; mockB keeps reward!) + new spawnGen fresh rewardId
+		WorldBossService.RespawnBossForTest("StoneGolem")
+		local gen2 = boss.spawnGen
+		local aWoodBefore2 = EconomyService.GetResource(mockA, "Wood")
+		local bWoodBefore2 = EconomyService.GetResource(mockB, "Wood")
+		WorldBossService.SetStudioRewardFaultInjector(function(_phase: string, p: Player)
+			if p.UserId == mockA.UserId then
+				error("Enjekte G8.3 tek oyuncu ödül hatası")
+			end
+		end)
+		WorldBossService.DamageBoss(mockA, "StoneGolem", gen2, 1250, "King", boss.spawnPos, "atk2_A")
+		WorldBossService.DamageBoss(mockB, "StoneGolem", gen2, 1250, "King", boss.spawnPos, "atk2_B")
+		WorldBossService.SetStudioRewardFaultInjector(nil)
+
+		local aRolledBackOnly = (EconomyService.GetResource(mockA, "Wood") == aWoodBefore2)
+		local bKeptReward = (EconomyService.GetResource(mockB, "Wood") == bWoodBefore2 + 150)
+		local staleGen2Rejected = (WorldBossService.DamageBoss(mockA, "StoneGolem", gen1, 100, "King", boss.spawnPos, "atk_oldgen") == false)
+		setPass("G8_08_worldBossPerPlayerRollbackIsolationAndFreshGen", aRolledBackOnly and bKeptReward and staleGen2Rejected)
+	end)
+
+	WorldBossService.SetStudioRewardFaultInjector(nil)
+	ProductionService.SetStudioDeliveryFaultForTest(nil)
+	DuelService.SetForceProdGateForTest(false)
+	WorldBossService.SetForceProdGateForTest(false)
+	TerritoryService.ResetAllForTest()
+	teardownG8Mock(mockC)
+	teardownG8Mock(mockB)
+	teardownG8Mock(mockA)
+	if not okSuite then
+		results._suiteError = tostring(errSuite)
+	end
+	return results
+end
+
 function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boolean)
 	if not RunService:IsStudio() then
 		return nil, false
@@ -6401,6 +6808,8 @@ function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boo
 		return runG6VerifySuite(args[1]), true
 	elseif action == "RunG7VerifySuite" then
 		return runG7VerifySuite(args[1]), true
+	elseif action == "RunG8VerifySuite" then
+		return runG8VerifySuite(args[1]), true
 	end
 	return nil, false
 end

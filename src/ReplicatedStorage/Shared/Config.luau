@@ -372,6 +372,7 @@ Config.WORLD_SESSION = {
 	ALLOW_MERGE_IN_PROD = false,
 	ALLOW_ENCOUNTERS_IN_PROD = false, -- G6.4 explicit server-side Encounter production gate
 	ALLOW_PVP_IN_PROD = false, -- G8.2 explicit server-side PvP Duel production gate
+	ALLOW_WORLD_BOSSES_IN_PROD = false, -- G8.3 explicit server-side World Boss production gate
 	MAP_DEFINITION_ID = "DefaultKingdoms",
 	MAP_VERSION = 1,
 }
@@ -390,6 +391,41 @@ Config.DUEL = {
 	PREP_TIMEOUT = 45, -- Provisional 45s army selection timeout
 	TICK_INTERVAL = 0.1,
 	provisional = true,
+}
+
+-- G8.3 Shared Open-World Bosses (south center corridor; zero overlap with plots, roads, territories, resources & arenas; all values provisional)
+Config.WORLD_BOSSES = {
+	StoneGolem = {
+		id = "StoneGolem",
+		displayName = "Taş Golem (Dünya Bossu)",
+		maxHp = 2500,
+		damage = 18,
+		attackInterval = 2.5,
+		range = 7.5,
+		aggroRange = 22,
+		leashRange = 26,
+		moveSpeed = 7.5,
+		respawnTime = 600, -- Provisional 600s respawn
+		spawnPos = Vector3.new(0, 0.5, 144), -- South center corridor (Z: 118..170 within [-180, 180]; 24+ studs clear of plots/roads)
+		bossAbilities = { "GolemQuake" },
+		aoeRadius = 8.0,
+		aoeDamage = 25,
+		aoeTelegraphDuration = 1.5,
+		aoeCooldown = 10.0,
+		resetIdleTimeout = 20.0, -- Documented reset policy: 20s out-of-combat -> heal to full & clear contribution ledger
+		minContributionRatio = 0.05, -- Minimum 5% of total valid damage required to qualify for rewards
+		rewardPool = {
+			Wood = 300,
+			Stone = 200,
+			Food = 150,
+			Gold = 100,
+			Shards = 30,
+			XP = 200, -- XP distributed strictly from ActiveKingDamage ratio (zero XP for soldier-only damage)
+		},
+		bodyColor = Color3.fromRGB(112, 108, 102),
+		size = Vector3.new(5.5, 6.5, 4.8),
+		provisional = true,
+	},
 }
 
 -- G8.0 Social & Duel Invite Configuration (all numeric values provisional)

@@ -3,11 +3,11 @@
 **Son Güncelleme:** 2026-12-08  
 **Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1`  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **G6.4 & G7 Uygulandı (`G6.4` `14d43f9`, `G7.0` `be26353`, `G7.1` `44a4b62`, `G7.2` `e001a8c`, `G7.3` Commit #5): Encounter ödül geri alma + deterministik ganimet + `ALLOW_ENCOUNTERS_IN_PROD = false`, veri odaklı `Config.RESOURCES` (`IronOre`/`Iron`), `MinAge + MinMerge` birleşik erişim, `Market` & `TradeService`, Çağ 3 Demir Çağı (`IronMine`, `IronMiningCamp`, `IronSmelter`, `RecipeCatalog`, `ProductionService`), 3 Çağ 3 teknolojisi, minimum UI ve `RunG7VerifySuite` tamamlandı.** Canlı Studio Play doğrulamaları `docs/TEST_BACKLOG.md`'ye kaydedildi; G8'e geçmeden önce kullanıcı incelemesi bekleniyor.
+**Genel Durum:** **G8 — Shared World, Territory Conquest & Social PvP Uygulandı (`G8.0` `6ff2034`, `G8.1` `8e04bf0`, `G8.2` `4ac011f`, `G8.3` Commit #4): `ProductionService` `OutputPending` teslimat güvenliği, `SocialService` (10 kategori karşılaştırma & 30 sn davet), `TerritoryService` (4 stratejik karakol + bölge muhafızlığı/terk edilme), `DuelService` (karşılıklı onaylı kayıpsız izole 1–8 asker düelloları, `ALLOW_PVP_IN_PROD = false`), `WorldBossService` (`StoneGolem` overkill'siz katkı & tek-oyuncu ödül güvenliği, `ALLOW_WORLD_BOSSES_IN_PROD = false`), `SharedWorldUI.luau` ve `RunG8VerifySuite` tamamlandı.** Canlı Studio Play doğrulamaları `docs/TEST_BACKLOG.md`'ye kaydedildi; kullanıcı incelemesi bekleniyor (G9 veya Studio Play kendiliğinden başlatılmayacak).
 
 ---
 
-## 1. Güncel Kaynak Dosya Envanteri (`src/` — 31 Luau Script)
+## 1. Güncel Kaynak Dosya Envanteri (`src/` — 36 Luau Script)
 
 - **Paylaşılan (`src/ReplicatedStorage/Shared/`):**
   - `ContentCatalog.luau` — Birleşik veri odaklı içerik kataloğu (M3 `MageBanner`/`MageTowerBanner` dahil).
@@ -35,18 +35,23 @@
   - `Services/MergeService.luau` — Veri odaklı çok seviyeli Merge (`0 → 1 → 2 → 3`, `Merge 4` kapalı).
   - `Services/EncounterService.luau` — G6/G6.4 ortak Dungeon & BattleTower koordinasyonu, izole arena/düşman yaşam döngüsü, boss yetenekleri, geri almalı idempotent ödül güvenliği & `ALLOW_ENCOUNTERS_IN_PROD` kapısı.
   - `Services/TradeService.luau` — G7.1 Ticaret Merkezi (`Market`) sabit paket NPC alım/satım ve `requestId`/`civilizationRunId` dedup.
-  - `Services/ProductionService.luau` — G7.2 merkezi tarif işleme (`IronSmelter`), duraklatma/devam, kalıcılık ve eski medeniyet koruması.
-  - `Services/StudioTestSuite.luau` — Studio-only izole P2.1..M3, G6 (`RunG6VerifySuite`) ve G6.4/G7 (`RunG7VerifySuite`) doğrulama modülü.
+  - `Services/ProductionService.luau` — G7.2/G8.0 merkezi tarif işleme (`IronSmelter`), `OutputPending` doğrulanmış teslimat, duraklatma/devam, kalıcılık ve eski medeniyet koruması.
+  - `Services/SocialService.luau` — G8.0 aktif sunucu oyuncuları, 10 ayrı karşılaştırma kategorisi ve 30 sn süreli düello davet sistemi.
+  - `Services/TerritoryService.luau` — G8.1 4 stratejik karakol (`Forest/Mining/Trade/MilitaryOutpost`), PvE muhafızları, 20 sn fetih, 30 sn terk edilme ve bölge bonusları.
+  - `Services/DuelService.luau` — G8.2 karşılıklı onaylı, kayıpsız, izole arena (`Z = 200`) ordu düelloları ve `ALLOW_PVP_IN_PROD = false` kapısı.
+  - `Services/WorldBossService.luau` — G8.3 `StoneGolem` ortak dünya bossu, overkill'siz katkı defteri, aktif Kral-only XP, tek-oyuncu ödül güvenliği ve `ALLOW_WORLD_BOSSES_IN_PROD = false` kapısı.
+  - `Services/StudioTestSuite.luau` — Studio-only izole P2.1..M3, G6 (`RunG6VerifySuite`), G6.4/G7 (`RunG7VerifySuite`) ve G8 (`RunG8VerifySuite`) doğrulama modülü.
 - **İstemci (`src/StarterPlayer/StarterPlayerScripts/`):**
   - `CameraController.client.luau` — İzometrik `Scriptable` kamera, Kral takip (`K`) ve köy ziyareti.
   - `InputController.client.luau` — Basit + RTS kutu seçimi, sağ tık emirler, `Stable`/`ArcheryRange` 2×2, kamp & `ArcherTower` varyant aktarımı + dinamik menzil önizlemesi, Kral `WASD/E/F`.
   - `HUDController.client.luau` — Responsive `606px` `TopActionBar`, `WorkerPanel`, `BuildPanel` (`ArcheryRange` + kule varyant seçici), `ArmyPanel` (Piyade/Süvari/Okçu varyant seçici), `CampPanel`, `TowerPanel`, `WorldPanel`, veri odaklı `MergePanel`.
   - `SkillTreeUI.luau` — Bağımsız veri odaklı Civilization Skill Tree kart modülü (Military dahil).
-  - `CollectionUI.luau` — Bağımsız veri odaklı 6 sekmeli (`Krallar`, `Ana Bina`, `İşçiler`, `Askerler` [Piyade/Süvari/Okçu], `Binalar` [Evler/Oduncu/Madenci/Okçu Kulesi], `Ekipman`) RNG & Koleksiyon arayüzü.
+  - `CollectionUI.luau` — Bağımsız veri odaklı 6 sekmeli (`Krallar`, `Ana Bina`, `İşçiler`, `Askerler` [Piyade/Süvari/Okçu/Büyücü], `Binalar` [Evler/Oduncu/Madenci/Kuleler], `Ekipman`) RNG & Koleksiyon arayüzü.
+  - `SharedWorldUI.luau` — G8 minimum işlevsel Sosyal / Bölge / Düello / Dünya Bossu istemci paneli.
 
 ---
 
 ## 2. Onaylanan Sıradaki Aşamalar (Kullanıcı Onayı Bekleniyor)
 
-1. **Kapsamlı Canlı Roblox Studio Play Doğrulama Oturumu (`docs/TEST_BACKLOG.md`: `RunM3VerifySuite`, `RunM3RngDist`, `RunG6VerifySuite`, `RunG7VerifySuite`, tüm regresyonlar, gerçek DataStore çıkış-giriş ve 60 sn NPC/Encounter/Production performansı).**
-2. **Denge Revizyonu (BanditHideout & ucuz banner Shard arbitrajı, Demir satış vs ham girdi dengesi, solo Dungeon dengesi, kule yoğunluğu) / G8** *(kendiliğinden başlatılmayacak, kullanıcı onayı bekleniyor)*.
+1. **Kapsamlı Canlı Roblox Studio Play Doğrulama Oturumu (`docs/TEST_BACKLOG.md`: `RunM3VerifySuite`, `RunM3RngDist`, `RunG6VerifySuite`, `RunG7VerifySuite`, `RunG8VerifySuite`, tüm regresyonlar, gerçek DataStore çıkış-giriş ve 60 sn NPC/Encounter/Production/Territory/Duel/Boss performansı).**
+2. **Denge Revizyonu (4 oyunculu `IronMine` kıtlığı, 8v8 `Cavalry` slot üstünlüğü, `StoneGolem` 4 oyunculu TTK, `BanditHideout` & ucuz banner Shard arbitrajı, Demir satış fiyatı, kule yoğunluğu) / G9** *(kendiliğinden başlatılmayacak, kullanıcı onayı bekleniyor)*.

@@ -2,9 +2,9 @@
 
 RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2.5D çok oyunculu köy kurma, açık dünya kaynak/kamp yönetimi, askeri otomasyon ve medeniyet geliştirme oyunu prototipi.
 
-- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-044`) · [TEST_BACKLOG.md](docs/TEST_BACKLOG.md)
-- **Güncel Aşama:** **G6.4 & G7 Uygulandı (`G6.4` Ödül Güvenliği & Üretim Kapısı, `G7.0` Veri Odaklı Kaynak/Çağ/Erişim, `G7.1` Ticaret Merkezi & NPC Ticareti, `G7.2` Demir Çağı `Age 3` / `IronMine` / `IronMiningCamp` / `IronSmelter` / `ProductionService`, `G7.3` Teknolojiler & Minimum UI)** — `rojo build` + statik/offline kontroller tamamlandı; canlı Studio Play doğrulamaları [TEST_BACKLOG.md](docs/TEST_BACKLOG.md)'ye kaydedildi.
-- **Sıradaki Aşama:** **Kapsamlı Studio Play Doğrulama Oturumu (M3 + G6/G6.4 + G7 + Regresyon + 60 sn Perf) / Denge Revizyonu / G8** *(kullanıcı onayıyla başlatılacak)*.
+- **Tasarım Dokümanları:** [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) · [G8_IMPLEMENTATION_PLAN.md](docs/G8_IMPLEMENTATION_PLAN.md) · [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) · [DECISIONS.md](docs/DECISIONS.md) (`DEC-001`..`DEC-048`) · [TEST_BACKLOG.md](docs/TEST_BACKLOG.md)
+- **Güncel Aşama:** **G8 — Shared World, Territory Conquest & Social PvP Uygulandı (`G8.0` `ProductionService` `OutputPending` + `SocialService`, `G8.1` Stratejik Bölge Fetihleri, `G8.2` Karşılıklı Onaylı Kayıpsız Ordu Düelloları, `G8.3` `StoneGolem` Dünya Bossu & Katkı Ödülleri)** — `rojo build` + statik/geometri/offline kontroller tamamlandı; 7/7 üretim güvenlik bayrağı kapalı; canlı Studio Play doğrulamaları [TEST_BACKLOG.md](docs/TEST_BACKLOG.md)'ye kaydedildi.
+- **Sıradaki Aşama:** **Kapsamlı Studio Play Doğrulama Oturumu (M3 + G6/G6.4 + G7 + G8 + Regresyon + 60 sn Perf) / Denge Revizyonu / G9** *(kullanıcı incelemesi ve onayı bekleniyor)*.
 
 ## Temel Sistemler
 
@@ -32,7 +32,7 @@ RNG & Koleksiyon ile Idle Tycoon mekaniklerini eşit ağırlıkta birleştiren 2
    - **Mod & Paneller:** `Mod: Basit / RTS`, `[İnşa]`, `[İşçiler]` (varyant seçici dahil), `[Ordu]`, `[Yetenekler]`, `[Koleksiyon]`, `[RNG]`, `[Ekipman]`, `[Rekabet]`, `[Dünya]`, `[Merge]`, kamp tıklayınca `CampPanel`.
 3. **İki oyunculu & Mobil Test:** `Test → Clients and Servers → 2 Players` ve `Test → Device`.
 
-## Proje Yapısı (`src/` — 31 Script)
+## Proje Yapısı (`src/` — 36 Script)
 
 ```text
 src/
@@ -63,21 +63,26 @@ src/
       MergeService.luau        # M1–M3 Merge 0->1->2->3 hedef değerlendirme & güvenli Merge koordinasyonu
       EncounterService.luau    # G6/G6.4 ortak Dungeon & BattleTower koordinasyonu, boss yetenekleri & sertleştirilmiş ödül güvenliği
       TradeService.luau        # G7.1 Ticaret Merkezi (Market) sabit paket NPC alım/satım & dedup güvenliği
-      ProductionService.luau   # G7.2 merkezi tarif işleme (IronSmelter), kalıcılık & eski medeniyet koruması
-      StudioTestSuite.luau     # Studio-only izole P2.1..M3, G6 & G7 kabul, performans & RNG dağılım test modülü
+      ProductionService.luau   # G7.2/G8.0 merkezi tarif işleme (IronSmelter), OutputPending teslimat güvenliği & kalıcılık
+      SocialService.luau       # G8.0 aktif oyuncu listesi, 10 kategori karşılaştırma & 30 sn düello davet sistemi
+      TerritoryService.luau    # G8.1 4 stratejik karakol, PvE muhafızları, 20 sn fetih, terk edilme & bölge bonusları
+      DuelService.luau         # G8.2 karşılıklı onaylı, kayıpsız, izole arena ordu düelloları (ALLOW_PVP_IN_PROD=false)
+      WorldBossService.luau    # G8.3 StoneGolem ortak dünya bossu, overkill'siz katkı & tek-oyuncu ödül güvenliği
+      StudioTestSuite.luau     # Studio-only izole P2.1..M3, G6, G7 & G8 kabul, performans & RNG dağılım test modülü
   StarterPlayer/StarterPlayerScripts/
     CameraController.client.luau
     InputController.client.luau
     HUDController.client.luau
     SkillTreeUI.luau
     CollectionUI.luau
+    SharedWorldUI.luau         # G8 minimum işlevsel Sosyal / Bölge / Düello / Dünya Bossu istemci paneli
 ```
 
 ## Dokümanlar
 
 - [GAME_DESIGN_V0.3.md](docs/GAME_DESIGN_V0.3.md) — V0.3 Dünya, Kaynak, Skill Tree, Pasif Altın, W4, W5, W6, M1 & G5 tasarımı
 - [W6_ARCHITECTURE_AND_POLICY.md](docs/W6_ARCHITECTURE_AND_POLICY.md) — W6.0/W6.3 mimari analiz, dünya oturumu politikası & Roblox API araştırması
-- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-039`)
+- [DECISIONS.md](docs/DECISIONS.md) — Teknik kararlar (`DEC-001`..`DEC-048`)
 - [PROJECT_STATUS.md](docs/PROJECT_STATUS.md) — Aşama durumu ve doğrulama kanıtları
 - [TEST_BACKLOG.md](docs/TEST_BACKLOG.md) — Ertelenen Studio Play, çok istemcili & mobil doğrulama listesi
 - [next.md](next.md) — Güncel dosya envanteri ve sıradaki aşamalar

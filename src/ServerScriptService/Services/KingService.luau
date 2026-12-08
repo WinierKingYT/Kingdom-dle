@@ -59,6 +59,17 @@ local onStateChangedCallback: ((Player) -> ())? = nil
 local sessionValidator: ((number) -> boolean)? = nil
 local civRunIdProvider: ((Player) -> string?)? = nil
 local encounterHooks: EncounterCombatHooks? = nil
+local worldBossHooks: {
+	findNearestBoss: (pos: Vector3, maxRange: number) -> (string?, number?),
+	damageBoss: (player: Player, bossId: string, expectedGen: number?, rawDamage: number, sourceKind: string, attackerPos: Vector3?, attackId: string?) -> (boolean, string?, any?),
+}? = nil
+
+function KingService.SetWorldBossCombatHooks(hooks: {
+	findNearestBoss: (pos: Vector3, maxRange: number) -> (string?, number?),
+	damageBoss: (player: Player, bossId: string, expectedGen: number?, rawDamage: number, sourceKind: string, attackerPos: Vector3?, attackId: string?) -> (boolean, string?, any?),
+}?)
+	worldBossHooks = hooks
+end
 local loopStarted = false
 
 local KING_SPEED = 18
@@ -670,6 +681,17 @@ function KingService.UseAbility(player: Player, abilityId: any, dirX: any?, dirZ
 			return true, nil, { abilityId = abilityId, targetId = targetId, damage = dmg, killed = killed, combatContext = "Encounter" }
 		else
 			local mobId = CombatService.FindNearestAliveMob(k.pos, range)
+			if not mobId and worldBossHooks then
+				local bossId, bossGen = worldBossHooks.findNearestBoss(k.pos, range)
+				if bossId then
+					k.lastAttackAt = now
+					local bOk, bErr, bInfo = worldBossHooks.damageBoss(player, bossId, bossGen, dmg, "King", k.pos, nil)
+					if not bOk then
+						return false, bErr, nil
+					end
+					return true, nil, { abilityId = abilityId, targetId = bossId, damage = bInfo and bInfo.effectiveDamage or dmg, killed = bInfo and bInfo.killed == true, combatContext = "World" }
+				end
+			end
 			if not mobId then
 				return false, "Menzilde düşman yok (Slime'a yaklaş)", nil
 			end
@@ -707,6 +729,20 @@ function KingService.UseAbility(player: Player, abilityId: any, dirX: any?, dirZ
 			return true, nil, { abilityId = abilityId, targetId = targetId, damage = dmg, killed = killed, combatContext = "Encounter" }
 		else
 			local mobId = CombatService.FindNearestAliveMob(k.pos, range)
+			if not mobId and worldBossHooks then
+				local bossId, bossGen = worldBossHooks.findNearestBoss(k.pos, range)
+				if bossId then
+					k.abilityCooldowns.HeavyAttack = now + (def.cooldown or 6.0)
+					local bOk, bErr, bInfo = worldBossHooks.damageBoss(player, bossId, bossGen, dmg, "King", k.pos, nil)
+					if not bOk then
+						return false, bErr, nil
+					end
+					if onStateChangedCallback then
+						onStateChangedCallback(player)
+					end
+					return true, nil, { abilityId = abilityId, targetId = bossId, damage = bInfo and bInfo.effectiveDamage or dmg, killed = bInfo and bInfo.killed == true, combatContext = "World" }
+				end
+			end
 			if not mobId then
 				return false, "Menzilde düşman yok", nil
 			end
@@ -804,6 +840,20 @@ function KingService.UseAbility(player: Player, abilityId: any, dirX: any?, dirZ
 			return true, nil, { abilityId = abilityId, primaryTargetId = targetId, aoe = info, combatContext = "Encounter" }
 		else
 			local mobId = CombatService.FindNearestAliveMob(k.pos, range)
+			if not mobId and worldBossHooks then
+				local bossId, bossGen = worldBossHooks.findNearestBoss(k.pos, range)
+				if bossId then
+					k.abilityCooldowns.AreaStrike = now + (def.cooldown or 10.0)
+					local bOk, bErr, bInfo = worldBossHooks.damageBoss(player, bossId, bossGen, priDmg, "King", k.pos, nil)
+					if not bOk then
+						return false, bErr, nil
+					end
+					if onStateChangedCallback then
+						onStateChangedCallback(player)
+					end
+					return true, nil, { abilityId = abilityId, primaryTargetId = bossId, aoe = { targetsHit = 1, totalDamage = bInfo and bInfo.effectiveDamage or priDmg }, combatContext = "World" }
+				end
+			end
 			if not mobId then
 				return false, "Menzilde düşman yok", nil
 			end

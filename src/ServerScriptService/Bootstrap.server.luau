@@ -71,6 +71,8 @@ local recallTerritoryGuardsFunc = ensureRemote("RemoteFunction", "RecallTerritor
 local selectDuelArmyFunc = ensureRemote("RemoteFunction", "SelectDuelArmy") :: RemoteFunction
 local forfeitDuelFunc = ensureRemote("RemoteFunction", "ForfeitDuel") :: RemoteFunction
 local issueDuelCommandFunc = ensureRemote("RemoteFunction", "IssueDuelCommand") :: RemoteFunction
+local requestWorldBossFunc = ensureRemote("RemoteFunction", "RequestWorldBoss") :: RemoteFunction
+local sendSoldiersToWorldBossFunc = ensureRemote("RemoteFunction", "SendSoldiersToWorldBoss") :: RemoteFunction
 local placeWorldCampFunc = ensureRemote("RemoteFunction", "PlaceWorldCamp") :: RemoteFunction
 local relocatePendingCampFunc = ensureRemote("RemoteFunction", "RelocatePendingCamp") :: RemoteFunction
 local placeDefenseFunc = ensureRemote("RemoteFunction", "PlaceDefenseStructure") :: RemoteFunction
@@ -109,6 +111,7 @@ local ProductionService = require(script.Parent.Services.ProductionService)
 local SocialService = require(script.Parent.Services.SocialService)
 local TerritoryService = require(script.Parent.Services.TerritoryService)
 local DuelService = require(script.Parent.Services.DuelService)
+local WorldBossService = require(script.Parent.Services.WorldBossService)
 local RunService = game:GetService("RunService")
 
 PlotService.Init()
@@ -204,6 +207,14 @@ EncounterService.SetExtraActivityBlocker(DuelService.CheckTransitionBlock)
 WorldSessionService.AddActiveActivityChecker(DuelService.CheckTransitionBlock)
 WorldSessionService.AddOnCivilizationChangedListener(DuelService.OnPlayerCivilizationChanged)
 SocialService.SetOnInviteAccepted(DuelService.CreateFromAcceptedInvite)
+WorldBossService.Init()
+WorldBossService.SetSessionValidator(isCombatSessionValid)
+WorldBossService.SetShotVisualCallback(function(fromPos, toPos) towerShotEvent:FireAllClients(fromPos, toPos) end)
+KingService.SetWorldBossCombatHooks({
+	findNearestBoss = WorldBossService.FindNearestAliveBoss,
+	damageBoss = WorldBossService.DamageBoss,
+})
+WorldSessionService.AddOnCivilizationChangedListener(WorldBossService.OnPlayerCivilizationChanged)
 
 local function requireSession(player: Player): (boolean, string?)
 	if not PlayerStateService.IsSessionActive(player) or not PlayerStateService.IsInitialized(player) then
@@ -375,6 +386,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		social = SocialService.GetSummary(player),
 		territories = TerritoryService.GetSummary(player),
 		duel = DuelService.GetSummary(player),
+		worldBoss = WorldBossService.GetSummary(player),
 		plotId = myPlot and myPlot.plotId or nil,
 		occupiedCells = myPlot and myPlot.occupiedCells or {},
 		offlineGain = offlineGain,
@@ -465,12 +477,16 @@ end)
 DuelService.Start(function(player)
 	pushState(player, nil)
 end)
+WorldBossService.Start(function(player)
+	pushState(player, nil)
+end)
 
 local playerInitStarted: { [number]: boolean } = {}
 
 PlayerStateService.SetOnSessionLost(function(player: Player, reason: string)
 	EncounterService.CleanupPlayer(player)
 	DuelService.CleanupPlayer(player)
+	WorldBossService.CleanupPlayer(player)
 	TerritoryService.CleanupPlayer(player)
 	SocialService.CleanupPlayer(player)
 	ProductionService.CleanupPlayer(player)
@@ -491,6 +507,7 @@ end)
 local function cleanupAllPlayerServices(player: Player)
 	EncounterService.CleanupPlayer(player)
 	DuelService.CleanupPlayer(player)
+	WorldBossService.CleanupPlayer(player)
 	TerritoryService.CleanupPlayer(player)
 	SocialService.CleanupPlayer(player)
 	TradeService.CleanupPlayer(player)
@@ -1164,6 +1181,23 @@ issueDuelCommandFunc.OnServerInvoke = function(player: Player, duelRunId: any, u
 	if not sOk then return { ok = false, reason = sErr } end
 	local ok, reason = DuelService.IssueDuelUnitCommand(player, duelRunId, unitId, commandType, payload)
 	return { ok = ok, reason = reason }
+end
+
+requestWorldBossFunc.OnServerInvoke = function(player: Player)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	return { ok = true, worldBoss = WorldBossService.GetSummary(player) }
+end
+
+sendSoldiersToWorldBossFunc.OnServerInvoke = function(player: Player, bossId: any?, soldierIds: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, count = WorldBossService.SendSoldiersToBoss(player, bossId, soldierIds)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, count = count, state = st }
 end
 
 placeWorldCampFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any, variantId: any?)

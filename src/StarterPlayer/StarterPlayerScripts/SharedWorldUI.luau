@@ -30,6 +30,7 @@ function SharedWorldUI.Mount(opts: {
 	local recallTerritoryGuardsFunc = Remotes:WaitForChild("RecallTerritoryGuards") :: RemoteFunction
 	local selectDuelArmyFunc = Remotes:WaitForChild("SelectDuelArmy") :: RemoteFunction
 	local forfeitDuelFunc = Remotes:WaitForChild("ForfeitDuel") :: RemoteFunction
+	local sendSoldiersToWorldBossFunc = Remotes:WaitForChild("SendSoldiersToWorldBoss") :: RemoteFunction
 
 	local toggleBtn = Instance.new("TextButton")
 	toggleBtn.Name = "SharedWorldToggleButton"
@@ -483,6 +484,56 @@ function SharedWorldUI.Mount(opts: {
 		end
 	end
 
+	local function renderWorldBossTab(st: any)
+		local wb = st.worldBoss
+		if not wb or not wb.boss then
+			addInfoText("Dünya bossu verisi yükleniyor...")
+			return
+		end
+		local b = wb.boss
+		local statusTxt = if b.alive
+			then string.format("Can: %d/%d · Nesil #%d%s", b.hp or 0, b.maxHp or 2500, b.spawnGen or 1, if b.telegraphActive then " · ALAN SALDIRISI!" else "")
+			else string.format("Yenildi · Yeniden Doğuş: %dsn", b.respawnRemaining or 0)
+		addInfoText(string.format("%s\n%s", tostring(b.displayName), statusTxt), 38)
+		addInfoText(string.format(
+			"Katkın: %d Hasar (Kral: %d · %%%.1f / Min %%%.1f) · Hak: %s\nNot: XP yalnızca aktif Kral hasarından verilir; savunma kuleleri hariçtir.",
+			b.myEffectiveDamage or 0,
+			b.myActiveKingDamage or 0,
+			b.myContributionPct or 0,
+			b.minContributionPct or 5,
+			if b.qualifiesForReward then "Uygun" else "Yetersiz"
+		), 44)
+
+		local btnRow = Instance.new("Frame")
+		btnRow.Size = UDim2.new(1, -6, 0, 28)
+		btnRow.BackgroundTransparency = 1
+		btnRow.Parent = scroll
+		addActionButton(btnRow, "Orduyu Bossa Gönder", UDim2.new(0, 150, 0, 26), UDim2.new(0, 0, 0, 0), Color3.fromRGB(178, 72, 54), function()
+			local ok, res = pcall(function()
+				return sendSoldiersToWorldBossFunc:InvokeServer(b.id)
+			end)
+			if ok and res then
+				if res.state then opts.onStateReceived(res.state) end
+				opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "Ordu Dünya Bossuna yönlendirildi" else tostring(res.reason or "Gönderilemedi") })
+			end
+		end)
+		addActionButton(btnRow, "Bossa Odaklan", UDim2.new(0, 110, 0, 26), UDim2.new(1, -110, 0, 0), Color3.fromRGB(58, 122, 198), function()
+			if b.pos then
+				opts.focusEvent:Fire(b.pos)
+			end
+		end)
+
+		local lr = wb.lastReward
+		if lr then
+			addInfoText(string.format(
+				"Son Boss Ödülü (%%%.1f katkı): +%dO +%dT +%dG +%dA · +%d Parça · +%d XP%s",
+				lr.contributionPct or 0,
+				lr.Wood or 0, lr.Stone or 0, lr.Food or 0, lr.Gold or 0, lr.Shards or 0, lr.XP or 0,
+				if lr.persistenceUncertain then " [Kayıt Belirsiz]" else ""
+			), 36)
+		end
+	end
+
 	renderCurrentTab = function()
 		for id, btn in pairs(tabButtons) do
 			btn.BackgroundColor3 = if id == activeTab then Color3.fromRGB(64, 128, 212) else Color3.fromRGB(36, 46, 64)
@@ -494,6 +545,8 @@ function SharedWorldUI.Mount(opts: {
 			renderTerritoriesTab(lastState)
 		elseif activeTab == "Duel" then
 			renderDuelTab(lastState)
+		elseif activeTab == "WorldBoss" then
+			renderWorldBossTab(lastState)
 		elseif extraTabRenderers[activeTab] then
 			extraTabRenderers[activeTab](scroll, lastState)
 		else

@@ -1,0 +1,103 @@
+# Idle Kingdoms V0.5 — Değişiklik Etki Matrisi (`V05_CHANGE_MATRIX.md`)
+
+**Tarih:** 2026-12-09 · **Referans:** `v0.3-mechanics-baseline` (`24797e1`) / Freeze (`7212bc7`)  
+**Sınıflar:**
+- **`Keep`** — Çekirdek davranış korunur (yalnızca küçük uyumluluk/bakım bağlantıları).
+- **`Adapt`** — Mevcut servis ve veri yapısı korunarak V0.5 kurallarına uyarlanır.
+- **`Replace`** — Mevcut tasarım/akış V0.5 mimarisiyle değiştirilir (eski kayıtlar migrasyonla korunur).
+- **`Retire`** — Mekanik V0.5'te kaldırılır; mevcut veriler kayıpsız migrasyon/karantina ile korunur.
+- **`New`** — V0.3 kodunda hiç bulunmayan, V0.5'te yeni eklenecek sistem.
+
+---
+
+## 1. Mevcut 48 V0.3 Mekaniği (`MECH-001`..`MECH-048`) Değişiklik Matrisi
+
+| MechanicId | V0.3 Mekanik | Karar | V0.5 Karar / Sözleşme | Hedef Faz | Etkilenen Dosyalar & Dönüşüm Özeti | Açık Karar / Kabul |
+|---|---|---|---|---|---|---|
+| `MECH-001` | Kalıcı Profil & Oturum Kilidi | **`Adapt`** | `R01-01..09`, `M02` | **R3** | `PlayerStateService.luau` (`v7→v8`, `kingdomId`, `R1-F01` düzeltmesi, `rewardReceipts`/`purchaseReceipts`, 5 dk rejoin fence). | `U02`, `A02–A04` |
+| `MECH-002` | 4 Sabit Plot, `12×12` Grid, Kamera | **`Replace`** | `R05-01/02/13`, `R02-08`, `M03`, `M10` | **R7, R10** | `Config.PLOT_ORIGINS`, `PlotService.luau`, `GridMath.luau`: 4 plot → 8 oyuncu / 10–12 rastgele doğuş / `20×20` rezerv + `12→20` genişleme. | `U08`, `U12`, `A16`, `A24` |
+| `MECH-003` | Ana Köy Grid İnşaatı & Limitler | **`Adapt`** | `R02-03..09`, `M03`, `M04` | **R4, R6, R7** | `BuildingService.luau`: anlık inşa → süreli inşaat kuyruğu + slot + işçi hız katkısı; limitler Kale + Skill Tree. | `U07`, `U08`, `A14–A16` |
+| `MECH-004` | Ev Yükseltme (`Lv.1..3`) | **`Adapt`** | `R02-08/09`, `M01`, `M04` | **R4, R6, R7** | `BuildingService.luau`, `Config.BUILDINGS`: yalnız Ev değil Kale + tüm ana köy binaları + üretim binaları Kale tavanına kadar süreli yükselir. | `U01`, `U07`, `A05`, `A14` |
+| `MECH-005` | `pendingPlacement` Kamp/Kule | **`Adapt`** | `R01-05`, `R05-10`, `M11` | **R11** | `BuildingService.luau`: dış yapılar artık sunucu dünyasına özeldir; sunucu içi Merge'de korunur, sunucu değişiminde taşınmaz. | `U13`, `A27–A29` |
+| `MECH-006` | Plot Genişletme (`PARTIAL`) | **`New` / `Replace`** | `R02-01/08`, `M03` | **R7** | `PlotService.luau`, `GridMath.luau`: `12×12 → 20×20` Kale kilidi + kaynak ödemeli gerçek genişleme (yerel koordinat sabit). | `U08`, `A16` |
+| `MECH-007` | Köy Binası Taşıma (`G9.3-B`) | **`Adapt`** | `M03` | **R7** | `BuildingService.TryMoveBuilding`, `PlotService.MoveCells`: aktif inşaat/eğitim kuyruğu & dinamik `plotSize` kurallarına uyarlanır. | `U08`, `A19` |
+| `MECH-008` | Bina Yıkma (`G9.3-A`) | **`Adapt`** | `R10-07`, `M03`, `M06` | **R5, R7** | `BuildingService.TryDemolishBuilding`: depo cap düşüşü, aktif inşaat/eğitim kuyruğu ve kapasite overcap (`R10-07`) kurallarına bağlanır. | `U04`, `U08`, `A19` |
+| `MECH-009` | Savunma Kuleleri (`Archer/MageTower`) | **`Adapt`** | `R01-05`, `R02-10`, `M11`, `M14` | **R2, R11, R13** | `CombatService` → `TowerCombat` modülü; dış bölge + sur üstü kule desteği; Merge'de aynı dünyada korunur. | `U13`, `A27`, `A33` |
+| `MECH-010` | Surlar ve Kapılar (`MISSING`) | **`New`** | `R02-06/08/10`, `R07-09`, `M14` | **R13** | Yeni sur/kapı sistemi: otomatik köy sınırı, tek işlemle toplu yükseltme, genişlemeyle taşınma, hasar/onarım, Kale tavanı. | `U08`, `U16`, `A33` |
+| `MECH-011` | Doğal Kaynaklar & Ortak Bölgeler | **`Replace`** | `R03-09/11`, `R05-03/04/12`, `M10`, `M11` | **R5, R10, R11** | `ResourceService.luau`: `IronVein` → doğrudan `Iron` (Merge 1); 3 sabit bölge → chunk tabanlı dinamik kaynak + bölge sahipliği erişim kilidi. | `U12`, `U13`, `A09`, `A24–A27` |
+| `MECH-012` | İşçi Yetiştirme & Görev Otomasyonu | **`Adapt`** | `R01-03/04`, `R03-06`, `R10-01/02`, `M05` | **R5, R6, R7** | `UnitService.luau`: `task.delay` → kalıcı `trainingJobs`; `assignmentTemplates` ayrımı; Gıda=0 iken `%25` yavaşlama (gıda hariç); Merge'de 2 işçi oto-dolum. | `U03`, `U06`, `U14`, `A12`, `A17–A18` |
+| `MECH-013` | Açık Dünya Üretim Kampları | **`Adapt`** | `R01-05`, `R03-05/09`, `M11` | **R5, R11** | `BuildingService.luau`, `UnitService.luau`: `IronMiningCamp` → doğrudan Demir kampı; offline üretmez; Merge'de aynı dünyada korunur; toprak kaybında temizlenir. | `U13`, `A11`, `A27–A28` |
+| `MECH-014` | Merkezi Pasif Altın Ekonomisi | **`Adapt`** | `R03-02/07/08`, `M06`, `M07` | **R5** | `PassiveIncomeService.luau`: Altın depo kapasitesine bağlanır; offline Altın üretimine dahil edilir. | `U04`, `U06`, `A10–A11` |
+| `MECH-015` | Çevrim Dışı Kazanç Politikası | **`Replace`** | `R03-02..05`, `R10-05/06`, `M07` | **R5, R6, R17** | `PlayerStateService.computeOfflineGain`: yalnız Food → tüm erişilebilir ana köy kaynakları + Altın (`4h/%50 → 8h/%75`), dış kamp/iksir/aura hariç, ekonomik Game Pass dahil, aktif inşaat ilerlemesi. | `U06`, `A11–A12`, `A15` |
+| `MECH-016` | Çoklu Kaynak Cüzdanı & `Market` | **`Replace`** | `R03-07/08/11`, `R09-01`, `R10-04/10`, `M06`, `M18` | **R5, R17** | `EconomyService.luau`: ayrı depo cap + `pendingRewards`; `TradeService.luau`: sabit 10'lu paket → saatlik kontrollü RNG fiyat + sınırlı ticaret kârı + epoch doğrulaması. | `U04`, `U05`, `U22`, `A09–A10`, `A44` |
+| `MECH-017` | `IronSmelter` & `ProductionService` | **`Retire` (Eritme) / `Adapt` (Motor)** | `R03-11`, `R09-04`, `M06`, `M18` | **R3, R5, R17** | `RecipeCatalog.SmeltIron` & `IronSmelter` emekli (kayıpsız migrasyon `U02`). `ProductionService` `0.5s` döngü + `OutputPending` + `64` halka altyapısı R17 işçisiz özel üretim binalarına uyarlanır. | `U02`, `U10`, `A09`, `A46` |
+| `MECH-018` | Civilization Skill Tree | **`Adapt`** | `R01-06`, `R02-07`, `R03-03/04`, `R05-05`, `R09-05`, `M01` | **R4, R5, R7, R11** | `SkillService.luau`, `Config.SKILLS`: Merge'de **korunur**; Age kilitleri → Merge/Kale; `SmeltingEfficiency`/`SmelterCapacity` emekli/dönüşüm (`U02`); offline/toprak/bina/özel-bina cap düğümleri eklenir. | `U01`, `U02`, `A05`, `A07`, `A11` |
+| `MECH-019` | Medeniyet Çağ Atlama (`Çağ 1..3`) | **`Retire`** | `R01-10`, `M01` | **R3, R4** | `Config.AGES`, `AdvanceAge` Remote, `PlayerStateService.GetAge/EvaluateNextAge/TryAdvanceAge`, `SetAgeProvider` (6 servis), `ApplyKeepAgeVisual` kaldırılır; yerini `keepLevel + mergeCount` alır. | `U01`, `U02`, `A05` |
+| `MECH-020` | Çok Seviyeli Merge (`0→1→2→3`) | **`Replace`** | `R01-01..08`, `R07-10`, `R10-01/02/09/11`, `M02` | **R4, R6, R11, R13** | `MergeService.luau` + `WorldSessionService.luau`: tam sıfırlama → kalıcı köy + Skill Tree + inşaat + dış dünya korumalı kısmi reset + gerçek Altın ücreti + 0 kaynak/2 işçi/0 asker + 10 dk raid koruması. | `U01`, `U03`, `A06–A08` |
+| `MECH-021` | `ContentCatalog`, Roll Tabloları & Shard | **`Replace`** | `R04-01..12`, `R09-16`, `R10-03/08`, `M08`, `M09` | **R8, R17** | `ContentCatalog.luau` + `RNGService.luau`: 13 banner → 2 Çark (Altın + Kraliyet) + ayrı pity + 6 nadirlik (`Secret` yok) + tüm kategorilerde 4 çağ + Shard kapasite sınırı. | `U09`, `U21`, `A20–A22`, `A47` |
+| `MECH-022` | Kral Koleksiyonu & Ekipman | **`Adapt`** | `R04-02/04`, `R08-11`, `M08`, `M13` | **R8, R14, R16** | `RNGService.luau`, `KingService.luau`: bağımsız Kral + Irk seçimi; Kral & Ekipman 4 çağ sistemiyle gelişir (ayrı enchant yok); `EquipItem` güvenli köy / bağlam kilidi korunur. | `U09`, `U17`, `A20–A21`, `A36` |
+| `MECH-023` | İşçi Varyant Koleksiyonu | **`Adapt`** | `R04-04/05`, `R10-03`, `M08` | **R8** | `ContentCatalog.WORKER_VARIANTS`, `ModifierService`: 4 çağ + Shard yükseltmesi; kopya → Shard. | `U09`, `A20–A21` |
+| `MECH-024` | Asker Varyant Koleksiyonu (20) | **`Adapt`** | `R04-04/05`, `R06-04`, `R10-03`, `M08` | **R8, R12, R19** | `ContentCatalog.SOLDIER_VARIANTS`, `ModifierService`: 4 çağ + Shard yükseltmesi; Arena çağ puanı uyarlaması (`R19`). | `U09`, `U26`, `A20`, `A51` |
+| `MECH-025` | Bina / Kamp / Kule Varyantları (21) | **`Adapt`** | `R04-03/04`, `M08` | **R8** | `KEEP_VARIANTS` → Irk sistemine birleşir (`R04-03`); diğer bina varyantları 4 çağ sistemiyle gelişir. | `U02`, `U09`, `U10`, `A20–A21` |
+| `MECH-026` | Ordu Eğitimi, Muhafız, Menzil, AoE | **`Adapt`** | `R02-05`, `R06-01..06`, `M05`, `M12` | **R2, R7, R12** | `CombatService` modülerleştirme (`R2`), süreli eğitim + sınıf bazlı kapasite (`R7`), karşı-sınıf `+%25` + 4 formasyon + çoklu grup + oto-yenileme (`R12`). | `U14`, `U15`, `A17`, `A30–A32` |
+| `MECH-027` | 8 Yönlü A\* Navigasyon & `UnitCommands` | **`Adapt`** | `R05-03/14`, `R06-02/03`, `M10`, `M12` | **R10, R12** | `NavigationService.luau`: sabit `[-180,+180]` → chunk/bölge indeksli navigasyon + `chunkGeneration` geçersizliği; `UnitCommands`: `Capture`/`Defend`. | `U12`, `A24–A26`, `A31` |
+| `MECH-028` | 2.5D Playable King & 5 Yetenek | **`Adapt`** | `R06-07..09`, `M13` | **R14** | `KingService.luau`: 5 temel yetenek korunur + konumsal Kral aurası (yalnız yakın kendi birimleri) + nadir Krallara özel yetenek + dünya kayıpsız respawn. | `U17`, `A36` |
+| `MECH-029` | Kalıcı XP & Oyuncu/Kral Seviyesi | **`Adapt`** | `R01-07`, `R08-12`, `M13` | **R14, R16** | `PlayerStateService.AddPlayerXP`: aktif Kral + ordusunun aktif katkısından XP (yalnız son vuruş değil); Lv.50 başlangıç referansı (`U17`). | `U17`, `A37` |
+| `MECH-030` | Açık Dünya PvE Düşmanları & Haydut Kampı | **`Adapt`** | `R05-11/12`, `R06-11`, `M10`, `M12` | **R2, R10, R12** | `CombatService` → `EnemyAI`; sabit bölge gücü + chunk yenilenmesinde yeni kamp/düşman + kişisel `EnemyCamp` → dünya etkinliklerine uyarlanır. | `U12`, `U15`, `A25`, `A30` |
+| `MECH-031` | İzole Solo Dungeon (`BanditHideout`) | **`Replace`** | `R08-01..13`, `M17` | **R16** | `EncounterCatalog`/`EncounterService`: `BanditHideout` + `BattleTower` tek **10 katlı Dungeon merdivenine** birleşir (5 mini boss, 10 ana boss, geçici ordu kopyası, sweep). | `U02`, `U20`, `A41–A43` |
+| `MECH-032` | 5 Katlı Savaş Kulesi (`BattleTower`) | **`Replace`** | `R08-01..13`, `M17` | **R3, R16** | `BattleTower` ayrı mod olarak emekli, 10 katlı Dungeon'a birleşir; eski `highestTowerFloor`/`encounterFirstClears` kayıpsız legacy alanda korunur (`U02`). | `U02`, `U20`, `A41–A43` |
+| `MECH-033` | Paylaşımlı Boss Yetenekleri | **`Keep` / `Adapt`** | `R07-05..07`, `R08-09`, `M15`, `M17` | **R2, R15, R16** | `EncounterCatalog.BOSS_ABILITIES`: `WorldBossService`'teki kopya `GolemQuake` yürütmesi ortak boss ability helper'a alınır. | `U19`, `U20`, `A39`, `A41` |
+| `MECH-034` | Sunucu İçi Karşılaştırma & Davet | **`Adapt`** | `R07-12..14`, `M16`, `M20` | **R18, R19** | `SocialService.luau`: Age kategorisi → Kale/GS/Toprak/Arena/Merge; 30 sn sabit modlu düello daveti korunur; global + haftalık sıralama eklenir. | `U25`, `A50–A51` |
+| `MECH-035` | 4 Sabit Stratejik Karakol | **`Replace`** | `R01-05`, `R05-04..07`, `R07-04`, `M11` | **R11** | `TerritoryService.luau`: 4 sabit karakol → her uygun bölge fethedilebilir; tek sahip kaynak erişimi; yalnız haydut karşı saldırısı kaybettirir (0 muhafız otomatik düşürmez); Merge korur; 5 dk rejoin. | `U13`, `A27–A29` |
+| `MECH-036` | Karşılıklı Onaylı Ordu Düellosu (`ArmyDuel`) | **`Keep` / `Adapt`** | `R07-12`, `R09-10`, `M16` | **R3, R19** | `DuelService.luau`: ortak motor + geriye uyum korunur; R3'te `R1-F01` ve `F05` kalıcılığı çözülür; ücretli hasar hariç. | `U26`, `A51–A53` |
+| `MECH-037` | `StoneGolem` Dünya Bossu | **`Adapt`** | `R07-05..07`, `R09-10`, `M15` | **R3, R15** | `WorldBossService.luau`: sabit 600 sn respawn → her 10 dk RNG + garanti eşiği; tür/katılımcı kontrollü ölçekleme; birinciye ek ganimet; ücretli hasar sınırı; R3 dayanıklı ödül defteri. | `U19`, `A39–A40` |
+| `MECH-038` | `NewWorld` & `WorldSessionService` | **`Replace`** | `R01-09`, `R05-10`, `M02`, `M11` | **R3, R4, R11** | `WorldSessionService.luau`: "yeni medeniyet yarat" akışı → kalıcı `kingdomId` yükleme + sunucu dünyası üyeliği + 5 dk rejoin + kısmi Merge koordinasyonu. | `U02`, `U03`, `A03`, `A06–A08`, `A29` |
+| `MECH-039` | 65 Sunucu-İstemci Remote Sözleşmesi | **`Adapt`** | `M21` | **R2–R19** | `Bootstrap.server.luau` → `RemoteRegistry`/`RemoteRouter` (`R2`); `AdvanceAge` ve `Smelt` Remotes emekli (`R4/R5`); yeni sistem Remote'ları eklenir. | `A01`, `A05` |
+| `MECH-040` | İlerleme Hedefleri & Rehberlik (`PARTIAL`) | **`Adapt`** | `M01`, `M21` | **R4, R21** | Sıradaki hedef çubuğu ve erişim kilidi açıklamaları R4 ortak progression resolver'dan beslenir; nihai onboarding R21'de. | `U01`, `A05`, `A55` |
+| `MECH-041` | `ReservedServerIdAdapter` Teleport | **`Keep` / `Adapt`** | `R01-09`, `R05-10` | **R3, R11, R23** | Üretim bayrağı kapalı kalır; kalıcı köy farklı sunucularda standart yüklemeyle taşınır, dış dünya sunucuya özeldir. | `A03`, `A29` |
+| `MECH-042` | `StudioTestSuite` İzole Test Çengeli | **`Adapt`** | `A01–A58` | **R2–R20** | Eski testler arşivlenir/uyarlanır; `Bootstrap` inline 9 testi buraya taşınır (`R2.0`); R3–R19 için yeni offline/Studio paketleri eklenir. | `A01` |
+| `MECH-043` | `Luck` Skill Tree Kategorisi (`PARTIAL`) | **`Adapt`** | `R09-08`, `M09` | **R17** | Şans etkisi (Epic+ ağırlık normalize) ve ilgili skill/pass kuralları R17'de bağlanır. | `U21`, `A47` |
+| `MECH-044` | Köy Baskınları (`DEFERRED`) | **`New`** | `R07-08..11/15`, `R10-09`, `M14` | **R13** | Ana köy, dış kamp ve topraklara NPC raid (30 sn uyarı, geri çekilme, oto savunma, ana köy kayıpsız, no offline new raid, 10 dk Merge koruması). | `U16`, `A34–A35` |
+| `MECH-045` | Depo Binası & Kaynak Kapasitesi (`PARTIAL`) | **`New`** | `R02-02`, `R03-07/08`, `R10-04`, `M06` | **R5** | Depo binası + her kaynak için ayrı kapasite (Altın & Shard dahil) + normal taşma silme + özel ödül `pendingRewards` defteri. | `U04`, `U05`, `A10` |
+| `MECH-046` | İşçi / Asker Terhis (`G9.3-C`) | **`Adapt`** | `M05` | **R7, R12** | `UnitService.DismissWorker`, `CombatService.DismissSoldier`: görev şablonları, sınıf kapasitesi ve ordu gruplarıyla tutarlı çalışacak şekilde uyarlanır. | `U14`, `A19` |
+| `MECH-047` | RNG Arena (`CollectionArena` — `G9.4`) | **`Adapt`** | `R07-12`, `R09-10`, `M16` | **R3, R9, R19** | Ortak `DuelService` + iki prod bayrağı korunur; R3'te `R1-F01` + F05 kalıcılığı, R9'da tek context allowlist, R19'da 4-çağ puanı + sınıf karşıtlığı dengesi. | `U26`, `A51–A53` |
+| `MECH-048` | Ortak Dünya Kalıcılığı (`DEFERRED`) | **`Replace` (Sınır)** | `R01-09`, `R05-10`, `M11` | **R11** | V0.5 açık kararı: dış dünya **sunucular arası taşınmaz**; yalnızca aynı sunucuya dönüşte **5 dk rezerv** sağlanır. | `U13`, `A29` |
+
+---
+
+## 2. V0.5'te Yeni Eklenecek Sistemler (`V05-NEW-01`..`V05-NEW-16`)
+
+| ID | Yeni Sistem | Karar / Sözleşme | Hedef Faz | Önerilen Sahip / Modül | Kabul |
+|---|---|---|---|---|---|
+| `V05-NEW-01` | Dayanıklı Ödül & Makbuz Defteri (`pendingRewards`, `rewardReceipts`, `purchaseReceipts`) | `R09-14`, `R10-04`, `M06`, `M19` | **R3, R5, R23** | `PlayerStateService` + `EconomyService` ortak mutasyon koordinatörü | `A04`, `A10`, `A57–A58` |
+| `V05-NEW-02` | Birleşik Progression & Capacity Resolver (`keepLevel`, `mergeCount`, `SkillTree`) | `R01-08/10`, `R02-07`, `M01` | **R4** | `Shared/ProgressionResolver.luau` | `A05` |
+| `V05-NEW-03` | Süreli İnşaat Kuyruğu & İşçi Hız Katkısı (`1` slot + Merge/Robux) | `R02-03/04/10`, `R10-02`, `M04` | **R6** | `BuildingService` + ortak `JobLifecycle` helper | `A14–A15` |
+| `V05-NEW-04` | Kalıcı Görev Şablonları & Süreli Eğitim Kuyruğu + Oto-Yenileme | `R01-04`, `R06-05`, `R10-01/02`, `M05` | **R7, R12** | `UnitService` + `CombatService` | `A17–A18`, `A32` |
+| `V05-NEW-05` | Irk Sistemi (Keep birleşimi) & 4-Çağ Koleksiyon Yükseltmesi + Set Bonusu | `R04-01..12`, `R10-03/08`, `M08` | **R8, R18** | `ContentCatalog` + `RNGService` | `A20–A22` |
+| `V05-NEW-06` | Bağlam Filtreli Merkezi Bonus Pipeline (`CombatContext` allowlist + tavan) | `R06-12`, `R09-06/10`, `M12` | **R9** | `ModifierService` | `A23` |
+| `V05-NEW-07` | 8 Oyunculu Dinamik Chunk Dünyası (10 dk / `%20` yenileme, 3 aşamalı Sis) | `R05-01..14`, `M10` | **R10** | `WorldGenerator` + `ChunkService` + `ExplorationService` | `A24–A26` |
+| `V05-NEW-08` | 5 Dk Aynı Sunucu Rejoin Rezervi & İleri Kışla | `R05-10`, `R06-06`, `M11` | **R11** | `WorldSessionService` + `TerritoryService` + `BuildingService` | `A27–A29` |
+| `V05-NEW-09` | Sınıf Karşıtlığı (`+%25`), 4 Formasyon & Çoklu Ordu Grubu | `R06-01..03`, `M12` | **R12** | `Combat/AttackResolver` + `Combat/SoldierCombat` | `A30–A31` |
+| `V05-NEW-10` | Gear Score (`GS`: Ordu / Savunma / Kral alt skorları) & Kral Aurası / Özel Yetenek | `R06-07/08/10`, `M13` | **R14** | `KingService` + read-only `GSProjection` | `A36–A37` |
+| `V05-NEW-11` | Kadim Hisar (30 dk katkı yarışı + Taç) & Dünya Etkinlikleri (Hazine/Nadir Kaynak) | `R05-11`, `R07-01..03`, `M15` | **R15** | `CitadelService` / `WorldEventService` | `A38`, `A40` |
+| `V05-NEW-12` | Altın Çarkı & Kraliyet Çarkı (Ayrı Pity, Günlük 1 Ücretsiz Hak) | `R04-06/07`, `R09-16`, `M09` | **R17** | `RNGService` | `A47` |
+| `V05-NEW-13` | 5 Dk RNG Stok Pazarı (Ortak Liste, Kişisel Kota) & İşçisiz Özel Üretim Binaları | `R09-02..05/15`, `M18` | **R17** | `MarketStockService` + uyarlanmış `ProductionService` | `A45–A46` |
+| `V05-NEW-14` | Çevrimiçi İksirler (`10 dk`, kategori-max) & Ekonomik/PvE Game Pass Çerçevesi | `R09-06..10`, `R10-05/06`, `M19` | **R17, R23** | `BuffService` + `PolicyReceiptLayer` (satış R23'e kadar kapalı) | `A48`, `A57–A58` |
+| `V05-NEW-15` | 7 Günlük Giriş Döngüsü, Çok Aşamalı Anıt & Global/Haftalık Sıralamalar | `R07-13/14`, `R09-11/12`, `M20` | **R18** | `DailyMonumentService` + `RankingProjection` | `A49–A50` |
+| `V05-NEW-16` | Nihai 5 Sekmeli Mobil Basit/Komutan UI, Görsel/VFX & Premium Yayın Kapısı | `R09-14`, `M21` | **R21–R23** | Kullanıcı onayı + R20 canlı QA kapısı sonrası | `A55–A58` |
+
+---
+
+## 3. Mevcut 65 Remote Sözleşmesinin V0.5 Durumu
+
+| Grup | Adet | Mevcut Remote Adları (`Bootstrap.server.luau:L31–95`) | V0.5 Kararı |
+|---|---:|---|---|
+| **Çekirdek Oturum & Durum** | 5 | `PlotAssigned`, `StateUpdated`, `RequestPlotInfo`, `RequestState`, `LeaderboardUpdated`, `RequestLeaderboard` *(6 adet)* | **`Keep` / `Adapt`** — R2'de imzalar %100 korunur; R4+ payload alanları genişletilir. |
+| **Köy & Bina Yönetimi** | 9 | `PlaceBuilding`, `UpgradeBuilding`, `DemolishBuilding`, `MoveBuilding`, `PlaceWorldCamp`, `RelocatePendingCamp`, `PlaceDefenseStructure`, `RelocatePendingDefense`, `ToggleCampActive` | **`Adapt`** — R6'da inşaat kuyruğu, R7'de `plotSize` genişleme, R11'de dış bölge kuralları bağlanır. |
+| **İşçi & Ordu Yönetimi** | 12 | `AssignWorker`, `RecruitWorker`, `DismissWorker`, `SimpleWorkerAdjust`, `SimpleAutoBalance`, `TrainSoldier`, `DismissSoldier`, `AttackCamp`, `CampAdjustWorker`, `CampAdjustGuard`, `AssignGuardsToCamp`, `IssueUnitCommand` | **`Adapt`** — R7 görev şablonları/süreli eğitim, R12 grup/formasyon/karşı-sınıf. |
+| **Kral & Savaş** | 5 | `KingMoveInput`, `KingGather`, `KingAttack`, `KingUseAbility`, `TowerShot` | **`Keep` / `Adapt`** — R14 özel Kral yetenekleri + aura; `KingMoveInput` zaten `requireSession + rateLimit + finiteNum` korumalı (`L1145`). |
+| **RNG & Koleksiyon** | 7 | `RollKeepVariant`, `RollTable`, `EquipKeepVariant`, `EquipKing`, `UnlockVariantWithShards`, `RollEquipment`, `EquipItem` | **`Adapt` / `Replace` (R8/R17)** — `RollKeepVariant`/`EquipKeepVariant` → R8'de Irk seçimi adaptörü; `RollTable` → R17'de Altın/Kraliyet Çarkı; eski Remote'lar uyumluluk/bayrakla kapatılır. |
+| **Encounter / Dungeon** | 4 | `StartEncounter`, `AdvanceEncounterStage`, `LeaveEncounter`, `RequestEncounterState` | **`Adapt` (R16)** — Tek 10 katlı Dungeon merdiveni + yeni `SweepDungeonFloor` Remote'u. |
+| **Sosyal, Bölge, Düello, Boss** | 12 | `RequestSocialSummary`, `SendDuelInvite`, `RespondDuelInvite`, `RequestTerritories`, `SendSoldiersToTerritory`, `AssignTerritoryGuard`, `RecallTerritoryGuards`, `SelectDuelArmy`, `ForfeitDuel`, `IssueDuelCommand`, `RequestWorldBoss`, `SendSoldiersToWorldBoss` | **`Keep` / `Adapt`** — G9.4 `CollectionArena` & `ArmyDuel` korunur; Bölge & Boss R11/R15 kurallarına uyarlanır. |
+| **Dünya & Merge & Skill & Ticaret** | 6 | `RequestWorldSession`, `RequestNewWorld`, `RequestMergeSummary`, `RequestMerge`, `UpgradeSkill`, `ExecuteTrade` | **`Adapt`** — `RequestNewWorld` V0.5 kalıcı köy politikasına uyarlanır (`R3/R4`); `ExecuteTrade` saatlik epoch quote alır (`R17`). |
+| **Emekli Edilecekler (`Retire`)** | 4 | **`AdvanceAge`** (`L38, L918`), **`StartProductionJob`** (`L61, L1235`), **`PauseProductionJob`** (`L62, L1246`), **`ResumeProductionJob`** (`L63, L1257`) | **`Retire` (R4/R5)** — `AdvanceAge` R4'te kapatılır; eritme iş Remote'ları R5'te emekliye ayrılır (özel bina üretimi işçisiz/otomatiktir). R2 boyunca dokunulmaz. |

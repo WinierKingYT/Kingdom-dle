@@ -64,6 +64,10 @@ local resumeProductionJobFunc = ensureRemote("RemoteFunction", "ResumeProduction
 local requestSocialSummaryFunc = ensureRemote("RemoteFunction", "RequestSocialSummary") :: RemoteFunction
 local sendDuelInviteFunc = ensureRemote("RemoteFunction", "SendDuelInvite") :: RemoteFunction
 local respondDuelInviteFunc = ensureRemote("RemoteFunction", "RespondDuelInvite") :: RemoteFunction
+local requestTerritoriesFunc = ensureRemote("RemoteFunction", "RequestTerritories") :: RemoteFunction
+local sendSoldiersToTerritoryFunc = ensureRemote("RemoteFunction", "SendSoldiersToTerritory") :: RemoteFunction
+local assignTerritoryGuardFunc = ensureRemote("RemoteFunction", "AssignTerritoryGuard") :: RemoteFunction
+local recallTerritoryGuardsFunc = ensureRemote("RemoteFunction", "RecallTerritoryGuards") :: RemoteFunction
 local placeWorldCampFunc = ensureRemote("RemoteFunction", "PlaceWorldCamp") :: RemoteFunction
 local relocatePendingCampFunc = ensureRemote("RemoteFunction", "RelocatePendingCamp") :: RemoteFunction
 local placeDefenseFunc = ensureRemote("RemoteFunction", "PlaceDefenseStructure") :: RemoteFunction
@@ -100,6 +104,7 @@ local EncounterService = require(script.Parent.Services.EncounterService)
 local TradeService = require(script.Parent.Services.TradeService)
 local ProductionService = require(script.Parent.Services.ProductionService)
 local SocialService = require(script.Parent.Services.SocialService)
+local TerritoryService = require(script.Parent.Services.TerritoryService)
 local RunService = game:GetService("RunService")
 
 PlotService.Init()
@@ -183,6 +188,11 @@ end)
 WorldSessionService.SetActiveEncounterChecker(EncounterService.HasActiveEncounter)
 SocialService.SetSessionValidator(isCombatSessionValid)
 WorldSessionService.AddOnCivilizationChangedListener(SocialService.OnPlayerCivilizationChanged)
+TerritoryService.Init()
+TerritoryService.SetSessionValidator(isCombatSessionValid)
+ModifierService.SetTerritoryBonusProvider(TerritoryService.GetPlayerTerritoryBonuses)
+SocialService.SetTerritoryCountProvider(TerritoryService.GetControlledCount)
+WorldSessionService.AddOnCivilizationChangedListener(TerritoryService.OnPlayerCivilizationChanged)
 
 local function requireSession(player: Player): (boolean, string?)
 	if not PlayerStateService.IsSessionActive(player) or not PlayerStateService.IsInitialized(player) then
@@ -352,6 +362,7 @@ local function buildStatePayload(player: Player, offlineGain: any?)
 		trade = TradeService.GetSummary(player),
 		production = ProductionService.GetSummary(player),
 		social = SocialService.GetSummary(player),
+		territories = TerritoryService.GetSummary(player),
 		plotId = myPlot and myPlot.plotId or nil,
 		occupiedCells = myPlot and myPlot.occupiedCells or {},
 		offlineGain = offlineGain,
@@ -436,11 +447,15 @@ SocialService.SetOnSocialUpdated(function(userId: number)
 	end
 end)
 SocialService.Start()
+TerritoryService.Start(function(player)
+	pushState(player, nil)
+end)
 
 local playerInitStarted: { [number]: boolean } = {}
 
 PlayerStateService.SetOnSessionLost(function(player: Player, reason: string)
 	EncounterService.CleanupPlayer(player)
+	TerritoryService.CleanupPlayer(player)
 	SocialService.CleanupPlayer(player)
 	ProductionService.CleanupPlayer(player)
 	EconomyService.LockPlayer(player)
@@ -459,6 +474,7 @@ end)
 
 local function cleanupAllPlayerServices(player: Player)
 	EncounterService.CleanupPlayer(player)
+	TerritoryService.CleanupPlayer(player)
 	SocialService.CleanupPlayer(player)
 	TradeService.CleanupPlayer(player)
 	ProductionService.CleanupPlayer(player)
@@ -1063,6 +1079,45 @@ respondDuelInviteFunc.OnServerInvoke = function(player: Player, action: any, inv
 	end
 	local st = buildStatePayload(player, nil)
 	return { ok = ok, reason = reason, info = info, state = st }
+end
+
+requestTerritoriesFunc.OnServerInvoke = function(player: Player)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	return { ok = true, territories = TerritoryService.GetSummary(player) }
+end
+
+sendSoldiersToTerritoryFunc.OnServerInvoke = function(player: Player, territoryId: any, soldierIds: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason, count = TerritoryService.SendSoldiersToTerritory(player, territoryId, soldierIds)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, count = count, state = st }
+end
+
+assignTerritoryGuardFunc.OnServerInvoke = function(player: Player, territoryId: any, soldierId: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason = TerritoryService.AssignGuardToTerritory(player, territoryId, soldierId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, state = st }
+end
+
+recallTerritoryGuardsFunc.OnServerInvoke = function(player: Player, territoryId: any, soldierId: any?)
+	local sOk, sErr = requireSession(player)
+	if not sOk then return { ok = false, reason = sErr } end
+	local ok, reason = TerritoryService.RecallGuardsFromTerritory(player, territoryId, soldierId)
+	local st = buildStatePayload(player, nil)
+	if ok then
+		stateUpdatedEvent:FireClient(player, st)
+	end
+	return { ok = ok, reason = reason, state = st }
 end
 
 placeWorldCampFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any, variantId: any?)

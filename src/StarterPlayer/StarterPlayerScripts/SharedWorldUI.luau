@@ -25,6 +25,9 @@ function SharedWorldUI.Mount(opts: {
 	local requestSocialSummaryFunc = Remotes:WaitForChild("RequestSocialSummary") :: RemoteFunction
 	local sendDuelInviteFunc = Remotes:WaitForChild("SendDuelInvite") :: RemoteFunction
 	local respondDuelInviteFunc = Remotes:WaitForChild("RespondDuelInvite") :: RemoteFunction
+	local sendSoldiersToTerritoryFunc = Remotes:WaitForChild("SendSoldiersToTerritory") :: RemoteFunction
+	local assignTerritoryGuardFunc = Remotes:WaitForChild("AssignTerritoryGuard") :: RemoteFunction
+	local recallTerritoryGuardsFunc = Remotes:WaitForChild("RecallTerritoryGuards") :: RemoteFunction
 
 	local toggleBtn = Instance.new("TextButton")
 	toggleBtn.Name = "SharedWorldToggleButton"
@@ -313,6 +316,91 @@ function SharedWorldUI.Mount(opts: {
 		end
 	end
 
+	local function renderTerritoriesTab(st: any)
+		local terr = st.territories
+		if not terr then
+			addInfoText("Bölge verisi yükleniyor...")
+			return
+		end
+		local ab = terr.activeBonuses or {}
+		addInfoText(string.format(
+			"Kontrol Edilen Bölge: %d/%d · Aktif Bonuslar: Odun+%%%d · Maden+%%%d · Altın+%%%d · Asker+%%%d",
+			terr.controlledCount or 0,
+			terr.maxPerPlayer or 2,
+			math.round((ab.woodGatherSpeed or 0) * 100),
+			math.round((ab.miningGatherSpeed or 0) * 100),
+			math.round((ab.passiveGoldBonus or 0) * 100),
+			math.round((ab.soldierDamageBonus or 0) * 100)
+		), 36)
+
+		for _, t in ipairs(terr.territories or {}) do
+			local row = Instance.new("Frame")
+			row.Size = UDim2.new(1, -6, 0, 74)
+			row.BackgroundColor3 = if t.isOwnedByMe then Color3.fromRGB(32, 54, 42) else Color3.fromRGB(28, 36, 48)
+			row.Parent = scroll
+			addCorner(row, 6)
+
+			local ownerTxt = if t.ownerName then ("Sahip: " .. tostring(t.ownerName)) else "Tarafsız"
+			local extraTxt = if t.captureState == "Capturing"
+				then string.format(" (%.0f/%.0fsn)", t.captureProgress or 0, t.captureDuration or 20)
+				elseif t.abandonmentRemaining then string.format(" (Terk: %dsn)", t.abandonmentRemaining)
+				elseif (t.alivePvEGuards or 0) > 0 then string.format(" (PvE Muhafız: %d)", t.alivePvEGuards)
+				else ""
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.new(1, -12, 0, 38)
+			lbl.Position = UDim2.new(0, 6, 0, 2)
+			lbl.BackgroundTransparency = 1
+			lbl.TextXAlignment = Enum.TextXAlignment.Left
+			lbl.TextWrapped = true
+			lbl.Font = Enum.Font.GothamSemibold
+			lbl.TextSize = 10
+			lbl.TextColor3 = Color3.fromRGB(232, 242, 252)
+			lbl.Text = string.format(
+				"%s · %s\n%s · Durum: %s%s · Muhafız: %d",
+				tostring(t.displayName),
+				tostring(t.bonus and t.bonus.label or ""),
+				ownerTxt,
+				tostring(t.captureState),
+				extraTxt,
+				t.assignedGuards or 0
+			)
+			lbl.Parent = row
+
+			addActionButton(row, "Asker Gönder", UDim2.new(0, 86, 0, 24), UDim2.new(0, 6, 1, -28), Color3.fromRGB(58, 122, 198), function()
+				local ok, res = pcall(function()
+					return sendSoldiersToTerritoryFunc:InvokeServer(t.territoryId)
+				end)
+				if ok and res then
+					if res.state then opts.onStateReceived(res.state) end
+					opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then (t.displayName .. " bölgesine asker gönderildi") else tostring(res.reason or "Gönderilemedi") })
+				end
+			end)
+			addActionButton(row, "+Muhafız", UDim2.new(0, 74, 0, 24), UDim2.new(0, 96, 1, -28), Color3.fromRGB(48, 146, 86), function()
+				local ok, res = pcall(function()
+					return assignTerritoryGuardFunc:InvokeServer(t.territoryId)
+				end)
+				if ok and res then
+					if res.state then opts.onStateReceived(res.state) end
+					opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "Bölge muhafızı atandı" else tostring(res.reason or "Atanamadı") })
+				end
+			end)
+			addActionButton(row, "Geri Çağır", UDim2.new(0, 74, 0, 24), UDim2.new(0, 174, 1, -28), Color3.fromRGB(148, 72, 54), function()
+				local ok, res = pcall(function()
+					return recallTerritoryGuardsFunc:InvokeServer(t.territoryId)
+				end)
+				if ok and res then
+					if res.state then opts.onStateReceived(res.state) end
+					opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "Muhafızlar geri çağrıldı" else tostring(res.reason or "Hata") })
+				end
+			end)
+			addActionButton(row, "Odak", UDim2.new(0, 56, 0, 24), UDim2.new(1, -62, 1, -28), Color3.fromRGB(74, 86, 108), function()
+				if t.worldPosition then
+					opts.focusEvent:Fire(t.worldPosition)
+				end
+			end)
+		end
+	end
+
 	renderCurrentTab = function()
 		for id, btn in pairs(tabButtons) do
 			btn.BackgroundColor3 = if id == activeTab then Color3.fromRGB(64, 128, 212) else Color3.fromRGB(36, 46, 64)
@@ -320,6 +408,8 @@ function SharedWorldUI.Mount(opts: {
 		clearScroll()
 		if activeTab == "Social" then
 			renderSocialTab(lastState)
+		elseif activeTab == "Territories" then
+			renderTerritoriesTab(lastState)
 		elseif extraTabRenderers[activeTab] then
 			extraTabRenderers[activeTab](scroll, lastState)
 		else

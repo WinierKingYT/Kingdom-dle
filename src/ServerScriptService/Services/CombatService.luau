@@ -43,6 +43,8 @@ type SoldierRecord = {
 	orderSource: string,
 	autoEnabled: boolean,
 	assignedGuardCampId: string?,
+	assignedTerritoryId: string?, -- G8.1 mutually exclusive with assignedGuardCampId
+	territoryCenterPos: Vector3?,
 	guardPosition: Vector3?,
 	guardRadius: number,
 	maxChaseDistance: number,
@@ -89,6 +91,7 @@ type MobRecord = {
 	currentTargetCampId: string?,
 	provokedChase: boolean?, -- M3.1 Section 7: Allows mob to retaliate up to leashRange when struck from beyond aggroRange
 	canThreatenCamps: boolean,
+	manualRespawnOnly: boolean?, -- G8.1 TerritoryGuard respawns only via TerritoryService
 	regionId: string?,
 	campThreatRange: number,
 	lastTargetPos: Vector3?,
@@ -290,6 +293,7 @@ local function spawnMobRecord(mobId: string, defId: string, customPos: Vector3?)
 		currentTargetUnitId = nil,
 		currentTargetCampId = nil,
 		canThreatenCamps = sDef.canThreatenCamps == true,
+		manualRespawnOnly = sDef.manualRespawnOnly == true,
 		regionId = sDef.regionId,
 		campThreatRange = sDef.campThreatRange or 36,
 		lastTargetPos = nil,
@@ -373,6 +377,36 @@ function CombatService.Init()
 end
 
 -- Studio/test helper for deterministic PvE mob placement without breaking production spawns
+function CombatService.SpawnManagedMob(mobId: string, defId: string, spawnPos: Vector3, customHp: number?): boolean
+	local rec = spawnMobRecord(mobId, defId, spawnPos)
+	if not rec then
+		return false
+	end
+	rec.manualRespawnOnly = true
+	if type(customHp) == "number" and customHp > 0 then
+		rec.hp = customHp
+		rec.maxHp = customHp
+		rec.hpLabel.Text = string.format("%s · %d/%d", rec.name, rec.hp, rec.maxHp)
+	end
+	return true
+end
+
+function CombatService.RemoveManagedMob(mobId: string)
+	local mob = mobs[mobId]
+	if mob then
+		mob.alive = false
+		if mob.model then
+			mob.model:Destroy()
+		end
+		mobs[mobId] = nil
+	end
+end
+
+function CombatService.IsMobAlive(mobId: string): boolean
+	local mob = mobs[mobId]
+	return mob ~= nil and mob.alive == true
+end
+
 function CombatService.SpawnTestMob(mobId: string, defId: string, spawnPos: Vector3, customHp: number?): boolean
 	local rec = spawnMobRecord(mobId, defId, spawnPos)
 	if not rec then
@@ -934,24 +968,28 @@ local function faceSoldierToward(s: SoldierRecord, targetPos: Vector3)
 	end
 end
 
-local function findGuardThreat(camp: BuildingService.CampRecord, guardRadius: number, soldierPos: Vector3?, soldierRange: number?): MobRecord?
+local function findGuardThreatAtPos(anchorPos: Vector3, guardRadius: number, soldierPos: Vector3?, soldierRange: number?): MobRecord?
 	perfTargetScans += 1
 	local bestMob: MobRecord? = nil
 	local bestDist = math.huge
 	local effectiveRadius = math.max(guardRadius, soldierRange or 0)
 	for _, mob in pairs(mobs) do
 		if mob.alive and not ResourceService.IsInsideAnyPlot(mob.pos) then
-			local dCamp = (mob.pos - camp.worldPos).Magnitude
+			local dAnchor = (mob.pos - anchorPos).Magnitude
 			local dSol = if soldierPos then (mob.pos - soldierPos).Magnitude else math.huge
-			if dCamp <= effectiveRadius or (soldierRange and dSol <= soldierRange) then
-				if dCamp < bestDist then
-					bestDist = dCamp
+			if dAnchor <= effectiveRadius or (soldierRange and dSol <= soldierRange) then
+				if dAnchor < bestDist then
+					bestDist = dAnchor
 					bestMob = mob
 				end
 			end
 		end
 	end
 	return bestMob
+end
+
+local function findGuardThreat(camp: BuildingService.CampRecord, guardRadius: number, soldierPos: Vector3?, soldierRange: number?): MobRecord?
+	return findGuardThreatAtPos(camp.worldPos, guardRadius, soldierPos, soldierRange)
 end
 
 local function transitionGuardReturn(s: SoldierRecord)
@@ -992,6 +1030,10 @@ local function stepCombat(dt: number)
 		for i = #list, 1, -1 do
 			local s = list[i]
 			local guardCamp = if s.assignedGuardCampId then BuildingService.GetCamp(s.assignedGuardCampId) else nil
+			local guardAnchorPos: Vector3? = if guardCamp and not guardCamp.pendingPlacement
+				then guardCamp.worldPos
+				elseif s.assignedTerritoryId then s.territoryCenterPos
+				else nil
 
 			-- Camp lifecycle check for auto-enabled guards (W4 Section 12)
 			if s.assignedGuardCampId and s.autoEnabled then
@@ -1039,13 +1081,13 @@ local function stepCombat(dt: number)
 					dirty = true
 				end
 			elseif s.state == "Guarding" then
-				if not s.autoEnabled or not guardCamp or guardCamp.pendingPlacement then
+				if not s.autoEnabled or not guardAnchorPos then
 					continue
 				end
 				s.guardScanTimer -= dt
 				if s.guardScanTimer <= 0 then
 					s.guardScanTimer = cg.SCAN_INTERVAL
-					local threat = findGuardThreat(guardCamp, s.guardRadius, s.pos, s.range)
+					local threat = findGuardThreatAtPos(guardAnchorPos, s.guardRadius, s.pos, s.range)
 					if threat then
 						s.targetId = threat.id
 						s.targetGen = threat.spawnGen
@@ -1058,7 +1100,7 @@ local function stepCombat(dt: number)
 					end
 				end
 			elseif s.state == "GuardChasing" then
-				if not s.autoEnabled or not guardCamp or guardCamp.pendingPlacement then
+				if not s.autoEnabled or not guardAnchorPos then
 					transitionGuardReturn(s)
 					dirty = true
 					continue
@@ -1069,8 +1111,8 @@ local function stepCombat(dt: number)
 					and mobTarget.alive
 					and mobTarget.spawnGen == s.targetGen
 					and not ResourceService.IsInsideAnyPlot(mobTarget.pos)
-					and (mobTarget.pos - guardCamp.worldPos).Magnitude <= effLeash
-					and (s.pos - guardCamp.worldPos).Magnitude <= effLeash
+					and (mobTarget.pos - guardAnchorPos).Magnitude <= effLeash
+					and (s.pos - guardAnchorPos).Magnitude <= effLeash
 
 				if not mobValid or not mobTarget then
 					transitionGuardReturn(s)
@@ -1190,12 +1232,12 @@ local function stepCombat(dt: number)
 			elseif s.state == "Fighting" then
 				local mobTarget = s.targetId and mobs[s.targetId] or nil
 				if s.targetId and s.targetId ~= "EnemyCamp" then
-					local isGuardAuto = (s.assignedGuardCampId ~= nil and s.autoEnabled and guardCamp ~= nil and not guardCamp.pendingPlacement)
+					local isGuardAuto = (s.autoEnabled and guardAnchorPos ~= nil)
 					local effLeash = math.max(s.maxChaseDistance, s.range + 12)
 					local leashBroken = false
-					if isGuardAuto and guardCamp and mobTarget then
-						if (mobTarget.pos - guardCamp.worldPos).Magnitude > effLeash
-							or (s.pos - guardCamp.worldPos).Magnitude > effLeash
+					if isGuardAuto and guardAnchorPos and mobTarget then
+						if (mobTarget.pos - guardAnchorPos).Magnitude > effLeash
+							or (s.pos - guardAnchorPos).Magnitude > effLeash
 							or ResourceService.IsInsideAnyPlot(mobTarget.pos)
 						then
 							leashBroken = true
@@ -1348,6 +1390,9 @@ local function stepCombat(dt: number)
 	local MOB_SCAN_INTERVAL = 0.4
 	for _, mob in pairs(mobs) do
 		if not mob.alive then
+			if mob.manualRespawnOnly then
+				continue
+			end
 			mob.respawnTimer -= dt
 			if mob.respawnTimer <= 0 then
 				mob.alive = true
@@ -1836,6 +1881,8 @@ local function createSoldierRecord(
 		orderSource = UnitCommands.Source.Auto,
 		autoEnabled = true,
 		assignedGuardCampId = nil,
+		assignedTerritoryId = nil,
+		territoryCenterPos = nil,
 		guardPosition = nil,
 		guardRadius = cg.GUARD_RADIUS,
 		maxChaseDistance = cg.MAX_CHASE_DISTANCE,
@@ -1935,6 +1982,9 @@ function CombatService.AssignSoldierToCamp(player: Player, soldierId: any, campI
 	if soldier.assignedGuardCampId == campId then
 		return true, nil
 	end
+	if soldier.assignedTerritoryId ~= nil then
+		return false, "Bu asker şu anda bölge muhafızı olarak atanmış; önce bölgeden geri çağır"
+	end
 
 	local guardCap = ModifierService.GetCampGuardCapacity(player, camp.definitionId)
 	local currentCount = CombatService.GetCampGuardCount(player, campId)
@@ -2006,14 +2056,14 @@ function CombatService.CampAdjustGuard(player: Player, campId: any, delta: any):
 		if camp.pendingPlacement then
 			return false, "Bekleyen kampa yerleşmeden muhafız atanamaz"
 		end
-		-- Prefer Idle unassigned living soldier, then any autoEnabled unassigned soldier
+		-- Prefer Idle unassigned living soldier, then any autoEnabled unassigned soldier (never steal territory guards)
 		for _, s in ipairs(list) do
-			if s.hp > 0 and s.assignedGuardCampId == nil and s.state == "Idle" then
+			if s.hp > 0 and s.assignedGuardCampId == nil and s.assignedTerritoryId == nil and s.state == "Idle" then
 				return CombatService.AssignSoldierToCamp(player, s.id, campId, false)
 			end
 		end
 		for _, s in ipairs(list) do
-			if s.hp > 0 and s.assignedGuardCampId == nil and s.autoEnabled then
+			if s.hp > 0 and s.assignedGuardCampId == nil and s.assignedTerritoryId == nil and s.autoEnabled then
 				return CombatService.AssignSoldierToCamp(player, s.id, campId, false)
 			end
 		end
@@ -2215,6 +2265,7 @@ function CombatService.GetSummary(player: Player)
 			effectiveStats = s.effectiveStats,
 			pos = s.pos,
 			assignedGuardCampId = s.assignedGuardCampId,
+			assignedTerritoryId = s.assignedTerritoryId,
 			guardPosition = s.guardPosition,
 			targetId = s.targetId,
 			activeOrder = s.activeOrder,
@@ -2388,6 +2439,13 @@ function CombatService.IssueCommand(
 			else
 				soldier.state = "Idle"
 			end
+		elseif soldier.assignedTerritoryId and soldier.territoryCenterPos then
+			if not soldier.guardPosition then
+				soldier.guardPosition = soldier.territoryCenterPos
+			end
+			soldier.activeOrder = "Guard"
+			soldier.state = "GuardReturning"
+			assignSoldierPath(soldier, soldier.guardPosition :: Vector3)
 		end
 		return true, nil
 	elseif commandType == UnitCommands.Type.Stop or commandType == UnitCommands.Type.HoldPosition then
@@ -2516,7 +2574,7 @@ function CombatService.AttackCamp(player: Player): (boolean, string?)
 	local applied = 0
 	local skippedGuards = 0
 	for _, s in ipairs(list) do
-		if s.assignedGuardCampId ~= nil then
+		if s.assignedGuardCampId ~= nil or s.assignedTerritoryId ~= nil then
 			skippedGuards += 1
 			continue
 		end
@@ -2532,6 +2590,353 @@ function CombatService.AttackCamp(player: Player): (boolean, string?)
 		return false, "Hiçbir askere saldırı emri verilemedi"
 	end
 	return true, nil
+end
+
+-- G8.1 Territory Guard & Movement Integration Helpers (mutually exclusive with camp guards; zero open-world PvP)
+function CombatService.GetLivingSoldiersInRadius(centerPos: Vector3, radius: number): { [number]: { string } }
+	local byUser: { [number]: { string } } = {}
+	for userId, list in pairs(playerSoldiers) do
+		if not isOwnerSessionValid({ UserId = userId }) then
+			continue
+		end
+		for _, s in ipairs(list) do
+			if s.hp > 0 then
+				local flatDist = Vector3.new(s.pos.X - centerPos.X, 0, s.pos.Z - centerPos.Z).Magnitude
+				if flatDist <= radius then
+					if not byUser[userId] then
+						byUser[userId] = {}
+					end
+					table.insert(byUser[userId], s.id)
+				end
+			end
+		end
+	end
+	return byUser
+end
+
+function CombatService.GetAssignedTerritoryGuardCount(userId: number, territoryId: string): number
+	local list = playerSoldiers[userId]
+	if not list then
+		return 0
+	end
+	local count = 0
+	for _, s in ipairs(list) do
+		if s.hp > 0 and s.assignedTerritoryId == territoryId and s.assignedGuardCampId == nil then
+			count += 1
+		end
+	end
+	return count
+end
+
+function CombatService.AssignSoldierToTerritory(
+	player: Player,
+	soldierId: any,
+	territoryId: string,
+	centerPos: Vector3,
+	guardRadius: number?
+): (boolean, string?)
+	if type(soldierId) ~= "string" or type(territoryId) ~= "string" or territoryId == "" then
+		return false, "Geçersiz parametre"
+	end
+	local list = playerSoldiers[player.UserId]
+	if not list then
+		return false, "Asker bulunamadı"
+	end
+	local soldier: SoldierRecord? = nil
+	for _, s in ipairs(list) do
+		if s.id == soldierId and s.hp > 0 then
+			soldier = s
+			break
+		end
+	end
+	if not soldier then
+		return false, "Bu asker sana ait değil veya hayatta değil"
+	end
+	if soldier.assignedGuardCampId ~= nil then
+		return false, "Bu asker kamp muhafızı olarak atanmış; önce kamptan ayır"
+	end
+	if soldier.assignedTerritoryId ~= nil and soldier.assignedTerritoryId ~= territoryId then
+		return false, "Bu asker başka bir bölgede muhafız olarak atanmış; önce geri çağır"
+	end
+	if soldier.assignedTerritoryId == territoryId then
+		return true, nil
+	end
+
+	local slotIdx = CombatService.GetAssignedTerritoryGuardCount(player.UserId, territoryId) + 1
+	local off = GUARD_RING_OFFSETS[((slotIdx - 1) % #GUARD_RING_OFFSETS) + 1]
+	local rawPost = centerPos + Vector3.new(off[1] * 3, 0, off[2] * 3)
+	local guardPost = NavigationService.FindNearestWalkable(rawPost, 4) or centerPos
+
+	soldier.assignedTerritoryId = territoryId
+	soldier.territoryCenterPos = centerPos
+	soldier.guardPosition = guardPost
+	soldier.guardRadius = guardRadius or ((Config.TERRITORY_RULES and Config.TERRITORY_RULES.GUARD_RADIUS) or 20)
+	soldier.maxChaseDistance = math.max(soldier.guardRadius + 8, 28)
+	soldier.targetId = nil
+	soldier.targetGen = nil
+	soldier.moveTargetPos = nil
+	soldier.path = nil
+	soldier.lastTargetPos = nil
+	soldier.repathTimer = 0
+	soldier.unreachableRetryTimer = 0
+	soldier.activeOrder = "Guard"
+	soldier.orderSource = UnitCommands.Source.Auto
+	soldier.autoEnabled = true
+	soldier.state = "MovingToGuard"
+	assignSoldierPath(soldier, guardPost)
+	return true, nil
+end
+
+function CombatService.UnassignSoldierFromTerritory(player: Player, soldierId: any): (boolean, string?)
+	if type(soldierId) ~= "string" then
+		return false, "Geçersiz asker kimliği"
+	end
+	local list = playerSoldiers[player.UserId]
+	if not list then
+		return false, "Asker bulunamadı"
+	end
+	for _, s in ipairs(list) do
+		if s.id == soldierId then
+			if s.assignedTerritoryId == nil then
+				return false, "Bu asker herhangi bir bölgeye atanmamış"
+			end
+			s.assignedTerritoryId = nil
+			s.territoryCenterPos = nil
+			s.guardPosition = nil
+			s.targetId = nil
+			s.targetGen = nil
+			s.path = nil
+			s.lastTargetPos = nil
+			s.activeOrder = UnitCommands.Type.Return
+			s.orderSource = UnitCommands.Source.Manual
+			s.autoEnabled = true
+			s.state = "ReturningHome"
+			assignSoldierPath(s, s.homePos)
+			return true, nil
+		end
+	end
+	return false, "Bu asker sana ait değil"
+end
+
+function CombatService.ClearTerritoryGuardsForPlayer(playerOrUserId: any, territoryId: string?)
+	local uid = if type(playerOrUserId) == "number" then playerOrUserId else (playerOrUserId and playerOrUserId.UserId)
+	if type(uid) ~= "number" then
+		return
+	end
+	local list = playerSoldiers[uid]
+	if not list then
+		return
+	end
+	for _, s in ipairs(list) do
+		if s.assignedTerritoryId ~= nil and (territoryId == nil or s.assignedTerritoryId == territoryId) then
+			s.assignedTerritoryId = nil
+			s.territoryCenterPos = nil
+			s.guardPosition = nil
+			s.targetId = nil
+			s.targetGen = nil
+			s.path = nil
+			s.activeOrder = UnitCommands.Type.Stop
+			s.orderSource = UnitCommands.Source.Auto
+			s.autoEnabled = true
+			s.state = "Idle"
+		end
+	end
+end
+
+function CombatService.PickUnassignedSoldierForTerritory(player: Player): string?
+	local list = playerSoldiers[player.UserId] or {}
+	for _, s in ipairs(list) do
+		if s.hp > 0 and s.assignedGuardCampId == nil and s.assignedTerritoryId == nil and s.state == "Idle" then
+			return s.id
+		end
+	end
+	for _, s in ipairs(list) do
+		if s.hp > 0 and s.assignedGuardCampId == nil and s.assignedTerritoryId == nil and s.autoEnabled then
+			return s.id
+		end
+	end
+	return nil
+end
+
+function CombatService.SendSoldiersToPoint(player: Player, targetPos: Vector3, soldierIds: { string }?): (boolean, string?, number)
+	local list = playerSoldiers[player.UserId]
+	if not list or #list == 0 then
+		return false, "Gönderilebilecek asker yok", 0
+	end
+	local wanted: { [string]: boolean }? = nil
+	if type(soldierIds) == "table" and #soldierIds > 0 then
+		wanted = {}
+		for _, id in ipairs(soldierIds) do
+			if type(id) == "string" then
+				wanted[id] = true
+			end
+		end
+	end
+	local applied = 0
+	for _, s in ipairs(list) do
+		if s.hp <= 0 then
+			continue
+		end
+		if wanted then
+			if not wanted[s.id] then
+				continue
+			end
+		elseif s.assignedGuardCampId ~= nil or s.assignedTerritoryId ~= nil then
+			continue
+		end
+		local ok = CombatService.IssueCommand(player, s.id, UnitCommands.Type.Move, { targetPos = targetPos }, UnitCommands.Source.Manual)
+		if ok then
+			applied += 1
+		end
+	end
+	if applied == 0 then
+		return false, "Bölgeye gönderilebilecek uygun asker yok", 0
+	end
+	return true, nil, applied
+end
+
+-- G8.2 Server-authoritative Duel Army Snapshot Validator (excludes open-world territory bonuses; never heals/modifies real soldiers)
+function CombatService.GetValidatedDuelSoldierSnapshot(
+	player: Player,
+	soldierIds: { any },
+	maxCount: number
+): (boolean, string?, { any }?)
+	if type(soldierIds) ~= "table" or #soldierIds == 0 then
+		return false, "Düello için en az 1 asker seçmelisin", nil
+	end
+	local cap = math.max(1, math.floor(tonumber(maxCount) or 8))
+	if #soldierIds > cap then
+		return false, string.format("Düello için en fazla %d asker seçilebilir", cap), nil
+	end
+	local list = playerSoldiers[player.UserId]
+	if not list or #list == 0 then
+		return false, "Yaşayan askerin yok", nil
+	end
+	local byId: { [string]: SoldierRecord } = {}
+	for _, s in ipairs(list) do
+		if s.hp > 0 then
+			byId[s.id] = s
+		end
+	end
+	local seen: { [string]: boolean } = {}
+	local snapshots = {}
+	for _, rawId in ipairs(soldierIds) do
+		if type(rawId) ~= "string" or rawId == "" then
+			return false, "Geçersiz asker kimliği", nil
+		end
+		if seen[rawId] then
+			return false, "Aynı asker düelloya birden fazla kez seçilemez", nil
+		end
+		local s = byId[rawId]
+		if not s or s.hp <= 0 then
+			return false, "Seçilen asker sana ait değil veya hayatta değil: " .. rawId, nil
+		end
+		-- Verify base unitType & variant unlock requirements (legacy soldiers kept if owned, valid catalog entry checked)
+		local uDef = Config.SOLDIER_TYPES[s.unitType]
+		if not uDef then
+			return false, "Geçersiz asker türü", nil
+		end
+		if s.soldierVariantId and not RNGService.HasContent(player, s.soldierVariantId) then
+			return false, "Asker varyant sahipliği doğrulanamadı", nil
+		end
+		seen[rawId] = true
+		-- Recompute arena stats explicitly EXCLUDING open-world territory bonuses (G8.1 Section 10 / G8.2 Section 15)
+		-- Included scope: permanent collection (activeKing, SoldierVariant), player's current civilization military skills (ArcheryDamage, MagicMastery)
+		local arenaStats = ModifierService.GetSoldierEffectiveStats(player, s.unitType, s.soldierVariantId, {
+			excludeTerritoryBonuses = true,
+		})
+		table.insert(snapshots, {
+			sourceSoldierId = s.id,
+			unitType = s.unitType,
+			soldierVariantId = s.soldierVariantId,
+			maxHp = arenaStats.maxHp,
+			damage = arenaStats.damage,
+			moveSpeed = arenaStats.moveSpeed,
+			range = arenaStats.range,
+			attackInterval = arenaStats.attackInterval,
+			splashRadius = arenaStats.splashRadius or 0,
+			maxTargets = arenaStats.maxTargets or 1,
+			secondaryDamageMultiplier = arenaStats.secondaryDamageMultiplier or 0,
+			armorColor = uDef.armorColor,
+		})
+	end
+	return true, nil, snapshots
+end
+
+-- Studio-only deterministic helper for moving or damaging a player's soldier in automated G8 tests
+function CombatService.SetSoldierPosForTest(player: Player, soldierId: string, pos: Vector3): boolean
+	if not RunService:IsStudio() then
+		return false
+	end
+	for _, s in ipairs(playerSoldiers[player.UserId] or {}) do
+		if s.id == soldierId then
+			s.pos = pos
+			s.path = nil
+			if s.model then
+				s.model:PivotTo(CFrame.new(pos + Vector3.new(0, 1.3, 0)))
+			end
+			return true
+		end
+	end
+	return false
+end
+
+function CombatService.KillSoldierForTest(player: Player, soldierId: string): boolean
+	if not RunService:IsStudio() then
+		return false
+	end
+	local list = playerSoldiers[player.UserId]
+	if not list then
+		return false
+	end
+	for i = #list, 1, -1 do
+		if list[i].id == soldierId then
+			list[i].hp = 0
+			if list[i].model then
+				list[i].model:Destroy()
+			end
+			table.remove(list, i)
+			return true
+		end
+	end
+	return false
+end
+
+function CombatService.GetLivingSoldiersForPlayer(userId: number): { { id: string, pos: Vector3, hp: number, maxHp: number, damage: number, range: number, attackInterval: number, splashRadius: number, maxTargets: number, secondaryDamageMultiplier: number, unitType: string, model: Model } }
+	local out = {}
+	for _, s in ipairs(playerSoldiers[userId] or {}) do
+		if s.hp > 0 then
+			table.insert(out, s :: any)
+		end
+	end
+	return out
+end
+
+function CombatService.DamageSoldierFromWorldBoss(userId: number, soldierId: string, damage: number): boolean
+	if not isValidPositiveNumber(damage) then
+		return false
+	end
+	local list = playerSoldiers[userId]
+	if not list then
+		return false
+	end
+	for i = #list, 1, -1 do
+		local s = list[i]
+		if s.id == soldierId and s.hp > 0 then
+			if ResourceService.IsInsideAnyPlot(s.pos) then
+				return false
+			end
+			s.hp = math.max(0, s.hp - math.round(damage))
+			if s.hp <= 0 then
+				if s.model then
+					s.model:Destroy()
+				end
+				table.remove(list, i)
+			end
+			return true
+		end
+	end
+	return false
 end
 
 return CombatService

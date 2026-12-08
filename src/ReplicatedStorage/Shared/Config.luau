@@ -819,6 +819,119 @@ Config.ENEMIES = {
 		reward = { Wood = 10, Stone = 12, Food = 10, Shards = 0 },
 		equipDropChance = 0,
 	},
+	-- G8.1 Strategic Territory Neutral PvE Guard (manual respawn controlled exclusively by TerritoryService; provisional)
+	TerritoryGuard = {
+		id = "TerritoryGuard",
+		name = "Karakol Muhafızı",
+		enemyRole = "TerritoryGuard",
+		canThreatenCamps = false,
+		manualRespawnOnly = true,
+		maxHp = 90,
+		damage = 9,
+		attackInterval = 1.3,
+		range = 6,
+		aggroRange = 18,
+		leashRange = 24,
+		moveSpeed = 9,
+		respawnTime = 0,
+		spawnPos = Vector3.new(-138, 0.5, -114),
+		reward = { Wood = 10, Stone = 10, Food = 10, Shards = 0 },
+		equipDropChance = 0,
+		provisional = true,
+	},
+}
+
+-- G8.1 Strategic Open-World Territories (all positions non-overlapping inside [-180, 180]; all values provisional)
+Config.TERRITORY_RULES = {
+	CAPTURE_RADIUS = 18,
+	CAPTURE_DURATION = 20, -- Constant 20s capture duration once >= MIN_CAPTURE_SOLDIERS present (no speed scaling exploit)
+	MIN_CAPTURE_SOLDIERS = 2,
+	MAX_TERRITORIES_PER_PLAYER = 2,
+	MIN_GUARD_SOLDIERS = 1,
+	ABANDONMENT_DURATION = 30, -- 30s abandonment countdown when 0 living assigned guards remain
+	TICK_INTERVAL = 0.5, -- Single centralized low-frequency loop
+	GUARD_RADIUS = 20,
+	PROGRESS_RESET_ON_LEAVE = true, -- Documented policy: leaving resets uncommitted capture progress cleanly to 0
+	provisional = true,
+}
+
+Config.TERRITORIES = {
+	ForestOutpost = {
+		TerritoryId = "ForestOutpost",
+		TerritoryType = "Forest",
+		DisplayName = "Orman Karakolu",
+		WorldPosition = Vector3.new(-138, 0.5, -114), -- NW open corner; zero overlap with Plot 1, SharedForest, IronMine, roads
+		CaptureRadius = 18,
+		BannerColor = Color3.fromRGB(52, 168, 86),
+		BonusDefinition = {
+			stat = "woodGatherSpeed",
+			amount = 0.10, -- +10% NPC Wood gather speed ONLY
+			label = "+%10 Odun Toplama Hızı",
+		},
+		GuardWaveDefinition = {
+			{ defId = "TerritoryGuard", offset = Vector3.new(-6, 0, -5) },
+			{ defId = "TerritoryGuard", offset = Vector3.new(6, 0, 5) },
+		},
+		order = 1,
+		provisional = true,
+	},
+	MiningOutpost = {
+		TerritoryId = "MiningOutpost",
+		TerritoryType = "Mining",
+		DisplayName = "Maden Karakolu",
+		WorldPosition = Vector3.new(138, 0.5, -114), -- NE open corner; zero overlap with Plot 2, SharedQuarry, IronMine, roads
+		CaptureRadius = 18,
+		BannerColor = Color3.fromRGB(132, 144, 162),
+		BonusDefinition = {
+			stat = "miningGatherSpeed",
+			amount = 0.10, -- +10% Stone & IronOre gather speed ONLY
+			label = "+%10 Madencilik Hızı (Taş & Demir)",
+		},
+		GuardWaveDefinition = {
+			{ defId = "TerritoryGuard", offset = Vector3.new(-6, 0, -5) },
+			{ defId = "TerritoryGuard", offset = Vector3.new(6, 0, 5) },
+		},
+		order = 2,
+		provisional = true,
+	},
+	TradeOutpost = {
+		TerritoryId = "TradeOutpost",
+		TerritoryType = "Trade",
+		DisplayName = "Ticaret Karakolu",
+		WorldPosition = Vector3.new(-138, 0.5, 114), -- SW open corner; zero overlap with Plot 3, SharedForest, roads
+		CaptureRadius = 18,
+		BannerColor = Color3.fromRGB(228, 182, 48),
+		BonusDefinition = {
+			stat = "passiveGoldBonus",
+			amount = 0.10, -- +10% Passive Gold when Taxation is unlocked
+			label = "+%10 Pasif Altın (Vergi ile)",
+		},
+		GuardWaveDefinition = {
+			{ defId = "TerritoryGuard", offset = Vector3.new(-6, 0, -5) },
+			{ defId = "TerritoryGuard", offset = Vector3.new(6, 0, 5) },
+		},
+		order = 3,
+		provisional = true,
+	},
+	MilitaryOutpost = {
+		TerritoryId = "MilitaryOutpost",
+		TerritoryType = "Military",
+		DisplayName = "Askeri Karakol",
+		WorldPosition = Vector3.new(138, 0.5, 114), -- SE open corner; zero overlap with Plot 4, SharedQuarry, roads
+		CaptureRadius = 18,
+		BannerColor = Color3.fromRGB(198, 62, 62),
+		BonusDefinition = {
+			stat = "soldierDamageBonus",
+			amount = 0.10, -- +10% Open-world NPC soldier damage ONLY (excluded from Dungeon & PvP arenas)
+			label = "+%10 Açık Dünya Asker Hasarı",
+		},
+		GuardWaveDefinition = {
+			{ defId = "TerritoryGuard", offset = Vector3.new(-6, 0, -5) },
+			{ defId = "TerritoryGuard", offset = Vector3.new(6, 0, 5) },
+		},
+		order = 4,
+		provisional = true,
+	},
 }
 
 Config.KING_COMBAT = {

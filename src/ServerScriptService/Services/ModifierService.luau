@@ -10,9 +10,45 @@ local SkillService = require(script.Parent.SkillService)
 
 local ModifierService = {}
 local playerLevelProvider: ((Player) -> number)? = nil
+local territoryBonusProvider: ((Player) -> {
+	woodGatherSpeed: number?,
+	miningGatherSpeed: number?,
+	passiveGoldBonus: number?,
+	soldierDamageBonus: number?,
+})? = nil
 
 function ModifierService.SetPlayerLevelProvider(fn: ((Player) -> number)?)
 	playerLevelProvider = fn
+end
+
+function ModifierService.SetTerritoryBonusProvider(fn: ((Player) -> {
+	woodGatherSpeed: number?,
+	miningGatherSpeed: number?,
+	passiveGoldBonus: number?,
+	soldierDamageBonus: number?,
+})?)
+	territoryBonusProvider = fn
+end
+
+function ModifierService.GetTerritoryBonuses(player: Player): {
+	woodGatherSpeed: number,
+	miningGatherSpeed: number,
+	passiveGoldBonus: number,
+	soldierDamageBonus: number,
+}
+	if not territoryBonusProvider then
+		return { woodGatherSpeed = 0, miningGatherSpeed = 0, passiveGoldBonus = 0, soldierDamageBonus = 0 }
+	end
+	local raw = territoryBonusProvider(player)
+	if type(raw) ~= "table" then
+		return { woodGatherSpeed = 0, miningGatherSpeed = 0, passiveGoldBonus = 0, soldierDamageBonus = 0 }
+	end
+	return {
+		woodGatherSpeed = math.clamp(tonumber(raw.woodGatherSpeed) or 0, 0, 0.5),
+		miningGatherSpeed = math.clamp(tonumber(raw.miningGatherSpeed) or 0, 0, 0.5),
+		passiveGoldBonus = math.clamp(tonumber(raw.passiveGoldBonus) or 0, 0, 0.5),
+		soldierDamageBonus = math.clamp(tonumber(raw.soldierDamageBonus) or 0, 0, 0.5),
+	}
 end
 
 function ModifierService.GetWoodGatherSpeedBonus(player: Player): number
@@ -169,10 +205,15 @@ function ModifierService.GetWorkerGatherTime(
 ): number
 	local varBonus = ModifierService.GetWorkerVariantGatherBonus(workerVariantId, resType)
 	local campBonus = ModifierService.GetCampVariantGatherBonus(activeCampDefId, activeCampVariantId, resType)
+	local terrBonuses = ModifierService.GetTerritoryBonuses(player)
 	if resType == "Wood" then
 		local base = Config.WORKER.WOOD_GATHER_TIME
 		local bonus = math.clamp(
-			ModifierService.GetWoodGatherSpeedBonus(player) + ModifierService.GetKingWoodGatherBonus(player) + varBonus + campBonus,
+			ModifierService.GetWoodGatherSpeedBonus(player)
+				+ ModifierService.GetKingWoodGatherBonus(player)
+				+ varBonus
+				+ campBonus
+				+ terrBonuses.woodGatherSpeed,
 			0,
 			2.5
 		)
@@ -180,19 +221,24 @@ function ModifierService.GetWorkerGatherTime(
 	elseif resType == "Stone" then
 		local base = Config.WORKER.STONE_GATHER_TIME
 		local bonus = math.clamp(
-			ModifierService.GetMiningSpeedBonus(player) + ModifierService.GetKingMiningGatherBonus(player) + varBonus + campBonus,
+			ModifierService.GetMiningSpeedBonus(player)
+				+ ModifierService.GetKingMiningGatherBonus(player)
+				+ varBonus
+				+ campBonus
+				+ terrBonuses.miningGatherSpeed,
 			0,
 			2.5
 		)
 		return math.max(0.8, base / (1 + bonus))
 	elseif resType == "IronOre" then
-		-- G7.2 / G7.3: MiningSpeed + IronExtraction + MinerKing/RoyalKing + ExpertMiner/MasterWorker (NEVER woodcutting bonuses)
+		-- G7.2 / G7.3 / G8.1: MiningSpeed + IronExtraction + MinerKing/RoyalKing + ExpertMiner/MasterWorker + MiningOutpost (NEVER woodcutting bonuses)
 		local base = Config.WORKER.IRON_ORE_GATHER_TIME or 5.0
 		local bonus = math.clamp(
 			ModifierService.GetMiningSpeedBonus(player)
 				+ ModifierService.GetIronExtractionBonus(player)
 				+ ModifierService.GetKingMiningGatherBonus(player)
-				+ varBonus,
+				+ varBonus
+				+ terrBonuses.miningGatherSpeed,
 			0,
 			2.5
 		)
@@ -282,7 +328,8 @@ function ModifierService.GetGoldIncomeBonus(player: Player): number
 	local lv = SkillService.GetLevel(player, "TaxEfficiency")
 	local perLv = (def and def.bonusPerLevel) or 0.10
 	local kingBonus = ModifierService.GetKingPassiveGoldBonus(player)
-	return math.clamp(lv * perLv + kingBonus, 0, 5.0)
+	local terrBonus = ModifierService.GetTerritoryBonuses(player).passiveGoldBonus
+	return math.clamp(lv * perLv + kingBonus + terrBonus, 0, 5.0)
 end
 
 function ModifierService.GetGoldIncomeMultiplier(player: Player): number
@@ -336,14 +383,15 @@ local function getSoldierVariantModifiers(unitType: string, soldierVariantId: st
 	return def.modifiers or {}
 end
 
--- Soldier stat composition (M2.2 / M3.1 Section 5 & 11):
--- Damage = round(BaseDamage * clamp(1 + KingSoldierDamageBonus + ClassSkillDamageBonus + VariantDamageBonus, 0.5, 4.0))
--- MaxHp = round(BaseMaxHp * clamp(1 + VariantHealthBonus, 0.5, 3.0))
--- MoveSpeed = round1(BaseMoveSpeed * clamp(1 + VariantMoveSpeedBonus, 0.5, 2.5))
--- Range = round1(BaseRange * clamp(1 + VariantRangeBonus, 0.5, 2.5))
--- AttackInterval = round3(BaseAttackInterval / clamp(1 + VariantAttackSpeedBonus, 0.5, 3.0))
--- SplashRadius = round1(BaseSplashRadius * clamp(1 + VariantSplashRadiusBonus, 0.5, 2.5))
-function ModifierService.GetSoldierEffectiveStats(player: Player, unitType: string, soldierVariantId: string?)
+-- Soldier stat composition (M2.2 / M3.1 / G8.1 / G8.2):
+-- Damage = round(BaseDamage * clamp(1 + KingSoldierDamageBonus + ClassSkillDamageBonus + VariantDamageBonus + TerritoryDamageBonus, 0.5, 4.0))
+-- options.excludeTerritoryBonuses = true excludes open-world MilitaryOutpost from PvP Duel / Arena snapshots (G8.1 Section 10 / G8.2 Section 15)
+function ModifierService.GetSoldierEffectiveStats(
+	player: Player,
+	unitType: string,
+	soldierVariantId: string?,
+	options: { excludeTerritoryBonuses: boolean? }?
+)
 	local base = Config.SOLDIER_TYPES[unitType] or Config.SOLDIER_TYPES.Infantry
 	local m = getSoldierVariantModifiers(base.id, soldierVariantId)
 	local kingDmgBonus = ModifierService.GetKingSoldierDamageBonus(player)
@@ -354,7 +402,8 @@ function ModifierService.GetSoldierEffectiveStats(player: Player, unitType: stri
 		local lv = SkillService.GetLevel(player, "MagicMastery")
 		skillDmgBonus = math.clamp(lv * (Config.SKILLS.MagicMastery.bonusPerLevel or 0.10), 0, 1.0)
 	end
-	local dmgMult = math.clamp(1 + kingDmgBonus + skillDmgBonus + (m.damageBonus or 0), 0.5, 4.0)
+	local terrDmgBonus = if options and options.excludeTerritoryBonuses then 0 else ModifierService.GetTerritoryBonuses(player).soldierDamageBonus
+	local dmgMult = math.clamp(1 + kingDmgBonus + skillDmgBonus + (m.damageBonus or 0) + terrDmgBonus, 0.5, 4.0)
 	local hpMult = math.clamp(1 + (m.healthBonus or 0), 0.5, 3.0)
 	local spdMult = math.clamp(1 + (m.moveSpeedBonus or 0), 0.5, 2.5)
 	local rangeMult = math.clamp(1 + (m.rangeBonus or 0), 0.5, 2.5)

@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""
+Idle Kingdoms — Permanent Static Audit & Modularization Regression Verifier.
+
+Verifies:
+  1. Rojo build (`rojo build default.project.json -o KingdomIdle.rbxlx`) exit == 0
+  2. Luau require DAG & zero cycles
+  3. Zero duplicate function definitions within any file
+  4. All 9 production/offline safety flags remain `false`
+  5. Exact Remote inventory (names, classes, handlers, validation guards)
+  6. Exact provider/callback/hook wiring inventory
+  7. Exact service Init() & Start() sequence and server loops
+  8. Exact Studio test actions & legacy test ID/assertion counts
+  9. Optional JSON snapshot export & before/after structural comparison (`--compare`)
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "src"
+
+EXPECTED_FALSE_FLAGS = [
+    "ALLOW_ARCHER_TOWER",
+    "STUDIO_TEST_UNLOCK_BYPASS",
+    "ALLOW_NEW_WORLD_IN_PROD",
+    "ALLOW_MERGE_IN_PROD",
+    "ALLOW_ENCOUNTERS_IN_PROD",
+    "ALLOW_PVP_IN_PROD",
+    "ALLOW_RNG_ARENA_IN_PROD",
+    "ALLOW_WORLD_BOSSES_IN_PROD",
+    "ALLOW_DEPLETABLE",
+]
+
+
+def find_rojo() -> str:
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    cand = Path(local_app) / "Rojo" / "bin" / "rojo.exe"
+    if cand.exists():
+        return str(cand)
+    return "rojo"
+
+
+def run_rojo_build() -> dict:
+    rojo = find_rojo()
+    proc = subprocess.run(
+        [rojo, "build", "default.project.json", "-o", "KingdomIdle.rbxlx"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+    )
+    return {
+        "exit_code": proc.returncode,
+        "stdout": proc.stdout.strip(),
+        "stderr": proc.stderr.strip(),
+    }
+
+
+def collect_files() -> dict[str, list[str]]:
+    out = {}
+    for p in sorted(SRC.rglob("*.luau")):
+        rel = p.relative_to(ROOT).as_posix()
+        out[rel] = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    return out
+
+
+def check_requires_and_cycles(files: dict[str, list[str]]) -> dict:
+    req_pat = re.compile(r"require\(([^)]+)\)")
+    name_to_rel = {Path(rel).stem: rel for rel in files}
+    adj: dict[str, set[str]] = defaultdict(set)
+    edge_count = 0
+    for rel, lines in files.items():
+        src_name = Path(rel).stem
+        for line in lines:
+            if line.strip().startswith("--"):
+                continue
+            for m in req_pat.finditer(line):
+                target = m.group(1).strip()
+                parts = re.split(r'[:.]|WaitForChild\("|"\)', target)
+                parts = [
+                    x
+                    for x in parts
+                    if x
+                    and x
+                    not in (
+                        "script",
+                        "Parent",
+                        "Services",
+                        "ServerModules",
+                        "Shared",
+                        "ReplicatedStorage",
+                        "ServerScriptService",
+                        "game",
+                    )
+                ]
+                short = parts[-1] if parts else target
+                if short in name_to_rel:
+                    adj[src_name].add(short)
+                    edge_count += 1
+
+    visited, stack, cycles = set(), set(), []
+
+    def dfs(u: str, path: list[str]):
+        visited.add(u)
+        stack.add(u)
+        for v in sorted(adj[u]):
+            if v not in visited:
+                dfs(v, path + [v])
+            elif v in stack:
+                cycles.append(path[path.index(v) :] + [v])
+        stack.remove(u)
+
+    for node in sorted(name_to_rel):
+        if node not in visited:
+            dfs(node, [node])
+
+    return {"file_count": len(files), "edge_count": edge_count, "cycles": cycles}
+
+
+def check_duplicate_functions(files: dict[str, list[str]]) -> list[dict]:
+    fn_pat = re.compile(r"^(?:local\s+)?function\s+([\w.:]+)\s*\(")
+    dups = []
+    for rel, lines in files.items():
+        seen: dict[str, list[int]] = defaultdict(list)
+        for i, line in enumerate(lines, 1):
+            m = fn_pat.match(line)
+            if m:
+                seen[m.group(1)].append(i)
+        for fn, locs in seen.items():
+            if len(locs) > 1:
+                dups.append({"file": rel, "function": fn, "lines": locs})
+    return dups
+
+
+def check_safety_flags(files: dict[str, list[str]]) -> dict:
+    cfg = "\n".join(files["src/ReplicatedStorage/Shared/Config.luau"])
+    found = {}
+    for flag in EXPECTED_FALSE_FLAGS:
+        m = re.search(rf"\b{flag}\s*=\s*(true|false)\b", cfg)
+        found[flag] = m.group(1) if m else "MISSING"
+    all_false = all(v == "false" for v in found.values())
+    return {"flags": found, "all_false": all_false}
+
+
+def extract_remotes(files: dict[str, list[str]]) -> dict:
+    # Search Bootstrap + ServerModules for ensureRemote declarations and handler bindings
+    server_files = [
+        rel
+        for rel in sorted(files)
+        if rel == "src/ServerScriptService/Bootstrap.server.luau"
+        or rel.startswith("src/ServerScriptService/ServerModules/")
+    ]
+    created = {}
+    var_to_name = {}
+    create_pat1 = re.compile(
+        r'local\s+(\w+)\s*=\s*ensureRemote\(\s*"(Remote(?:Function|Event))"\s*,\s*"([^"]+)"\s*\)'
+    )
+    create_pat2 = re.compile(
+        r'(\w+)\s*=\s*ensureRemote\(\s*"(Remote(?:Function|Event))"\s*,\s*"([^"]+)"\s*\)'
+    )
+    for rel in server_files:
+        for line in files[rel]:
+            s = line.strip()
+            if s.startswith("--"):
+                continue
+            m = create_pat1.search(s) or create_pat2.search(s)
+            if m:
+                var_name, cls_name, rem_name = m.group(1), m.group(2), m.group(3)
+                created[rem_name] = cls_name
+                var_to_name[var_name] = rem_name
+
+    # Collect handlers with parameter lists and validation flags
+    handlers = {}
+    h_pat = re.compile(
+        r"^(?:[\w.]+\.)?(\w+)\.(OnServerInvoke|OnServerEvent)\s*(?:=\s*function|:Connect\(\s*function)\s*\(([^)]*)\)"
+    )
+    for rel in server_files:
+        lines = files[rel]
+        starts = []
+        for idx, line in enumerate(lines):
+            m = h_pat.match(line.strip())
+            if m:
+                starts.append((idx, m.group(1), m.group(2), m.group(3).strip()))
+        for j, (st_idx, var_name, kind, params) in enumerate(starts):
+            end_idx = starts[j + 1][0] if j + 1 < len(starts) else len(lines)
+            # Clip at Players.PlayerAdded or return if last handler
+            block_lines = []
+            for k in range(st_idx, end_idx):
+                if lines[k].startswith("Players.PlayerAdded") or lines[k].startswith("return "):
+                    break
+                block_lines.append(lines[k])
+            block = "\n".join(block_lines)
+            rem_name = var_to_name.get(var_name, var_name)
+            # Normalize var name if remotes.<RemoteName> is used directly
+            if var_name in created:
+                rem_name = var_name
+            guards = []
+            if "requireSession" in block:
+                guards.append("requireSession")
+            if "IsSessionActive" in block and "requireSession" not in block:
+                guards.append("IsSessionActiveOnly")
+            if "checkRemoteRateLimit" in block:
+                guards.append("rateLimit")
+            if "lastCommandAt" in block:
+                guards.append("cmdThrottle0.05")
+            if "isFiniteNumber" in block:
+                guards.append("finiteNum")
+            if "isFiniteVector3" in block:
+                guards.append("finiteVec3")
+            if "targetUserId" in block:
+                guards.append("targetUidGuard")
+            if "IsKingInSafeVillage" in block:
+                guards.append("safeVillage")
+            if "HasActiveEncounter" in block or "HasActiveDuel" in block:
+                guards.append("combatCtxGuard")
+            handlers[rem_name] = {
+                "kind": kind,
+                "params": params,
+                "guards": sorted(guards),
+            }
+
+    return {"created": created, "handlers": handlers}
+
+
+def extract_bootstrap_wiring(files: dict[str, list[str]]) -> dict:
+    boot_lines = files["src/ServerScriptService/Bootstrap.server.luau"]
+    inits = []
+    starts = []
+    callbacks = []
+    init_pat = re.compile(r"^(\w+Service\.(?:Init|InitAllPlots|InitSharedRegions))\(\)")
+    start_pat = re.compile(r"^(\w+Service\.Start)\(")
+    cb_pat = re.compile(
+        r"^(\w+Service\.(?:Set\w*(?:Provider|Validator|Hooks|Callback|Blocker|Checker|WorldRunId|PlayerFrozen)|SetOn\w+|AddOn\w+Listener|AddActiveActivityChecker))\("
+    )
+    for line in boot_lines:
+        s = line.strip()
+        if s.startswith("--"):
+            continue
+        m = init_pat.match(s)
+        if m:
+            inits.append(m.group(1))
+        m = start_pat.match(s)
+        if m:
+            starts.append(m.group(1))
+        m = cb_pat.match(s)
+        if m:
+            callbacks.append(m.group(1))
+
+    # Server loops across ServerScriptService (excluding StudioTestSuite / LegacyStudioTests)
+    loops = []
+    for rel, lines in sorted(files.items()):
+        if not rel.startswith("src/ServerScriptService/"):
+            continue
+        if rel.endswith("StudioTestSuite.luau") or rel.endswith("LegacyStudioTests.luau"):
+            continue
+        for idx, line in enumerate(lines, 1):
+            s = line.strip()
+            if s.startswith("--"):
+                continue
+            if "RunService.Heartbeat:Connect" in s or s == "while true do":
+                # Ignore inline StudioTestHook Heartbeat if still inside Bootstrap (L>1550)
+                if rel.endswith("Bootstrap.server.luau") and idx > 1550:
+                    continue
+                wait_val = None
+                if s == "while true do":
+                    for nxt in lines[idx : idx + 6]:
+                        wm = re.search(r"task\.wait\(([^)]+)\)", nxt)
+                        if wm:
+                            wait_val = wm.group(1).strip()
+                            break
+                loops.append(
+                    {
+                        "file": Path(rel).stem,
+                        "kind": "Heartbeat" if "Heartbeat" in s else "while_true",
+                        "wait": wait_val,
+                    }
+                )
+
+    return {
+        "init_order": inits,
+        "start_order": starts,
+        "callbacks": callbacks,
+        "server_loops": loops,
+    }
+
+
+def extract_test_inventory(files: dict[str, list[str]]) -> dict:
+    act_pat = re.compile(r'(?:if|elseif)\s+action\s*==\s*"([^"]+)"')
+    actions_by_file = {}
+    all_actions = []
+    legacy_test_ids = set()
+    legacy_out_fields = set()
+
+    for rel in [
+        "src/ServerScriptService/Services/StudioTestSuite.luau",
+        "src/ServerScriptService/Services/LegacyStudioTests.luau",
+        "src/ServerScriptService/Bootstrap.server.luau",
+    ]:
+        if rel not in files:
+            continue
+        lines = files[rel]
+        acts = []
+        for line in lines:
+            m = act_pat.search(line)
+            if m:
+                act = m.group(1)
+                if act in ("Accept", "Decline", "Cancel"):
+                    continue
+                acts.append(act)
+                all_actions.append(act)
+        if acts:
+            actions_by_file[rel] = acts
+
+        # Extract legacy test IDs & assertion output fields (from LegacyStudioTests or Bootstrap > L1552)
+        if rel.endswith("LegacyStudioTests.luau") or rel.endswith("Bootstrap.server.luau"):
+            slice_lines = lines[1551:] if rel.endswith("Bootstrap.server.luau") else lines
+            text = "\n".join(slice_lines)
+            for m in re.finditer(r"\bP2-T\d+\b", text):
+                legacy_test_ids.add(m.group(0))
+            for m in re.finditer(r"\bout\.(\w+)\s*=", text):
+                legacy_out_fields.add(m.group(1))
+
+    # Check Studio-only guard for test modules
+    prod_safe = True
+    boot_txt = "\n".join(files["src/ServerScriptService/Bootstrap.server.luau"])
+    for mod in ("StudioTestSuite", "LegacyStudioTests"):
+        if mod in boot_txt:
+            # Verify it only appears after `if RunService:IsStudio() then`
+            idx_guard = boot_txt.find("if RunService:IsStudio() then")
+            idx_mod = boot_txt.find(mod)
+            if idx_guard == -1 or idx_mod < idx_guard:
+                prod_safe = False
+
+    return {
+        "total_actions": len(all_actions),
+        "all_actions_sorted": sorted(all_actions),
+        "actions_by_file": actions_by_file,
+        "legacy_test_ids": sorted(legacy_test_ids),
+        "legacy_out_fields": sorted(legacy_out_fields),
+        "studio_only_guarded": prod_safe,
+    }
+
+
+def build_snapshot(skip_rojo: bool = False) -> dict:
+    files = collect_files()
+    rojo = {"exit_code": 0, "skipped": True} if skip_rojo else run_rojo_build()
+    return {
+        "rojo": rojo,
+        "requires": check_requires_and_cycles(files),
+        "duplicate_functions": check_duplicate_functions(files),
+        "safety_flags": check_safety_flags(files),
+        "remotes": extract_remotes(files),
+        "bootstrap_wiring": extract_bootstrap_wiring(files),
+        "tests": extract_test_inventory(files),
+        "line_counts": {k: len(v) for k, v in files.items()},
+    }
+
+
+def compare_snapshots(before: dict, after: dict) -> list[str]:
+    diffs = []
+    if before["remotes"]["created"] != after["remotes"]["created"]:
+        diffs.append(
+            f"Remotes created mismatch: before={len(before['remotes']['created'])} after={len(after['remotes']['created'])}"
+        )
+    if before["remotes"]["handlers"] != after["remotes"]["handlers"]:
+        b_h, a_h = before["remotes"]["handlers"], after["remotes"]["handlers"]
+        for k in sorted(set(b_h) | set(a_h)):
+            if b_h.get(k) != a_h.get(k):
+                diffs.append(f"Handler diff [{k}]: before={b_h.get(k)} vs after={a_h.get(k)}")
+    if before["bootstrap_wiring"]["init_order"] != after["bootstrap_wiring"]["init_order"]:
+        diffs.append(
+            f"Init order diff: {before['bootstrap_wiring']['init_order']} vs {after['bootstrap_wiring']['init_order']}"
+        )
+    if before["bootstrap_wiring"]["start_order"] != after["bootstrap_wiring"]["start_order"]:
+        diffs.append(
+            f"Start order diff: {before['bootstrap_wiring']['start_order']} vs {after['bootstrap_wiring']['start_order']}"
+        )
+    if before["bootstrap_wiring"]["callbacks"] != after["bootstrap_wiring"]["callbacks"]:
+        diffs.append(
+            f"Callbacks diff:\n  before={before['bootstrap_wiring']['callbacks']}\n  after={after['bootstrap_wiring']['callbacks']}"
+        )
+    if before["bootstrap_wiring"]["server_loops"] != after["bootstrap_wiring"]["server_loops"]:
+        diffs.append(
+            f"Server loops diff:\n  before={before['bootstrap_wiring']['server_loops']}\n  after={after['bootstrap_wiring']['server_loops']}"
+        )
+    if before["tests"]["all_actions_sorted"] != after["tests"]["all_actions_sorted"]:
+        diffs.append("Studio test action set changed!")
+    if before["tests"]["legacy_test_ids"] != after["tests"]["legacy_test_ids"]:
+        diffs.append("Legacy test IDs changed!")
+    if before["tests"]["legacy_out_fields"] != after["tests"]["legacy_out_fields"]:
+        diffs.append("Legacy test assertion output fields changed!")
+    return diffs
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--save", help="Save JSON snapshot to path")
+    ap.add_argument("--compare", help="Compare current state against saved baseline JSON")
+    ap.add_argument("--skip-rojo", action="store_true")
+    args = ap.parse_args()
+
+    snap = build_snapshot(skip_rojo=args.skip_rojo)
+    if args.save:
+        Path(args.save).write_text(json.dumps(snap, indent=2), encoding="utf-8")
+
+    ok = True
+    print(f"Rojo build exit={snap['rojo']['exit_code']}")
+    if snap["rojo"]["exit_code"] != 0:
+        print("  ROJO STDERR:", snap["rojo"].get("stderr"))
+        ok = False
+
+    print(
+        f"Luau files={snap['requires']['file_count']}, require edges={snap['requires']['edge_count']}, cycles={len(snap['requires']['cycles'])}"
+    )
+    if snap["requires"]["cycles"]:
+        print("  CYCLES:", snap["requires"]["cycles"])
+        ok = False
+
+    print(f"Duplicate functions={len(snap['duplicate_functions'])}")
+    if snap["duplicate_functions"]:
+        print("  DUPLICATES:", snap["duplicate_functions"])
+        ok = False
+
+    print(f"Safety flags all_false={snap['safety_flags']['all_false']} ({len(snap['safety_flags']['flags'])}/9)")
+    if not snap["safety_flags"]["all_false"]:
+        print("  FLAGS:", snap["safety_flags"]["flags"])
+        ok = False
+
+    print(
+        f"Remotes created={len(snap['remotes']['created'])}, handlers={len(snap['remotes']['handlers'])}"
+    )
+    print(
+        f"Init order ({len(snap['bootstrap_wiring']['init_order'])}): {snap['bootstrap_wiring']['init_order']}"
+    )
+    print(
+        f"Start order ({len(snap['bootstrap_wiring']['start_order'])}): {snap['bootstrap_wiring']['start_order']}"
+    )
+    print(
+        f"Callbacks ({len(snap['bootstrap_wiring']['callbacks'])}), Server loops ({len(snap['bootstrap_wiring']['server_loops'])})"
+    )
+    print(
+        f"Test actions={snap['tests']['total_actions']}, legacy_test_ids={len(snap['tests']['legacy_test_ids'])}, "
+        f"legacy_out_fields={len(snap['tests']['legacy_out_fields'])}, studio_only_guarded={snap['tests']['studio_only_guarded']}"
+    )
+    if not snap["tests"]["studio_only_guarded"]:
+        ok = False
+
+    if args.compare:
+        before = json.loads(Path(args.compare).read_text(encoding="utf-8"))
+        diffs = compare_snapshots(before, snap)
+        print(f"Baseline comparison diffs={len(diffs)}")
+        for d in diffs:
+            print("  [DIFF]", d)
+        if diffs:
+            ok = False
+
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -31,12 +31,17 @@ export type ProductionJob = {
 	pendingOutputs: { [string]: number }?,
 	autoRepeat: boolean,
 	completedCount: number,
+	jobSeq: number,
+	lastDeliveredJobId: string?,
+	lastDeliveredJobSeq: number,
 	sourceCivRunId: string?,
 	sourceCivGen: number,
 }
 
+local MAX_DELIVERED_JOB_IDS = 64 -- G9.2-D F04: Bounded FIFO dedup ring per player (prevents unbounded long-AFK memory growth)
+
 local playerJobs: { [number]: { [string]: ProductionJob } } = {} -- userId -> buildingId -> job
-local deliveredJobIds: { [number]: { [string]: boolean } } = {} -- Idempotency guard against duplicate output delivery
+local deliveredJobRings: { [number]: { map: { [string]: boolean }, queue: { string } } } = {} -- Bounded FIFO dedup ring
 local frozenUsers: { [number]: boolean } = {}
 local onStateChangedCallback: ((Player) -> ())? = nil
 local ageProvider: ((Player) -> number)? = nil
@@ -67,18 +72,42 @@ local function copyOutputMap(raw: any): { [string]: number }?
 	return if anyValid then out else nil
 end
 
-local function isJobDelivered(userId: number, jobId: string): boolean
-	local m = deliveredJobIds[userId]
-	return m ~= nil and m[jobId] == true
+local function isJobDelivered(userId: number, job: ProductionJob): boolean
+	if job.lastDeliveredJobId ~= nil and job.lastDeliveredJobId == job.jobId then
+		return true
+	end
+	if type(job.jobSeq) == "number" and type(job.lastDeliveredJobSeq) == "number" and job.jobSeq > 0 and job.jobSeq <= job.lastDeliveredJobSeq then
+		return true
+	end
+	local ring = deliveredJobRings[userId]
+	return ring ~= nil and ring.map[job.jobId] == true
 end
 
-local function markJobDelivered(userId: number, jobId: string)
-	local m = deliveredJobIds[userId]
-	if not m then
-		m = {}
-		deliveredJobIds[userId] = m
+local function markJobDelivered(userId: number, job: ProductionJob)
+	job.lastDeliveredJobId = job.jobId
+	if type(job.jobSeq) == "number" and job.jobSeq > (job.lastDeliveredJobSeq or 0) then
+		job.lastDeliveredJobSeq = job.jobSeq
 	end
-	m[jobId] = true
+	local ring = deliveredJobRings[userId]
+	if not ring then
+		ring = { map = {}, queue = {} }
+		deliveredJobRings[userId] = ring
+	end
+	if not ring.map[job.jobId] then
+		ring.map[job.jobId] = true
+		table.insert(ring.queue, job.jobId)
+		while #ring.queue > MAX_DELIVERED_JOB_IDS do
+			local oldest = table.remove(ring.queue, 1)
+			if oldest then
+				ring.map[oldest] = nil
+			end
+		end
+	end
+end
+
+function ProductionService.GetDeliveredHistoryCount(player: Player): number
+	local ring = deliveredJobRings[player.UserId]
+	return if ring then #ring.queue else 0
 end
 
 function ProductionService.SetAgeProvider(fn: ((Player) -> number)?)
@@ -173,7 +202,8 @@ local function tryBeginCycle(player: Player, job: ProductionJob, recipe: RecipeC
 	end
 	local dur = ProductionService.GetEffectiveDuration(player, recipe.RecipeId)
 	local cid, cgen = getCivContext(player)
-	job.jobId = "Job_" .. HttpService:GenerateGUID(false)
+	job.jobSeq = (job.jobSeq or 0) + 1
+	job.jobId = string.format("Job_%d_%s", job.jobSeq, HttpService:GenerateGUID(false))
 	job.inputsConsumed = true
 	job.outputPending = false
 	job.pendingOutputs = nil
@@ -194,8 +224,8 @@ local function tryDeliverJobOutput(player: Player, job: ProductionJob, recipe: R
 		return false
 	end
 
-	-- Duplicate delivery protection: if this exact jobId was already credited, never double-grant
-	if isJobDelivered(userId, job.jobId) then
+	-- Duplicate delivery protection: if this exact jobId/seq was already credited, never double-grant
+	if isJobDelivered(userId, job) then
 		job.inputsConsumed = false
 		job.outputPending = false
 		job.pendingOutputs = nil
@@ -220,7 +250,7 @@ local function tryDeliverJobOutput(player: Player, job: ProductionJob, recipe: R
 		return false
 	end
 
-	markJobDelivered(userId, job.jobId)
+	markJobDelivered(userId, job)
 	job.inputsConsumed = false
 	job.outputPending = false
 	job.pendingOutputs = nil
@@ -241,7 +271,7 @@ end
 function ProductionService.InitPlayer(player: Player, savedJobs: { any }?)
 	local userId = player.UserId
 	frozenUsers[userId] = nil
-	deliveredJobIds[userId] = {}
+	deliveredJobRings[userId] = { map = {}, queue = {} }
 	local map: { [string]: ProductionJob } = {}
 	playerJobs[userId] = map
 
@@ -309,6 +339,9 @@ function ProductionService.InitPlayer(player: Player, savedJobs: { any }?)
 			pendingOutputs = pendingOutputs,
 			autoRepeat = if entry.autoRepeat == nil then recipe.AutoRepeat else (entry.autoRepeat == true),
 			completedCount = math.max(0, math.floor(tonumber(entry.completedCount) or 0)),
+			jobSeq = math.max(1, math.floor(tonumber(entry.jobSeq) or (tonumber(entry.completedCount) or 0) + 1)),
+			lastDeliveredJobId = if type(entry.lastDeliveredJobId) == "string" then entry.lastDeliveredJobId else nil,
+			lastDeliveredJobSeq = math.max(0, math.floor(tonumber(entry.lastDeliveredJobSeq) or tonumber(entry.completedCount) or 0)),
 			sourceCivRunId = cid,
 			sourceCivGen = cgen,
 		}
@@ -331,6 +364,9 @@ function ProductionService.Serialize(player: Player): { any }
 			pendingOutputs = if job.outputPending then copyOutputMap(job.pendingOutputs) else nil,
 			autoRepeat = job.autoRepeat == true,
 			completedCount = job.completedCount or 0,
+			jobSeq = job.jobSeq or 0,
+			lastDeliveredJobId = job.lastDeliveredJobId,
+			lastDeliveredJobSeq = job.lastDeliveredJobSeq or 0,
 		})
 	end
 	return out
@@ -338,7 +374,7 @@ end
 
 function ProductionService.CleanupPlayer(player: Player)
 	playerJobs[player.UserId] = nil
-	deliveredJobIds[player.UserId] = nil
+	deliveredJobRings[player.UserId] = nil
 	frozenUsers[player.UserId] = nil
 end
 
@@ -413,6 +449,9 @@ function ProductionService.StartJob(player: Player, buildingId: any, recipeId: a
 		pendingOutputs = nil,
 		autoRepeat = recipe.AutoRepeat,
 		completedCount = 0,
+		jobSeq = 0,
+		lastDeliveredJobId = nil,
+		lastDeliveredJobSeq = 0,
 		sourceCivRunId = cid,
 		sourceCivGen = cgen,
 	}

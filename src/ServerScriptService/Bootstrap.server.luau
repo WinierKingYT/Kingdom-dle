@@ -217,8 +217,36 @@ KingService.SetWorldBossCombatHooks({
 	damageBoss = WorldBossService.DamageBoss,
 })
 WorldSessionService.AddOnCivilizationChangedListener(WorldBossService.OnPlayerCivilizationChanged)
+WorldSessionService.AddOnCivilizationChangedListener(TradeService.CleanupPlayer) -- G9.2-D F11: Clear old-civ trade dedup ring (stale expectedSourceCivId still rejected)
 WorldSessionService.AddActiveActivityChecker(WorldBossService.CheckTransitionBlock)
 PlayerStateService.AddOnSaveSucceededListener(WorldBossService.ReconcilePendingRewards)
+
+-- G9.2-D F12: Lightweight per-player Remote rate-limit & finite-number helpers
+local remoteRateLimits: { [number]: { [string]: number } } = {}
+
+local function isFiniteNumber(v: any): boolean
+	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+local function isFiniteVector3(v: any): boolean
+	return typeof(v) == "Vector3" and isFiniteNumber(v.X) and isFiniteNumber(v.Y) and isFiniteNumber(v.Z)
+end
+
+local function checkRemoteRateLimit(player: Player, bucket: string, minInterval: number): boolean
+	local uid = player.UserId
+	local now = os.clock()
+	local map = remoteRateLimits[uid]
+	if not map then
+		map = {}
+		remoteRateLimits[uid] = map
+	end
+	local last = map[bucket]
+	if last and (now - last) < minInterval then
+		return false
+	end
+	map[bucket] = now
+	return true
+end
 
 local function requireSession(player: Player): (boolean, string?)
 	if not PlayerStateService.IsSessionActive(player) or not PlayerStateService.IsInitialized(player) then
@@ -535,6 +563,7 @@ local function cleanupAllPlayerServices(player: Player)
 	EconomyService.CleanupPlayer(player)
 	PlotService.ReleasePlot(player)
 	PlayerStateService.CleanupPlayer(player)
+	remoteRateLimits[player.UserId] = nil
 end
 
 local function onPlayerAdded(player: Player)
@@ -788,6 +817,9 @@ end
 placeBuildingFunc.OnServerInvoke = function(player: Player, definitionId: any, gx: any, gz: any, variantId: any?)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
+	if not isFiniteNumber(gx) or not isFiniteNumber(gz) then
+		return { ok = false, reason = "Geçersiz ızgara koordinatı" }
+	end
 	PassiveIncomeService.FlushNow(player)
 	local ok, reason = BuildingService.TryPlaceBuilding(player, definitionId, gx, gz, variantId)
 	local state = buildStatePayload(player, nil)
@@ -909,6 +941,9 @@ end
 rollTableFunc.OnServerInvoke = function(player: Player, tableId: any, requestId: any, expectedSourceCivId: any)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
+	if not checkRemoteRateLimit(player, "RollTable", 0.1) then
+		return { ok = false, reason = "Çok hızlı RNG isteği" }
+	end
 	-- Never accept or forward any client-supplied RNG function, cost, or result (G5.2.1)
 	local ok, reason, rollResult = RNGService.RollTable(player, tableId, requestId, expectedSourceCivId, nil, true)
 	local st = buildStatePayload(player, nil)
@@ -932,6 +967,12 @@ end
 equipKingFunc.OnServerInvoke = function(player: Player, kingId: any)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
+	if not checkRemoteRateLimit(player, "EquipKing", 0.15) then
+		return { ok = false, reason = "Çok hızlı kral değiştirme isteği" }
+	end
+	if EncounterService.HasActiveEncounter(player) or DuelService.HasActiveDuel(player) then
+		return { ok = false, reason = "Aktif karşılaşma veya düello sırasında kral değiştirilemez" }
+	end
 	if not KingService.IsKingInSafeVillage(player) then
 		return { ok = false, reason = "Kral yalnızca güvenli köy alanında değiştirilebilir" }
 	end
@@ -974,6 +1015,18 @@ end
 equipItemFunc.OnServerInvoke = function(player: Player, slot: any, contentId: any)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
+	if not checkRemoteRateLimit(player, "EquipItem", 0.15) then
+		return { ok = false, reason = "Çok hızlı ekipman değiştirme isteği" }
+	end
+	if type(slot) ~= "string" or type(contentId) ~= "string" or #contentId == 0 or #contentId > 64 then
+		return { ok = false, reason = "Geçersiz ekipman parametresi" }
+	end
+	if EncounterService.HasActiveEncounter(player) or DuelService.HasActiveDuel(player) then
+		return { ok = false, reason = "Aktif karşılaşma veya düello sırasında ekipman değiştirilemez" }
+	end
+	if not KingService.IsKingInSafeVillage(player) then
+		return { ok = false, reason = "Ekipman yalnızca güvenli köy alanında değiştirilebilir" }
+	end
 	local ok, reason = RNGService.EquipItem(player, slot, contentId)
 	if ok then
 		KingService.RefreshStats(player)
@@ -986,7 +1039,11 @@ equipItemFunc.OnServerInvoke = function(player: Player, slot: any, contentId: an
 end
 
 kingMoveEvent.OnServerEvent:Connect(function(player: Player, dirX: any, dirZ: any)
-	if not PlayerStateService.IsSessionActive(player) then return end
+	-- G9.2-D F12: Full session/init/unknown/lock, finite-number & rate-limit validation on KingMoveInput
+	local sOk = requireSession(player)
+	if not sOk or EconomyService.IsLocked(player) then return end
+	if not isFiniteNumber(dirX) or not isFiniteNumber(dirZ) then return end
+	if not checkRemoteRateLimit(player, "KingMoveInput", 0.03) then return end
 	KingService.SetMoveInput(player, dirX, dirZ)
 end)
 
@@ -1007,6 +1064,9 @@ end
 kingUseAbilityFunc.OnServerInvoke = function(player: Player, abilityId: any, dirX: any?, dirZ: any?)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
+	if (dirX ~= nil and not isFiniteNumber(dirX)) or (dirZ ~= nil and not isFiniteNumber(dirZ)) then
+		return { ok = false, reason = "Geçersiz yön parametresi" }
+	end
 	local ok, reason, info = KingService.UseAbility(player, abilityId, dirX, dirZ)
 	local st = buildStatePayload(player, nil)
 	if ok then
@@ -1057,6 +1117,9 @@ end
 executeTradeFunc.OnServerInvoke = function(player: Player, action: any, resourceId: any, bundleCount: any, requestId: any, expectedSourceCivId: any?)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
+	if not checkRemoteRateLimit(player, "ExecuteTrade", 0.1) then
+		return { ok = false, reason = "Çok hızlı ticaret isteği" }
+	end
 	local ok, reason, info = TradeService.ExecuteTrade(player, action, resourceId, bundleCount, requestId, expectedSourceCivId, true)
 	local st = buildStatePayload(player, nil)
 	if ok then
@@ -1215,6 +1278,9 @@ end
 placeWorldCampFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any, variantId: any?)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
+	if not isFiniteVector3(worldPos) then
+		return { ok = false, reason = "Geçersiz kamp konumu" }
+	end
 	local ok, reason, camp = BuildingService.TryPlaceWorldCamp(player, definitionId, worldPos, variantId)
 	local st = buildStatePayload(player, nil)
 	if ok then
@@ -1226,6 +1292,9 @@ end
 relocatePendingCampFunc.OnServerInvoke = function(player: Player, campId: any, worldPos: any)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
+	if not isFiniteVector3(worldPos) then
+		return { ok = false, reason = "Geçersiz kamp konumu" }
+	end
 	local ok, reason, camp = BuildingService.TryRelocatePendingCamp(player, campId, worldPos)
 	if ok and camp then
 		UnitService.RefreshCampDropoff(player, camp.id, camp.dropoffPos)
@@ -1241,6 +1310,9 @@ end
 placeDefenseFunc.OnServerInvoke = function(player: Player, definitionId: any, worldPos: any, variantId: any?)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
+	if not isFiniteVector3(worldPos) then
+		return { ok = false, reason = "Geçersiz savunma konumu" }
+	end
 	local ok, reason, rec = BuildingService.TryPlaceDefenseStructure(player, definitionId, worldPos, variantId)
 	local st = buildStatePayload(player, nil)
 	if ok then
@@ -1252,6 +1324,9 @@ end
 relocatePendingDefenseFunc.OnServerInvoke = function(player: Player, defenseId: any, worldPos: any)
 	local sOk, sErr = requireSession(player)
 	if not sOk then return { ok = false, reason = sErr } end
+	if not isFiniteVector3(worldPos) then
+		return { ok = false, reason = "Geçersiz savunma konumu" }
+	end
 	local ok, reason, rec = BuildingService.TryRelocatePendingDefense(player, defenseId, worldPos)
 	local st = buildStatePayload(player, nil)
 	if ok then

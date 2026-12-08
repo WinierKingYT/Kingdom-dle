@@ -776,4 +776,27 @@
   - `R2.1-F03` (Bilgi): Orijinal `CombatService.luau:1044–1046` yerel `findGuardThreat` sarıcısı hiçbir yerde çağrılmıyordu; `GuardManager.luau` aktarımında ölü yerel kod olarak kaldırıldı (public API değil).
   - `R2.1-F04` (**Kritik — R2.1 dışı mevcut V0.3 kodu**): `WorldBossService.luau:632` noktalı virgülsüz `(rem :: any)[key] -= granted` satırı gerçek Luau derleyicisinde (`@lune/luau`) `Ambiguous syntax` derleme hatası verir.
   - `R2.1-F05` (**Kritik — R2.1 dışı mevcut V0.3 kodu, R2.3 için engelleyici**): `HUDController.client.luau:1680` tek chunk'ta >200 yerel değişken nedeniyle gerçek Luau derleyicisinde `Out of local registers ... exceeded limit 200` hatası verir.
-- **Sıradaki Aşama:** `R2.2` (`PlayerStateService` + `StudioTestSuite` modülerleştirmesi — kullanıcı onayı bekleniyor).
+- **Sıradaki Aşama:** Onaylı `R2_R3_IMPLEMENTATION_PLAN.md` sıralamasına göre `R2.2` (`HUDController`) → `R2.3` (`PlayerStateService`) uygulanacaktır.
+
+---
+
+## 38. V0.5 R2.1.1 Kapanışı & R2.2 `HUDController` Modülerleştirmesi (`development/v0.5`, 2026-12-09)
+
+- **R2.1.1 (`98e0980`):**
+  - `R2.1-F04` (`WorldBossService.luau:632`) `(rem :: any)[key] -= granted` sözdizimi belirsizliği açık yerel `local remAny: any = rem` ile ödül/oran/yuvarlama mantığı değiştirilmeden giderildi.
+  - `tools/compile_all_luau.luau`, `tests/offline/combat_unit_tests.luau` (`64` assertion), `tests/offline/worldboss_reward_tests.luau` (`13` assertion) ve `tests/offline/README.md` sürüm kontrolüne alındı (sabit mutlak Windows yolu yok; gerçek üretim modüllerini yükler).
+- **R2.2 (`HUDController` Modülerleştirmesi):**
+  - `HUDController.client.luau` (`3.548 → 303` satır) tek yetkili istemci koordinatörü, tek paylaşılan `state` tablosu sahibi, tek Remote/Bindable kayıt noktası ve tek `OnClientEvent` (`PlotAssigned`, `StateUpdated`, `LeaderboardUpdated`, `TowerShot`) bağlayıcısı olarak bırakıldı; 5 alt modüle bölündü:
+    - `StarterPlayerScripts/HUD/TopBarModule.luau` (`373` satır)
+    - `StarterPlayerScripts/HUD/BuildCampTowerPanels.luau` (`1.019` satır)
+    - `StarterPlayerScripts/HUD/WorkerArmyPanels.luau` (`797` satır)
+    - `StarterPlayerScripts/HUD/KingEncounterTradePanels.luau` (`705` satır)
+    - `StarterPlayerScripts/HUD/MergeWorldRngPanels.luau` (`792` satır)
+  - **`R2.1-F05` Çözüldü:** 200 yerel register sınırı hatası (`HUDController.client.luau:1680`) global değişken hilesi olmadan doğal modül/fonksiyon sınırlarıyla çözüldü.
+  - **Yeni Gözlem (`R2.2-F01`):** Eski monolitte `local currentState` (`L2345`), `local rngPanel` (`L797`) ve `local compPanel` (`L989`) kendilerini kullanan bazı erken kapanışlardan (`equipBtn`, `rollEquipBtn`, `sellBtn`/`buyBtn`, `prodStartBtn`, `refreshCampPanel`, `dismissSoldierBtn`, `startMergeBtn`) sonra tanımlanmıştı; tek yetkili `ctx.state` ve geç bağlanan `ctx.panels` ile bu ileri-referans hatası mimari olarak ortadan kalktı.
+- **Doğrulama Sonuçları:**
+  - **Gerçek Luau Bayt-Kod Derlemesi (`lune 0.10.5`, `tools/compile_all_luau.luau`):** **`50 / 50` PASS, `0` FAIL** (tüm repo sıfır derleme hatası).
+  - **Gerçek Lune Offline Birim Testleri:** Combat `64/64` PASS · WorldBoss ödül `13/13` PASS · HUD saf yardımcı `11/11` PASS (toplam `88/88` PASS).
+  - **Statik Denetim & Rojo (`tools/static_audit.py --compare r22_before.json`):** `Rojo build exit=0`, `50` dosya / `209` require kenarı / `0` döngü, `0` mükerrer fonksiyon, `9/9` güvenlik bayrağı `false`, `HUD remotes=44` (`0` çözülmemiş), `4` `OnClientEvent` (`0` alt modül dinleyicisi), `0` `RenderStepped`/`Heartbeat` döngüsü, `113/113` adlandırılmış öğe, `86` `.Activated`, `8/8` BindableEvent, `0` ters `require`, `0` alt modül state kopyası, **`Baseline comparison diffs=0`**.
+  - **Çalışma Zamanı Doğrulaması Bekliyor (`RuntimeVerificationPending`):** Roblox Studio Play, manuel UI, mobil düzen ve çok oyunculu görsel testler [TEST_BACKLOG.md](TEST_BACKLOG.md) dosyasına işlendi.
+- **Sıradaki Aşama:** Kullanıcı onayıyla **R2.3 (`PlayerStateService` iç modül ayrımı, Schema v7 değişmeden)**. R2.3, R3, Schema v8, F05 ve R1-F01 henüz başlatılmadı.

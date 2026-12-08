@@ -21,7 +21,10 @@ lune run tests/offline/combat_unit_tests.luau
 # 3. WorldBoss proportional reward regression tests (13 assertions, loads real src/ServerScriptService/Services/WorldBossService.luau)
 lune run tests/offline/worldboss_reward_tests.luau
 
-# 4. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD checks)
+# 4. HUD pure-helper unit tests (11 assertions, loads real src/StarterPlayer/StarterPlayerScripts/HUD/*.luau)
+lune run tests/offline/hud_helpers_tests.luau
+
+# 5. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD checks)
 python tools/static_audit.py
 ```
 

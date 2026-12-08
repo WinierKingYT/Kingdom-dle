@@ -84,16 +84,18 @@ def check_requires_and_cycles(files: dict[str, list[str]]) -> dict:
                 target = m.group(1).strip()
                 parts = re.split(r'[:.]|WaitForChild\("|"\)', target)
                 parts = [
-                    x
+                    x.strip('"')
                     for x in parts
-                    if x
-                    and x
+                    if x.strip('"')
+                    and x.strip('"')
                     not in (
                         "script",
                         "Parent",
                         "Services",
                         "ServerModules",
                         "Combat",
+                        "HUD",
+                        "HUDFolder",
                         "Shared",
                         "ReplicatedStorage",
                         "ServerScriptService",
@@ -476,18 +478,92 @@ def extract_combat_audit(files: dict[str, list[str]]) -> dict:
     }
 
 
+def extract_hud_audit(files: dict[str, list[str]], created_remotes: dict[str, str]) -> dict:
+    hc_rel = "src/StarterPlayer/StarterPlayerScripts/HUDController.client.luau"
+    hud_files = [hc_rel] + [
+        rel for rel in sorted(files) if rel.startswith("src/StarterPlayer/StarterPlayerScripts/HUD/")
+    ]
+
+    remote_pat = re.compile(r'Remotes:WaitForChild\("([^"]+)"\)')
+    name_pat = re.compile(r'\.Name\s*=\s*"([^"]+)"')
+    bindable_pat = re.compile(r'(?:WaitForChild|FindFirstChild)\("(\w+Event)"\)')
+    forbidden_submod_state = re.compile(
+        r"^local\s+(currentState|currentPlotId|isKingActive|currentControlMode|selectedHouseId|selectedBuildingId|selectedCampId|selectedDefenseId)\b"
+    )
+
+    remotes_ref = set()
+    named_gui = set()
+    bindables = set()
+    on_client_event_count = 0
+    on_client_event_in_submodules = []
+    render_or_heartbeat_loops = []
+    activated_count = 0
+    reverse_requires = []
+    submodule_state_dups = []
+
+    for rel in hud_files:
+        for idx, line in enumerate(files[rel], 1):
+            s = line.strip()
+            if s.startswith("--"):
+                continue
+            for m in remote_pat.finditer(s):
+                remotes_ref.add(m.group(1))
+            for m in name_pat.finditer(s):
+                named_gui.add(m.group(1))
+            for m in bindable_pat.finditer(s):
+                bindables.add(m.group(1))
+            if ".OnClientEvent:Connect" in s:
+                on_client_event_count += 1
+                if rel != hc_rel:
+                    on_client_event_in_submodules.append(f"{rel}:{idx}")
+            if any(k in s for k in ("RenderStepped:Connect", "Heartbeat:Connect", "Stepped:Connect")):
+                render_or_heartbeat_loops.append(f"{rel}:{idx}: {s[:80]}")
+            if ".Activated:Connect" in s:
+                activated_count += 1
+            if rel != hc_rel:
+                if "require(" in s and "HUDController" in s:
+                    reverse_requires.append(f"{rel}:{idx}")
+                if forbidden_submod_state.match(line):
+                    submodule_state_dups.append(f"{rel}:{idx}: {s[:80]}")
+
+    combined_hud = "\n".join("\n".join(files[rel]) for rel in hud_files)
+    external_widgets = {
+        "CollectionUI.Create": "CollectionUI.Create(" in combined_hud,
+        "SkillTreeUI.Mount": "SkillTreeUI.Mount(" in combined_hud,
+        "SharedWorldUI.Mount": "SharedWorldUI.Mount(" in combined_hud,
+    }
+    unresolved_remotes = sorted(r for r in remotes_ref if r not in created_remotes)
+
+    return {
+        "hud_files": hud_files,
+        "remotes_referenced": sorted(remotes_ref),
+        "unresolved_remotes": unresolved_remotes,
+        "on_client_event_count": on_client_event_count,
+        "on_client_event_in_submodules": on_client_event_in_submodules,
+        "render_or_heartbeat_loops": render_or_heartbeat_loops,
+        "named_gui_elements": sorted(named_gui),
+        "activated_count": activated_count,
+        "bindable_events": sorted(bindables),
+        "external_widgets": external_widgets,
+        "reverse_requires": reverse_requires,
+        "submodule_state_dups": submodule_state_dups,
+    }
+
+
 def build_snapshot(skip_rojo: bool = False) -> dict:
     files = collect_files()
     rojo = {"exit_code": 0, "skipped": True} if skip_rojo else run_rojo_build()
+    remotes = extract_remotes(files)
     return {
         "rojo": rojo,
         "requires": check_requires_and_cycles(files),
         "duplicate_functions": check_duplicate_functions(files),
         "safety_flags": check_safety_flags(files),
-        "remotes": extract_remotes(files),
+        "remotes": remotes,
         "bootstrap_wiring": extract_bootstrap_wiring(files),
         "tests": extract_test_inventory(files),
         "combat": extract_combat_audit(files),
+        "hud": extract_hud_audit(files, remotes["created"]),
         "line_counts": {k: len(v) for k, v in files.items()},
     }
 
@@ -544,6 +620,36 @@ def compare_snapshots(before: dict, after: dict) -> list[str]:
             diffs.append(f"Combat submodule duplicated mutable state: {ac['submodule_mutable_state']}")
         if bc["constants_present"] != ac["constants_present"]:
             diffs.append(f"Combat constants diff: before={bc['constants_present']} vs after={ac['constants_present']}")
+    if "hud" in before and "hud" in after:
+        bh, ah = before["hud"], after["hud"]
+        if bh["remotes_referenced"] != ah["remotes_referenced"]:
+            diffs.append(
+                f"HUD remotes_referenced diff: missing={sorted(set(bh['remotes_referenced']) - set(ah['remotes_referenced']))}, "
+                f"added={sorted(set(ah['remotes_referenced']) - set(bh['remotes_referenced']))}"
+            )
+        if ah["unresolved_remotes"]:
+            diffs.append(f"HUD unresolved remotes: {ah['unresolved_remotes']}")
+        if bh["on_client_event_count"] != ah["on_client_event_count"]:
+            diffs.append(
+                f"HUD OnClientEvent count diff: before={bh['on_client_event_count']} vs after={ah['on_client_event_count']}"
+            )
+        if ah["on_client_event_in_submodules"]:
+            diffs.append(f"HUD submodule OnClientEvent listeners: {ah['on_client_event_in_submodules']}")
+        if ah["render_or_heartbeat_loops"]:
+            diffs.append(f"HUD unexpected RenderStepped/Heartbeat loops: {ah['render_or_heartbeat_loops']}")
+        if bh["named_gui_elements"] != ah["named_gui_elements"]:
+            diffs.append(
+                f"HUD named_gui_elements diff: missing={sorted(set(bh['named_gui_elements']) - set(ah['named_gui_elements']))}, "
+                f"added={sorted(set(ah['named_gui_elements']) - set(bh['named_gui_elements']))}"
+            )
+        if bh["bindable_events"] != ah["bindable_events"]:
+            diffs.append(f"HUD bindable_events diff: before={bh['bindable_events']} vs after={ah['bindable_events']}")
+        if bh["external_widgets"] != ah["external_widgets"]:
+            diffs.append(f"HUD external_widgets diff: before={bh['external_widgets']} vs after={ah['external_widgets']}")
+        if ah["reverse_requires"]:
+            diffs.append(f"HUD submodule reverse requires HUDController: {ah['reverse_requires']}")
+        if ah["submodule_state_dups"]:
+            diffs.append(f"HUD submodule duplicated state: {ah['submodule_state_dups']}")
     return diffs
 
 
@@ -612,6 +718,25 @@ def main() -> int:
         or c["reverse_requires"]
         or c["submodule_mutable_state"]
         or not all(c["constants_present"].values())
+    ):
+        ok = False
+
+    h = snap["hud"]
+    print(
+        f"HUD remotes={len(h['remotes_referenced'])}, unresolved={len(h['unresolved_remotes'])}, "
+        f"on_client_events={h['on_client_event_count']}, loops={len(h['render_or_heartbeat_loops'])}, "
+        f"named_gui={len(h['named_gui_elements'])}, activated={h['activated_count']}, "
+        f"bindables={len(h['bindable_events'])}, reverse_reqs={len(h['reverse_requires'])}, "
+        f"submod_state_dups={len(h['submodule_state_dups'])}"
+    )
+    if (
+        h["unresolved_remotes"]
+        or h["on_client_event_count"] != 4
+        or h["on_client_event_in_submodules"]
+        or h["render_or_heartbeat_loops"]
+        or h["reverse_requires"]
+        or h["submodule_state_dups"]
+        or not all(h["external_widgets"].values())
     ):
         ok = False
 

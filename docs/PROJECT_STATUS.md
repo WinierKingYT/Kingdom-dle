@@ -721,3 +721,22 @@
 ### C. Ertelenen Doğrulamalar & Açık Riskler
 - Çalışma politikası gereği Roblox Studio Play başlatılmadı; `RunG9VerifySuite` dahil tüm M3/G6/G7/G8/G9.2/G9.3 canlı Luau testleri [TEST_BACKLOG.md](TEST_BACKLOG.md) dosyasında bekliyor (**`RuntimeVerificationPending`**).
 - **Açık Riskler:** `F05` ani sunucu çökme penceresi mimari sınır olarak korunur (`ALLOW_ENCOUNTERS_IN_PROD = false`, `ALLOW_WORLD_BOSSES_IN_PROD = false`); `F10` (`P3`) düşük riskli olarak ertelendi; mevcut `BALANCE_BACKLOG.md` denge maddeleri (Shard arbitrajı, Cavalry 8v8 üstünlüğü, IronMine 4 oyunculu kıtlığı, BanditHideout tekrar hızı, StoneGolem HP) ve G9.4 RNG Arena tasarım kararı sonraki aşamalara bırakıldı.
+
+---
+
+## 35. G9.4 Collection-Based RNG Arena Geliştirme & Offline Doğrulama Sonuçları (2026-12-08)
+
+### A. 4 Commit Yapısı, Rojo Derleme & Statik Kontroller
+- **G9.4-A (`fa54952`):** `ALLOW_RNG_ARENA_IN_PROD = false`, `Config.DUEL.MODES` (`ArmyDuel` varsayılan + `CollectionArena`) ve `ARENA_BUDGET` (geçici `100p`, sınıf/nadirlik tabloları), `DuelService.IsRngArenaAllowed`/`IsModeAllowed`/`ResolveGameMode`, `SocialService` sabit modlu davet + `SetModeAllowedProvider`, `Bootstrap` bağlantısı ve [G9_RNG_ARENA_PLAN.md](G9_RNG_ARENA_PLAN.md) (`rojo build` OK).
+- **G9.4-B (`55df0c0`):** `ContentCatalog.ComputeArenaCost` (`arenaCostOverride` destekli), `ModifierService.GetSoldierEffectiveStats(..., { normalizedArena = true })`, `DuelService.GetValidatedCollectionArenaSnapshot` (`1..8` `SoldierVariantId`, `≤100p`, tekrarlı varyant, `0` tüketim, sahiplik/kategori/etkinlik/Merge/Age/sahte-obje kontrolü), `GetEligibleArenaVariants`, başlangıç öncesi çift-oyuncu yeniden doğrulaması ve hazırlık gizliliği (`revealOpponentTeam = (run.State == "Active")`) (`rojo build` OK).
+- **G9.4-C (`2c039ee`):** `PlayerStateService` kalıcı `arenaStats` (`arenaWins`, `arenaLosses`, `arenaDraws`, `arenaMatchesPlayed`), geriye uyumlu `0` varsayılanı, Merge/NewWorld koruması, mod-bağlı `recentDuelIds` tekilleştirmesi (ekonomik `recentRewardIds`'den tam izolasyon), `DuelService` sonuç yönlendirmesi (`0` ekonomik ödül; gönüllü teslim vs teknik iptal ayrımı) ve `SocialService` ayrı Arena istatistikleri (`rojo build` OK).
+- **G9.4-D (Commit #4):** `SharedWorldUI.luau` mod seçici, davet mod etiketi, sahip olunan varyant + nadirlik + puan listesi + bütçeli takım kurucu & ayrı Arena istatistiği; `StudioTestSuite.RunG94VerifySuite` (`G94_01..G94_07` + `G9_02` argüman düzeltmesi); offline doğrulama & 12-arketip analitik arena denge simülasyonu (`scratch/g94_arena_verify.py`) ve 10 doküman güncellemesi.
+- **Derleme & Statik Sonuç (`scratch/g94_arena_verify.py`):** `rojo build default.project.json -o KingdomIdle.rbxlx` → exit `0` · **17/17** G9.4 statik sözleşme kontrolü PASS · `DUP_COUNT = 0` · **8/8** üretim güvenlik bayrağı kapalı (`ALLOW_NEW_WORLD_IN_PROD`, `ALLOW_MERGE_IN_PROD`, `ALLOW_ENCOUNTERS_IN_PROD`, `ALLOW_PVP_IN_PROD`, `ALLOW_RNG_ARENA_IN_PROD`, `ALLOW_WORLD_BOSSES_IN_PROD`, `ALLOW_ARCHER_TOWER`, `STUDIO_TEST_UNLOCK_BYPASS = false`).
+
+### B. Offline Analitik Arena Dengesi *(Python — gerçek Roblox savaş sonucu değildir)*
+- **12-Arketip Eşit Bütçe (`≤100p`, `≤8` birim) Turnuvası:** `7×StandardCavalry (98p)` 11W–0L, `8×StandardMage (96p)` 9W–2L, `Mixed_Com (92p)` 9W–2L, `8×ShieldGuard (88p)` 8W–3L, `LegHeavy_Mix (97p)` & `Merge0_Best (6×RoyalKnight+1×StdInf, 100p)` 7W–4L, `4×RoyalCavalry (84p)` 4W–7L, `8×StandardArcher (80p)` 0W–11L.
+- **Bütçe vs Eşit Slot Etkisi:** `100p` bütçe `8×Cavalry (112p)`'yi yasaklayıp `7×Cavalry`'ye çekerek kalan HP marjını `8–19` puan düşürdü (`Merge0_Best`'e karşı `%45.5 → %26.7`); ancak `Cavalry` temel puanı (`14p`) ve `Legendary` `1.50×` vergisi nedeniyle sonraki denge geçişinde `arenaCostOverride` önerileri [BALANCE_BACKLOG.md](BALANCE_BACKLOG.md) Bölüm 8'e kaydedildi (açık dünya statları değiştirilmedi).
+
+### C. Ertelenen Doğrulamalar & Açık Riskler
+- Çalışma politikası gereği Roblox Studio Play başlatılmadı; `RunG94VerifySuite`, gerçek 2 istemcili `CollectionArena` akışı ve DataStore `arenaStats` kalıcılığı [TEST_BACKLOG.md](TEST_BACKLOG.md)'de **`RuntimeVerificationPending`** olarak bekliyor.
+- **Açık Riskler:** `arenaStats` kalıcılığı standart `SavePlayer` (`120 sn` autosave / çıkış / `BindToClose`) akışına bağlıdır, bu nedenle anlık sunucu çökmesinde `crash-safe` garanti edilmez (ve `F05` ani çökme penceresi korunur); tüm `8/8` prod bayrağı kapalıdır; tüm G9.4 puan ve çarpan değerleri `provisional = true` olarak işaretlidir.

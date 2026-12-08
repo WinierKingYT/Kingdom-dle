@@ -202,8 +202,13 @@
 - **G8.3 Ortak Dünya Bossu (`StoneGolem` — `WorldBossService`, *geçici değerler*):**
   - `ALLOW_WORLD_BOSSES_IN_PROD = false`. `StoneGolem` (`(0, 0.5, 144)`, `2500 HP`, `18` hasar, `2.5 sn`, `600 sn` respawn, `GolemQuake` `8 stud / 25 hasar / 1.5 sn` ön uyarı, `26 stud` takip sınırı). Yalnızca aktif Krallar ve gerçek açık dünya orduları katılır (sabit savunma kuleleri, güvenli köyler ve işçiler hariç; PvE-only). `20 sn` savaş dışı sıfırlamada can dolar ve katkı defteri temizlenir.
   - `BossSpawnGeneration` bazlı overkill'siz katkı (`EffectiveDamage`, `ActiveKingDamage`), min `%5` katkı eşiği, oransal ödül havuzu (`300W / 200S / 150F / 100G / 30 Shard / 200 XP`, yuvarlama havuzu aşamaz), XP yalnızca `ActiveKingDamage` oranından (otomatik asker savaşı `0 XP`), son vuruş normal mob ödülü yok, oyuncu bazlı `rewardId` + G6.4 uyumlu tek-oyuncu geri alma & `SavePlayer`/`VerifyAuthoritativeRecord` doğrulaması.
+- **G9.4 Koleksiyon Tabanlı RNG Arena (`CollectionArena` — `DuelService`, *geçici değerler*):**
+  - Mevcut `DuelService` ortak arena, davet, izole savaş ve cleanup altyapısı veri odaklı oyun modlarıyla (`ArmyDuel` varsayılan + `CollectionArena`) genişletilmiştir.
+  - `ALLOW_RNG_ARENA_IN_PROD = false` (**ve** `ALLOW_PVP_IN_PROD = false` çift kapısı). Gerçek asker veya askeri bina (`Barracks`/`Stable`/`ArcheryRange`/`MageAcademy`) gerekmeden kalıcı `SoldierVariant` koleksiyonundan (her varyantın kendi Merge/Age kilidine uyarak) `1..8` asker ve `≤ 100` puan bütçesiyle (`ArenaCost = arenaCostOverride or ceil(BaseClassPoints × RarityMultiplier)`) geçici takım kurulur; aynı varyant tekrar edebilir, Shard/koleksiyon tüketilmez.
+  - Savaş statları `ModifierService.GetSoldierEffectiveStats(..., { normalizedArena = true })` üzerinden **yalnızca Temel Sınıf + SoldierVariant** ile normalize edilir (Kral, Skill Tree, Bölge, PlayerLevel, Keep ve dünya etkileri hariç). Rakibin onaylanmamış takımı gizlidir.
+  - Ekonomik ödül kesinlikle `0`'dır; yalnızca `PersistentProfile.arenaStats` (`arenaWins`, `arenaLosses`, `arenaDraws`, `arenaMatchesPlayed`) mod-bağlı `recentDuelIds` (`CollectionArena:<runId>`) tekilleştirmesiyle kaydedilir (ekonomik `recentRewardIds` hiç etkilenmez).
 
-## 21. Onaylanan Geliştirme Sıralaması (G8 Sonrası)
-1. ~~**P1.1..M3, G6 (G6.0–G6.4), G7 (G7.0–G7.3) & G8 (G8.0–G8.3 kod + offline kontroller):**~~ Tamamlandı.
-2. **Kapsamlı Canlı Studio Play Doğrulama Oturumu (`docs/TEST_BACKLOG.md` — M3 + G6 + G7 + G8 kabul + tüm regresyon + 60 sn performans) & Denge Revizyonu** *(kullanıcı onayıyla başlatılacak)*.
-3. **G9 / Çok Oyunculu & Mobil QA / Yayımlanmış Cross-Server Teleport** *(kendiliğinden başlatılmayacak)*.
+## 21. Onaylanan Geliştirme Sıralaması (G9.4 Sonrası)
+1. ~~**P1.1..M3, G6–G8, G9.0–G9.4 (Kod + Offline Kontroller):**~~ Tamamlandı (`8/8` üretim güvenlik bayrağı kapalı).
+2. **Kapsamlı Canlı Studio Play Doğrulama Oturumu (`docs/TEST_BACKLOG.md` — M3, G6, G7, G8, G9.2/G9.3, G9.4 kabul + tüm regresyon + 60 sn performans) & Denge Revizyonu** *(kullanıcı onayıyla başlatılacak)*.
+3. **UI/UX, Mobil QA, Görsel Varlıklar & Yayımlanmış Cross-Server Teleport** *(kendiliğinden başlatılmayacak)*.

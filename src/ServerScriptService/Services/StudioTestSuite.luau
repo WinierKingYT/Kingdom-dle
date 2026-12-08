@@ -6842,7 +6842,7 @@ local function runG9VerifySuite(_realPlayer: any?)
 		-- 2. G9_02 (F09): Duel dedup ring strictly isolated from economic recentRewardIds
 		PlayerStateService.RecordProcessedRewardId(mockA, "EconRew_KeepMe_1")
 		for i = 1, 40 do
-			PlayerStateService.RecordDuelResult(mockA, "win", "DuelIso_" .. tostring(i))
+			PlayerStateService.RecordDuelResult(mockA, "DuelIso_" .. tostring(i), "Win")
 		end
 		local econStillPresent = PlayerStateService.HasProcessedRewardId(mockA, "EconRew_KeepMe_1")
 		local duelDupBlocked = PlayerStateService.HasProcessedDuelId(mockA, "DuelIso_40")
@@ -7065,6 +7065,236 @@ local function runG9VerifySuite(_realPlayer: any?)
 	return results
 end
 
+-- =====================================================================
+-- G9.4 Collection-Based RNG Arena Full Acceptance & Regression Suite
+-- Covers all Section 17 technical acceptance criteria (ArmyDuel compat, gates, budget, normalized stats, battle, stats, isolation)
+-- =====================================================================
+local function runG94VerifySuite(_realPlayer: any?)
+	local results: { [string]: any } = {}
+	local mockA: any = { UserId = -9401, Name = "ArenaMockA", DisplayName = "ArenaMockA" }
+	local mockB: any = { UserId = -9402, Name = "ArenaMockB", DisplayName = "ArenaMockB" }
+
+	local function initArenaMock(mp: any, mergeCount: number?, ownedIds: { string }?)
+		PlayerStateService.LoadPlayer(mp, 0)
+		PlotService.AssignPlot(mp)
+		EconomyService.InitPlayer(mp, { Wood = 500, Stone = 500, Food = 500, Gold = 200, IronOre = 0, Iron = 0 })
+		SkillService.InitPlayer(mp, nil)
+		BuildingService.InitPlayer(mp, nil)
+		BuildingService.InitCamps(mp, nil)
+		BuildingService.InitDefenses(mp, nil)
+		PassiveIncomeService.InitPlayer(mp, nil)
+		ProductionService.InitPlayer(mp, nil)
+		UnitService.InitPlayer(mp, nil)
+		CombatService.InitPlayer(mp, nil)
+		local rngSeed: any = {
+			collection = {
+				Standard = true,
+				WoodenSword = true,
+				LeatherArmor = true,
+				VillageKing = true,
+				StandardWorker = true,
+				StandardInfantry = true,
+				StandardCavalry = true,
+				StandardArcher = true,
+				StandardMage = true,
+			},
+			activeVariant = "Standard",
+			activeKing = "VillageKing",
+			equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" },
+			shards = 50,
+		}
+		if ownedIds then
+			for _, cid in ipairs(ownedIds) do
+				rngSeed.collection[cid] = true
+			end
+		end
+		RNGService.InitPlayer(mp, rngSeed)
+		if mergeCount and mergeCount > 0 then
+			local prof = PlayerStateService.GetPersistentProfile(mp)
+			-- Test-only merge level setup via CommitCivilizationTransition is avoided; use StudioTest helper or profile
+			-- Directly bump via AddPlayerXP / Merge tier test check below if needed
+			local _ = prof
+		end
+		KingService.InitPlayer(mp)
+		KingService.RefreshStats(mp)
+		PlayerStateService.MarkTestSession(mp)
+		PlayerStateService.MarkInitialized(mp)
+		SocialService.RegisterTestPlayer(mp)
+		DuelService.RegisterTestPlayer(mp)
+	end
+
+	local function teardownArenaMock(mp: any)
+		DuelService.UnregisterTestPlayer(mp.UserId)
+		SocialService.UnregisterTestPlayer(mp.UserId)
+		DuelService.CleanupPlayer(mp)
+		SocialService.CleanupPlayer(mp)
+		EncounterService.CleanupPlayer(mp)
+		ProductionService.CleanupPlayer(mp)
+		PassiveIncomeService.CleanupPlayer(mp)
+		KingService.CleanupPlayer(mp)
+		RNGService.CleanupPlayer(mp)
+		SkillService.CleanupPlayer(mp)
+		CombatService.CleanupPlayer(mp)
+		UnitService.CleanupPlayer(mp)
+		BuildingService.CleanupPlayer(mp)
+		EconomyService.CleanupPlayer(mp)
+		PlotService.ReleasePlot(mp)
+		PlayerStateService.CleanupPlayer(mp)
+	end
+
+	local okSuite, errSuite = pcall(function()
+		initArenaMock(mockA, 0, { "WarKing", "RoyalKnight", "ShieldGuard", "Berserker" })
+		initArenaMock(mockB, 0, { "ShieldGuard", "EliteInfantry" })
+
+		-- 1. Production access gates (ALLOW_RNG_ARENA_IN_PROD == false & ALLOW_PVP_IN_PROD == false)
+		local flagsOff = (Config.WORLD_SESSION.ALLOW_RNG_ARENA_IN_PROD == false) and (Config.WORLD_SESSION.ALLOW_PVP_IN_PROD == false)
+		DuelService.SetForceRngArenaProdGateForTest(true)
+		local invArenaBlocked = not SocialService.SendDuelInvite(mockA, mockB.UserId, "CollectionArena")
+		local invArmyAllowedWhenOnlyArenaClosed = false
+		do
+			local okA, _, invA = SocialService.SendDuelInvite(mockA, mockB.UserId, "ArmyDuel")
+			invArmyAllowedWhenOnlyArenaClosed = okA
+			if okA and invA then
+				SocialService.CancelDuelInvite(mockA, invA.inviteId)
+			end
+		end
+		DuelService.SetForceRngArenaProdGateForTest(false)
+		DuelService.SetForceProdGateForTest(true)
+		local invBothBlocked = not SocialService.SendDuelInvite(mockA, mockB.UserId, "CollectionArena")
+		DuelService.SetForceProdGateForTest(false)
+		results.G94_01_prodAccessGates = {
+			pass = flagsOff and invArenaBlocked and invArmyAllowedWhenOnlyArenaClosed and invBothBlocked,
+			flagsOff = flagsOff,
+			invArenaBlocked = invArenaBlocked,
+			invBothBlocked = invBothBlocked,
+		}
+
+		-- 2. Invalid game mode rejected; ArmyDuel backward-compatibility when omitted
+		SocialService.AdvanceClockForTest(10)
+		local badModeRejected = not SocialService.SendDuelInvite(mockA, mockB.UserId, "FakeArenaMode")
+		local defOk, _, defInv = SocialService.SendDuelInvite(mockA, mockB.UserId, nil)
+		local defaultIsArmy = defOk and defInv ~= nil and defInv.gameMode == "ArmyDuel"
+		if defOk and defInv then
+			SocialService.CancelDuelInvite(mockA, defInv.inviteId)
+		end
+		results.G94_02_modeValidationAndCompat = {
+			pass = badModeRejected and defaultIsArmy,
+		}
+
+		-- 3. CollectionArena works with ZERO real soldiers & ZERO military buildings (Section 6)
+		SocialService.AdvanceClockForTest(10)
+		local zeroRealSoldiers = (CombatService.GetSummary(mockA).soldierCount == 0 and CombatService.GetSummary(mockB).soldierCount == 0)
+		local invOk, _, invArena = SocialService.SendDuelInvite(mockA, mockB.UserId, "CollectionArena")
+		local accOk, _, accInfo = false, nil, nil
+		if invOk and invArena then
+			accOk, _, accInfo = SocialService.AcceptDuelInvite(mockB, invArena.inviteId)
+		end
+		local runId = accInfo and accInfo.duel and accInfo.duel.DuelRunId or nil
+		local modeLocked = accInfo and accInfo.duel and accInfo.duel.GameMode == "CollectionArena"
+		results.G94_03_zeroRealArmyAccess = {
+			pass = zeroRealSoldiers and invOk and accOk and runId ~= nil and modeLocked,
+			zeroRealSoldiers = zeroRealSoldiers,
+			modeLocked = modeLocked,
+		}
+
+		-- 4. Validation negatives: unowned, locked (Merge 1 Cavalry at Merge 0), wrong category (WarKing), forged stat table, >8 units, >100 budget
+		local unownedRejected = not DuelService.GetValidatedCollectionArenaSnapshot(mockB, { "RoyalKnight" })
+		local lockedMergeRejected = not DuelService.GetValidatedCollectionArenaSnapshot(mockA, { "StandardCavalry" })
+		local wrongCatRejected = not DuelService.GetValidatedCollectionArenaSnapshot(mockA, { "WarKing" })
+		local forgedObjRejected = not DuelService.GetValidatedCollectionArenaSnapshot(mockA, { { id = "StandardInfantry", maxHp = 9999, damage = 999, cost = 1 } })
+		local over8Rejected = not DuelService.GetValidatedCollectionArenaSnapshot(mockA, {
+			"StandardInfantry", "StandardInfantry", "StandardInfantry", "StandardInfantry",
+			"StandardInfantry", "StandardInfantry", "StandardInfantry", "StandardInfantry", "StandardInfantry",
+		})
+		-- 7 x RoyalKnight = 7 * ceil(10 * 1.50) = 7 * 15 = 105 > 100
+		local overBudgetRejected = not DuelService.GetValidatedCollectionArenaSnapshot(mockA, {
+			"RoyalKnight", "RoyalKnight", "RoyalKnight", "RoyalKnight", "RoyalKnight", "RoyalKnight", "RoyalKnight",
+		})
+		-- 6 x RoyalKnight = 90 <= 100 (duplicates allowed!)
+		local dupOk, _, dupSnaps, dupBudget = DuelService.GetValidatedCollectionArenaSnapshot(mockA, {
+			"RoyalKnight", "RoyalKnight", "RoyalKnight", "RoyalKnight", "RoyalKnight", "RoyalKnight",
+		})
+		results.G94_04_teamAndBudgetValidation = {
+			pass = unownedRejected and lockedMergeRejected and wrongCatRejected and forgedObjRejected
+				and over8Rejected and overBudgetRejected and dupOk and dupBudget == 90 and dupSnaps ~= nil and #dupSnaps == 6,
+			dupBudget = dupBudget,
+		}
+
+		-- 5. Normalized stats exclude WarKing (+15% soldierDamageBonus) while ArmyDuel preserves it
+		RNGService.EquipKing(mockA, "WarKing")
+		local arenaNorm = ModifierService.GetSoldierEffectiveStats(mockA, "Infantry", "StandardInfantry", { normalizedArena = true })
+		local armyDuelStat = ModifierService.GetSoldierEffectiveStats(mockA, "Infantry", "StandardInfantry", { excludeTerritoryBonuses = true })
+		local baseInfDmg = Config.SOLDIER_TYPES.Infantry.damage
+		local normExcludesKing = (arenaNorm.damage == baseInfDmg)
+		local armyDuelKeepsKing = (armyDuelStat.damage > baseInfDmg)
+		results.G94_05_normalizedStatsIsolation = {
+			pass = normExcludesKing and armyDuelKeepsKing,
+			arenaDmg = arenaNorm.damage,
+			armyDuelDmg = armyDuelStat.damage,
+		}
+
+		-- 6. Privacy during Preparing + Merge/NewWorld block + full battle to completion + persistent arenaStats + zero economic rewards
+		local shardsBefore = RNGService.GetSummary(mockA).shards
+		local woodBefore = EconomyService.GetResource(mockA, "Wood")
+		local goldBefore = EconomyService.GetResource(mockA, "Gold")
+		local duelStatsBefore = PlayerStateService.GetDuelStats(mockA)
+		PlayerStateService.RecordProcessedRewardId(mockA, "G94_EconRew_Protected")
+
+		local selAOk = runId ~= nil and DuelService.SelectDuelArmy(mockA, runId, { "RoyalKnight", "RoyalKnight", "RoyalKnight", "RoyalKnight" })
+		local sumBPrep = DuelService.GetSummary(mockB)
+		-- Opponent B MUST NOT see A's selected count during Preparing (only opponentConfirmed == true)
+		local privacyOk = sumBPrep.active ~= nil and sumBPrep.active.opponentConfirmed == true and sumBPrep.active.opponentSelectedCount == nil
+		-- Double-confirm modification rejected
+		local reSelectBlocked = runId ~= nil and (not DuelService.SelectDuelArmy(mockA, runId, { "StandardInfantry" }))
+		-- Merge/NewWorld blocked while active arena
+		local mergeBlocked = DuelService.CheckTransitionBlock(mockA) == true
+
+		-- B confirms 1 StandardInfantry -> Active combat starts -> A wins
+		local selBOk = runId ~= nil and DuelService.SelectDuelArmy(mockB, runId, { "StandardInfantry" })
+		DuelService.StepForTest(30.0)
+
+		local aStatsAfterA = PlayerStateService.GetArenaStats(mockA)
+		local aStatsAfterB = PlayerStateService.GetArenaStats(mockB)
+		local duelStatsAfterA = PlayerStateService.GetDuelStats(mockA)
+		-- Duplicate result recording blocked & economic recentRewardIds untouched
+		local dupResultBlocked = runId ~= nil and (not PlayerStateService.RecordArenaResult(mockA, runId, "Win"))
+		local econRewUntouched = PlayerStateService.HasProcessedRewardId(mockA, "G94_EconRew_Protected")
+		local zeroEconPayout = (RNGService.GetSummary(mockA).shards == shardsBefore)
+			and (EconomyService.GetResource(mockA, "Wood") == woodBefore)
+			and (EconomyService.GetResource(mockA, "Gold") == goldBefore)
+			and (CombatService.GetSummary(mockA).soldierCount == 0)
+		results.G94_06_battleStatsAndIsolation = {
+			pass = selAOk and privacyOk and reSelectBlocked and mergeBlocked and selBOk
+				and aStatsAfterA.arenaWins == 1 and aStatsAfterA.arenaMatchesPlayed == 1
+				and aStatsAfterB.arenaLosses == 1 and aStatsAfterB.arenaMatchesPlayed == 1
+				and duelStatsAfterA.wins == duelStatsBefore.wins
+				and dupResultBlocked and econRewUntouched and zeroEconPayout,
+			arenaWinsA = aStatsAfterA.arenaWins,
+			arenaLossesB = aStatsAfterB.arenaLosses,
+			zeroEconPayout = zeroEconPayout,
+		}
+
+		-- 7. Prep timeout & technical cancel record ZERO arenaStats
+		SocialService.AdvanceClockForTest(10)
+		local inv2Ok, _, inv2 = SocialService.SendDuelInvite(mockA, mockB.UserId, "CollectionArena")
+		if inv2Ok and inv2 then
+			SocialService.AcceptDuelInvite(mockB, inv2.inviteId)
+			DuelService.StepForTest(50.0) -- exceeds 45s prep timeout -> Cancelled
+		end
+		local afterTimeoutStats = PlayerStateService.GetArenaStats(mockA)
+		results.G94_07_prepTimeoutNoStats = {
+			pass = (afterTimeoutStats.arenaMatchesPlayed == 1 and not DuelService.HasActiveDuel(mockA)),
+		}
+	end)
+
+	teardownArenaMock(mockB)
+	teardownArenaMock(mockA)
+	if not okSuite then
+		results._suiteError = tostring(errSuite)
+	end
+	return results
+end
+
 function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boolean)
 	if not RunService:IsStudio() then
 		return nil, false
@@ -7133,6 +7363,8 @@ function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boo
 		return runG8VerifySuite(args[1]), true
 	elseif action == "RunG9VerifySuite" then
 		return runG9VerifySuite(args[1]), true
+	elseif action == "RunG94VerifySuite" then
+		return runG94VerifySuite(args[1]), true
 	end
 	return nil, false
 end

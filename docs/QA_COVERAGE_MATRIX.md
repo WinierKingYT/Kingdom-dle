@@ -1,6 +1,6 @@
 # Idle Kingdoms — Test ve QA Kapsam Matrisi (`QA_COVERAGE_MATRIX.md`)
 
-**Son Güncelleme:** 2026-12-08 (G9.2 & G9.3 kodlama tamamlandı; `StudioTestSuite.luau` artık `32` eylem ve `RunG9VerifySuite` içeriyor).  
+**Son Güncelleme:** 2026-12-08 (G9.4 Collection-Based RNG Arena kodlama tamamlandı; `StudioTestSuite.luau` artık `33` eylem ve `RunG94VerifySuite` içeriyor).  
 **Kural:** Offline Python kontrolleri ve `rojo build` **canlı Luau çalışma zamanı doğrulaması değildir**; aşağıda kesin olarak ayrılmıştır.
 
 ---
@@ -37,7 +37,8 @@
 | `MECH-031/032/033` | Dungeon, BattleTower & Boss | `RunG6VerifySuite` (`G6_00..15`), `RunG7VerifySuite` (`G7_09`) | — | **Çalıştırılmadı** *(yalnızca Rojo/Python)* | **`RunG6VerifySuite`**, **`RunG7VerifySuite`**, gerçek 5-kat & DataStore | Studio Play + API Services | `F05` belirsiz `SavePlayer` + `VerifyAuthoritativeRecord` canlı turu, başlangıç ekipmanı solo testi |
 | `MECH-034` | Sosyal & Düello Daveti | `RunG8VerifySuite` (`G8_02`) | — | **Çalıştırılmadı** *(yalnızca Rojo/Python)* | **`RunG8VerifySuite`**, 2 istemcili canlı davet/kabul | Studio Play + 2 Players | `F06-A` (`SendDuelInvite` prod bayrak testi) |
 | `MECH-035` | Stratejik Bölge Fetihleri | `RunG8VerifySuite` (`G8_03`, `G8_04`) | — | **Çalıştırılmadı** *(yalnızca Rojo/Python)* | **`RunG8VerifySuite`**, 2 istemcili `Contested` | Studio Play + 2 Players | `F03` (uzaktaki muhafızın terk edilme sayacını tetiklemesi) |
-| `MECH-036` | Ordu Düelloları | `RunG8VerifySuite` (`G8_05`, `G8_06`) | — | **Çalıştırılmadı** *(yalnızca Rojo/Python)* | **`RunG8VerifySuite`**, 180 sn timer/draw, LoS/AoE, 2 istemci | Studio Play + 2 Players | 180 sn zaman aşımı beraberlik/HP-oranı, `IssueDuelCommand` ve `F09` testi |
+| `MECH-036` | Ordu Düelloları (`ArmyDuel`) | `RunG8VerifySuite` (`G8_05`, `G8_06`), `RunG94VerifySuite` | `RunG94VerifySuite` | **Çalıştırılmadı** *(yalnızca Rojo/Python)* | **`RunG8VerifySuite`**, **`RunG94VerifySuite`**, 2 istemci | Studio Play + 2 Players | 180 sn zaman aşımı beraberlik/HP-oranı, `IssueDuelCommand` |
+| `MECH-047` | RNG Arena (`CollectionArena` — `G9.4`) | `RunG94VerifySuite` (`G94_01..G94_07`) | `RunG94VerifySuite` | **Çalıştırılmadı** *(Rojo/statik + Python sim OK)* | **`RunG94VerifySuite`**, 2 istemcili canlı arena + DataStore `arenaStats` reload | Studio Play + 2 Players + API | Gerçek 2 istemcili bütçe seçimi, gizlilik & `arenaStats` kalıcılığı |
 | `MECH-037` | `StoneGolem` Dünya Bossu | `RunG8VerifySuite` (`G8_07`, `G8_08`) | — | **Çalıştırılmadı** *(yalnızca Rojo/Python)* | **`RunG8VerifySuite`**, canlı `GolemQuake` kaçınma, gerçek DataStore | Studio Play + 2–4 Players + API | **`F01`** (farklı sunucu `rewardId` çakışması), **`F02`** (çift saldırı/RTS ihlali), **`F05`** (Boss-Merge yarışı) |
 | `MECH-038` | `NewWorld` & Geçiş Motoru | `RunW6VerifySuite`, `RunM1VerifySuite` | `RunG7VerifySuite` (`G7_10`) | M2 oturumu (**PASS**) | `G7_10` + `G8` geçiş temizlikleri + yayımlanmış cross-server | Studio Play + Published Place | Gerçek `TeleportAsync` cross-server doğrulaması |
 
@@ -51,5 +52,6 @@ Aşağıdaki 4 aşama **kodlanmış ve `rojo build` (`EXIT=0`) ile derlenmiştir
 3. **G7 (`be26353..6b5cab4`):** `Config.RESOURCES` (`IronOre`/`Iron`), `Market` & `TradeService`, `Age 3`, `IronMine`, `IronMiningCamp`, `IronSmelter`, `ProductionService`, 3 Çağ 3 teknolojisi → `RunG7VerifySuite` (`G7_00..G7_10`).
 4. **G8 (`6ff2034..cdf2513`):** `ProductionService` `OutputPending`, `SocialService`, `TerritoryService`, `DuelService`, `WorldBossService`, `SharedWorldUI` → `RunG8VerifySuite` (`G8_00..G8_08`).
 5. **G9.2 & G9.3 (Teknik Onarımlar & Yönetim Mekanikleri):** `F01–F09`, `F11`, `F12` onarımları + Bina Yıkma (`G9.3-A`), Köy Binası Taşıma (`G9.3-B`), İşçi/Asker Terhis (`G9.3-C`) → `RunG9VerifySuite` (`G9_01..G9_12`).
+6. **G9.4 (Collection-Based RNG Arena):** `ALLOW_RNG_ARENA_IN_PROD = false`, `ArmyDuel`/`CollectionArena` mod ayrımı, 100p bütçe, normalize statlar (`ModifierService` `normalizedArena`), `PersistentProfile.arenaStats`, `SharedWorldUI` takım kurucu → `RunG94VerifySuite` (`G94_01..G94_07`).
 
 > Tüm mevcut `docs/TEST_BACKLOG.md` kayıtları korunmuştur; canlı Studio Play oturumu başlatılmadan bu mekaniklerin hiçbiri "canlı doğrulandı" olarak kabul edilmez.

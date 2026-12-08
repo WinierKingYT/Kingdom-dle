@@ -4,20 +4,11 @@
 
 ---
 
-## 1. RNG Arena İncelemesi
-- **Mevcut `DuelService` gerçekten RNG odaklı rekabet sağlıyor mu?**
-  - **Hayır (Kısmen).** `DuelService` (`DuelService.luau`) oyuncunun aktif medeniyetinde yetiştirdiği 1–8 gerçek askerin kopyasıyla savaşır. Kalıcı RNG koleksiyonu (`activeKing` ve `SoldierVariant` stat bonusları) bu kopyalara yansır, ancak:
-    1. Düello sonucu ağırlıklı olarak **mevcut medeniyetin asker sınıfı erişimine** (özellikle `8×Cavalry` Merge 1 slot üstünlüğüne) ve **medeniyet askeri yetenek seviyelerine** (`ArcheryDamage`, `MagicMastery`) bağlıdır.
-    2. Kalıcı koleksiyonda açılmış ancak o anki medeniyette henüz yetiştirilmemiş/eğitim binası kurulmamış nadir varyantlar veya Krallar/Ekipmanlar doğrudan düello arenasında sergilenemez.
-    3. Eşit maliyet/puan bütçesi veya saf RNG kadro seçimi bulunmadığından, RNG koleksiyonu derinliği tek başına rekabetin merkezi değildir.
-- **RNG koleksiyonları oyuncunun rekabetinde yeterince önemli mi?**
-  - Ekonomide (Krallar, İşçiler, Evler, Kamplar) ve uzun vadeli Merge döngülerinde anlamlı fark üretiyor (`MasterWorker` +%50 Gıda, `RoyalKnight` 5× kalan can); ancak sosyal PvP rekabetinde `Cavalry` temel sınıf üstünlüğü nadir Piyade/Okçu varyantlarının etkisini gölgeliyor.
-- **Ayrı RNG Arena modu gerekli mi?**
-  - **Kullanıcı tasarım kararı gerekli.** İki seçenek vardır:
-    - *Seçenek A:* Mevcut `DuelService`'e isteğe bağlı **"Koleksiyon / Bütçeli Düello"** kural seti eklemek (ayrı yeni motor yazmadan).
-    - *Seçenek B:* Sahip olunan RNG Kral + Asker varyantlarını puan bütçesiyle çarpıştıran ayrı bir **RNG Arena** modu tasarlamak.
-- **Mevcut düello altyapısından yeniden kullanılabilecek parçalar:**
-  - `DuelService` arena slot tahsisi (`Z = 200`, `4` duvarlı arena), `DuelUnit` geçici kopya yaşam döngüsü, `executeDuelUnitAttack` (menzil/LoS/`SelectAreaSecondaryTargets` AoE), `180 sn` HP-oranı/beraberlik/teslim çözümleyicisi, `SocialService` 30 sn davet akışı ve `PersistentProfile.duelStats`.
+## 1. RNG Arena İncelemesi (`G9.4` Sonrası — `IMPLEMENTED` / `RuntimeVerificationPending`)
+- **Mevcut `DuelService` artık RNG odaklı rekabet sağlıyor mu?**
+  - **Evet (`G9.4` — `CollectionArena`).** Mevcut `DuelService` ortak arena, davet, izole savaş ve cleanup altyapısı veri odaklı iki modla genişletilmiştir: `ArmyDuel` (geriye uyumlu gerçek asker kopyası düellosu) ve `CollectionArena` (kalıcı `SoldierVariant` koleksiyonuna dayalı 100 puan bütçeli, normalize statlı arena).
+  - Gerçek asker veya askeri bina zorunlu değildir; her varyantın Merge/Age kilidi korunur; Kral/Skill/Bölge/PlayerLevel/Keep/dünya bonusları hariç tutulur; `0` ekonomik ödül verilir ve `PersistentProfile.arenaStats` ayrı tutulur (`ALLOW_RNG_ARENA_IN_PROD = false`).
+  - **Denge bulgusu (`BALANCE_BACKLOG.md` Bölüm 8):** `100` puan bütçesi 8v8 Cavalry slot üstünlüğünü ölçülebilir şekilde azaltmış (`Merge0_Best` karşısında kalan HP `%45.5 → %26.7`) ancak tamamen kaldırmamıştır (`7×StandardCavalry` `98p` hâlâ baskındır); sonraki denge geçişinde `arenaCostOverride` önerileri uygulanacaktır.
 
 ---
 
@@ -96,7 +87,7 @@
 | **İşçi / Asker Terhis (`MECH-046`)** | **Tamamlandı (`G9.3-C` — `RuntimeVerificationPending`)** | `DismissWorker` ve `DismissSoldier` (`0` iade, son işçi/yük/aktif savaş korumaları) eklendi; canlı Studio Play bekliyor. |
 | **Aktif Köy Binası Taşıma (`MECH-007`)** | **Tamamlandı (`G9.3-B` — `RuntimeVerificationPending`)** | `PlotService.MoveCells` + `BuildingService.TryMoveBuilding` atomik köy taşıması eklendi; canlı Studio Play bekliyor. |
 | **İlk Giriş & Hedef Rehberi (`MECH-040`)** | **UI aşamasına bırakılmalı** *(veri kancası G9.2'de sadeleştirilebilir)* | Sunucu `merge` ve `nextAge` verileri zaten mevcut; anlaşılır yönlendirme esasen UI/UX aşamasının işidir. |
-| **RNG Arena (`MECH-047`)** | **Kullanıcı tasarım kararı gerekli** | Ayrı mod mu yoksa `DuelService` içinde bütçeli/koleksiyonlu kural seti mi istendiği netleşmeden kodlanmamalıdır. |
+| **RNG Arena (`MECH-047`)** | **Tamamlandı (`G9.4` — `RuntimeVerificationPending`)** | Ortak `DuelService` üzerinde `CollectionArena` modu (`100p` bütçe, normalize stat, ayrı `arenaStats`, `ALLOW_RNG_ARENA_IN_PROD = false`) eklendi; canlı Studio Play bekliyor. |
 | **Surlar & Kapılar (`MECH-010`)** | **İlk sürüm kapsamı dışında kalmalı** *(veya Köy Baskını ile birlikte)* | Güvenli köylere saldırı olmadığı için sur/kapı şu an gerçek savaş işlevi üretmez; navigasyon karmaşıklığı ekler. |
 | **Köy Konumu Seçimi (`PlotService`)** | **Mevcut hali ilk sürüm için yeterli** | 4 simetrik plot otomatik tahsisle sorunsuz çalışıyor; seçim UI'ı düşük önceliklidir. |
 | **Plot Alanı Genişletme (`MECH-006`)** | **Mevcut hali ilk sürüm için yeterli** | Mevcut tüm binalar toplamda 54/144 hücre kullanıyor; 12×12 ilk sürüm için yeterli. |

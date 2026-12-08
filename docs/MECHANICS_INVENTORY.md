@@ -1,8 +1,8 @@
 # Idle Kingdoms — Tam Mekanik Envanteri (`MECHANICS_INVENTORY.md`)
 
-**Son Güncelleme:** 2026-12-08 (G9.2 Teknik Onarımları & G9.3 Yönetim Mekanikleri eklendi; önceki `DISABLED` sayı tutarsızlığı **Uygulama Durumu**, **Üretim Erişimi** ve **Canlı Doğrulama Durumu** üç ayrı eksene ayrılarak giderildi).  
-**İncelenen Kaynak:** `36` Luau scripti (`src/`), `12` doküman  
-**Önemli Kural:** Uygulama durumu, üretim erişimi ve doğrulama durumu ayrıdır. `Rojo build` tek başına mekanik doğrulaması değildir; `M3`, `G6`, `G7`, `G8`, `G9.2` ve `G9.3` mekanikleri henüz canlı Roblox Studio Play / Luau çalışma zamanında doğrulanmamıştır.
+**Son Güncelleme:** 2026-12-08 (G9.4 Collection-Based RNG Arena eklendi; `MECH-047` `IMPLEMENTED` / Üretimde Kapalı / `RuntimeVerificationPending` olarak güncellendi).  
+**İncelenen Kaynak:** `36` Luau scripti (`src/`), `13` doküman  
+**Önemli Kural:** Uygulama durumu, üretim erişimi ve doğrulama durumu ayrıdır. `Rojo build` tek başına mekanik doğrulaması değildir; `M3`, `G6`, `G7`, `G8`, `G9.2`, `G9.3` ve `G9.4` mekanikleri henüz canlı Roblox Studio Play / Luau çalışma zamanında doğrulanmamıştır.
 
 ## 1. Özet İstatistikler (Üç Ayrı Eksen — Toplam `48` Mekanik)
 
@@ -11,24 +11,24 @@
 |---|---|---|
 | Toplam Kategori | **34** | — |
 | Toplam Kayıtlı Mekanik (`MECH-001`..`MECH-048`) | **48** | — |
-| `IMPLEMENTED` (Kodda tam uygulanmış) | **39** | Eski `32` + prod-kapılı `4` + G9.3 yeni `3` (`MECH-007`, `MECH-008`, `MECH-046`) |
+| `IMPLEMENTED` (Kodda tam uygulanmış) | **40** | Eski `32` + prod-kapılı `4` + G9.3 `3` (`MECH-007/008/046`) + G9.4 `1` (`MECH-047`) |
 | `PARTIAL` (Kısmen uygulanmış / eksikli) | **5** | `MECH-006`, `MECH-040`, `MECH-043`, `MECH-045` *(+ `MECH-004` sadece Ev yükseltmesi)* |
-| `MISSING` (Tasarımda var, kodda yok) | **2** | `MECH-010` (Surlar & Kapılar), `MECH-047` (RNG Arena) |
+| `MISSING` (Tasarımda var, kodda yok) | **1** | `MECH-010` (Surlar & Kapılar) |
 | `DEFERRED` (Bilinçli ertelenmiş) | **2** | `MECH-044` (Köy Baskınları), `MECH-048` (Ortak Dünya Kalıcılığı) |
 
-### B. Üretim Erişimi (`Prod Access` — `7/7` Güvenlik Bayrağı `false`)
+### B. Üretim Erişimi (`Prod Access` — `8/8` Güvenlik Bayrağı `false`)
 | Üretim Durumu | Adet | İlgili Mekanikler |
 |---|---|---|
 | Üretimde Açık (`IMPLEMENTED`) | **32** | Çekirdek köy, ekonomi, işçi, ordu, RNG, Çağ 1–3, Ticaret, Üretim, Sosyal/Bölge, G9.3 yönetim |
-| Üretimde Kapalı (`Prod Flag = false`, Studio'da Açık) | **7** | `MECH-020` (`ALLOW_MERGE_IN_PROD`), `MECH-031`/`MECH-032` (`ALLOW_ENCOUNTERS_IN_PROD`), `MECH-036` (`ALLOW_PVP_IN_PROD`), `MECH-037` (`ALLOW_WORLD_BOSSES_IN_PROD`), `MECH-038`/`MECH-041` (`ALLOW_NEW_WORLD_IN_PROD`) *(ayrıca `MECH-009` içinde `ALLOW_ARCHER_TOWER = false` ve `STUDIO_TEST_UNLOCK_BYPASS = false`)* |
-| Uygulanmamış / Kısmi / Ertelenmiş | **9** | `5 PARTIAL` + `2 MISSING` + `2 DEFERRED` |
+| Üretimde Kapalı (`Prod Flag = false`, Studio'da Açık) | **8** | `MECH-020` (`ALLOW_MERGE_IN_PROD`), `MECH-031`/`MECH-032` (`ALLOW_ENCOUNTERS_IN_PROD`), `MECH-036` (`ALLOW_PVP_IN_PROD`), `MECH-037` (`ALLOW_WORLD_BOSSES_IN_PROD`), `MECH-038`/`MECH-041` (`ALLOW_NEW_WORLD_IN_PROD`), **`MECH-047`** (`ALLOW_RNG_ARENA_IN_PROD` + `ALLOW_PVP_IN_PROD`) *(ayrıca `ALLOW_ARCHER_TOWER = false`, `STUDIO_TEST_UNLOCK_BYPASS = false`)* |
+| Uygulanmamış / Kısmi / Ertelenmiş | **8** | `5 PARTIAL` + `1 MISSING` + `2 DEFERRED` |
 
 ### C. Canlı Doğrulama Durumu (`Runtime Verification`)
 | Doğrulama Durumu | Adet | Not |
 |---|---|---|
 | Canlı Studio Play Doğrulandı (`P2..M2` tabanı) | **24** | Önceki Studio Play oturumlarında doğrulandı |
-| `RuntimeVerificationPending` (Kod/Rojo OK — Studio Play Bekliyor) | **20** | `M3`, `G6/G6.4`, `G7`, `G8`, `G9.2`, `G9.3` (`RunG9VerifySuite` dahil) |
-| Uygulanmamış / Ertelenmiş (`MISSING` / `DEFERRED`) | **4** | `MECH-010`, `MECH-044`, `MECH-047`, `MECH-048` |
+| `RuntimeVerificationPending` (Kod/Rojo OK — Studio Play Bekliyor) | **21** | `M3`, `G6/G6.4`, `G7`, `G8`, `G9.2`, `G9.3`, **`G9.4`** (`RunG94VerifySuite` dahil) |
+| Uygulanmamış / Ertelenmiş (`MISSING` / `DEFERRED`) | **3** | `MECH-010`, `MECH-044`, `MECH-048` |
 
 ---
 
@@ -715,5 +715,5 @@ Her mekanik aşağıdaki 15 şablon alanını kapsar:
 | **`MECH-044`** | Köy Baskınları (CoC Benzeri Raid & Savunma Düzeni) | `DEFERRED` | V0.1 tasarımında uzun vadeli hedef; mevcut kodda ana köyler tamamen güvenli. | Ertelendi |
 | **`MECH-045`** | Depo Binası (`Warehouse` / Kaynak Kapasite Sınırı) | `PARTIAL` | V0.1'de planlandı; mevcut prototipte Ana Kale sonsuz depo olarak çalışıyor, ayrı Depo yok. | Uygulanmadı |
 | **`MECH-046`** | İşçi / Asker Terhis (Dismiss — `G9.3-C`) | `IMPLEMENTED` | `UnitService.DismissWorker` (0 iade, son işçi engeli `#workers <= 1`, yük taşıma reddi, kamp/nav/nüfus temizliği) & `CombatService.DismissSoldier` (0 iade, aktif savaş reddi, kamp/bölge/boss/mob hedef temizliği, Düello snapshot izolasyonu); kalıcı varyant koleksiyonu korunur. | `RuntimeVerificationPending` (`RunG9VerifySuite`) |
-| **`MECH-047`** | RNG Arena (Ayrı RNG Koleksiyon Rekabet Modu) | `MISSING` | Mevcut `DuelService` standart ordu düellosudur; saf RNG-odaklı ayrı rekabet modu/kuralları yoktur (`MECHANICS_GAP_ANALYSIS.md`). | Uygulanmadı |
+| **`MECH-047`** | RNG Arena (`CollectionArena` — `G9.4`) | `IMPLEMENTED` *(Prod: `ALLOW_RNG_ARENA_IN_PROD = false`)* | Ortak `DuelService` altyapısı üzerinde kalıcı `SoldierVariant` koleksiyonu, `1..8` asker, `100` puan bütçesi, normalize statlar (`ModifierService` `normalizedArena = true`), gerçek ordu gerektirmeyen erişim, `0` ekonomik ödül ve ayrı `PersistentProfile.arenaStats` (`arenaWins/Losses/Draws/MatchesPlayed`). | `RuntimeVerificationPending` (`RunG94VerifySuite`) |
 | **`MECH-048`** | Ortak Dünya Kalıcılığı & Cross-Server Dünya Restorasyonu | `DEFERRED` | Ortak kaynak düğümleri ve stratejik bölge sahipliği sunucu çalışma zamanında yaşar; sunucu kapanınca sıfırlanır. | Ertelendi |

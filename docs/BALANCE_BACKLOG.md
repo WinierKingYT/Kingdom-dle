@@ -106,3 +106,43 @@
 
 - **Önerilen Varyant Ek Puanları (Gelecek Tasarım Referansı):** Standart `+0 pt`, Nadir (`Rare`) `+2 pt`, Destansı/Kraliyet (`Epic`/`Royal`) `+3..+4 pt`; örnek `80–100 pt` arena kadro bütçesiyle `8×Cavalry` (`112 pt`) slot üstünlüğü doğal olarak dengelenir (`6×Cavalry = 84 pt` vs `8×Infantry/Archer = 80 pt` veya karma kadrolar).
 - **Uzun AFK `ProductionService` Bellek Notu (`F04` Analitik):** `2× IronSmelter` (`3.33 sn` tavan hız) için 24 saatlik AFK oturumunda eski sınırsız `deliveredJobIds` tablosu `~6.075 KB/oyuncu` büyürken G9.2-D `64`'lük FIFO halka `7.50 KB/oyuncu` sabit kalır (`810×` azalma; 72 saatte `2.430×`).
+
+---
+
+## 8. G9.4 Collection-Based RNG Arena Analitik Denge Simülasyonu **[Offline Python — Gerçek Roblox Savaş Sonucu Değildir]**
+
+*(Geçici G9.4 puan kuralıyla: `100p` bütçe, `1..8` asker, `Inf=10, Arc=10, Cav=14, Mag=12`, nadirlik çarpanları `1.00 / 1.10 / 1.20 / 1.35 / 1.50`; `scratch/g94_arena_verify.py` deterministik 2D simülasyonu, `0.1 sn` adım, `180 sn` sınır; açık dünya asker statları değiştirilmemiştir.)*
+
+### A. Eşit Bütçe (`≤100p`, `≤8` Birim) 12-Arketip Turnuva Özeti
+| Takım Arketipi | Birim | Puan | G–B–M | Not |
+|---|---:|---:|---|---|
+| `7×StandardCavalry` (Common Süvari) | 7 | `98p` | **11–0–0** | Bütçeye rağmen hâlâ 1. sırada |
+| `8×StandardMage` (Common Büyücü) | 8 | `96p` | **9–0–2** | 4-hedef AoE kalabalık takımlara güçlü |
+| `2Inf+2Cav+2Arc+2Mag` (Karma Common) | 8 | `92p` | **9–0–2** | Dengeli yüksek performans |
+| `8×ShieldGuard` (Ucuz Kalabalık Uncommon) | 8 | `88p` | **8–0–3** | Yüksek HP/puan verimi |
+| `2RoyalKn+2RoyalCav+1RoyalArc+1StdInf` (Legendary Karma) | 6 | `97p` | **7–0–4** | Karma Efsanevi orta-üst seviye |
+| `6×RoyalKnight + 1×StdInf` (Merge 0 En İyi) | 7 | `100p` | **7–0–4** | Merge 0 oyuncusu rekabetçi olabiliyor |
+| `8×StandardInfantry` (Common Piyade) | 8 | `80p` | `4–0–7` | 8 slot sınırı 20 puanı harcatmıyor |
+| `4×RoyalCavalry` (Az Sayıda Güçlü Legendary) | 4 | `84p` | `4–0–7` | 1.50× nadirlik vergisi sayı dezavantajı yaratıyor |
+| `8×SwiftArcher` (Ucuz Okçu Sürüsü) | 8 | `88p` | `3–0–8` | 40 HP yakın temasta hızlı eriyor |
+| `6×RoyalKnight` (Legendary Piyade) | 6 | `90p` | `3–0–8` | 10p artıyor; sayıca eziliyor |
+| `5×RoyalMage` (Az Sayıda Güçlü Büyücü) | 5 | `90p` | `1–0–10` | 18p/birim yüksek maliyetli |
+| `8×StandardArcher` (Common Okçu) | 8 | `80p` | `0–0–11` | En zayıf bütçe/slot verimi |
+
+### B. Eşit Bütçe (`7×Cav = 98p`) vs Eşit Slot (`8×Cav = 112p`, Arenada Yasak)
+| Rakip | Eşit Bütçe (`7×Cav` Kalan HP) | 8v8 Eşit Slot (`8×Cav` Kalan HP) | Bütçe Etkisi |
+|---|---:|---:|---|
+| `6×RoyalKnight + 1×StdInf` (`100p`) | **`%26.7`** | `%45.5` | `-18.8` puan düşüş |
+| `Mixed_Com` (`92p`) | **`%39.2`** | `%57.0` | `-17.8` puan düşüş |
+| `LegHeavy_Mix` (`97p`) | **`%42.4`** | `%58.0` | `-15.6` puan düşüş |
+| `ComInf_8` (`80p`) | **`%40.0`** | `%50.0` | `-10.0` puan düşüş |
+| `ComMag_8` (`96p`) | **`%43.7`** | `%52.1` | `-8.4` puan düşüş |
+
+### C. Temel Bulgular, Merge 0 Erişimi & `arenaCostOverride` Önerileri
+1. **Süvari Üstünlüğü Azaldı ama Bitmedi:** 100p bütçe `8×Cavalry`'yi yasaklayıp `7×Cavalry`'ye indirerek kalan HP üstünlüğünü `8–19` puan düşürdü; ancak `StandardCavalry` `140 HP` için yalnızca `14p` (`1.4×` Piyade) olduğundan `7×Cavalry` hâlâ yenilgisiz kaldı.
+2. **Nadirlik Vergisi (Çok Ucuz > Az Güçlü):** `Legendary = 1.50×` puan alırken `+20–30%` stat verdiği için (`Power/Pt`: `StandardInfantry 3.13` vs `RoyalKnight 2.70`; `StandardMage 2.41` vs `RoyalMage 1.75`) kalabalık Common/Uncommon takımları az sayılı Legendary takımları yeniyor.
+3. **Merge 0 vs Gelişmiş Koleksiyon:** `Merge 0` `5/20` varyanta (yalnızca `Infantry`), `Merge 1` `10/20`, `Merge 2` `15/20`, `Merge 3` `20/20` varyanta erişir. `Merge 0` en iyi takımı (`6×RoyalKnight + 1×StdInf`, `100p`) 7W–4L ile orta-üst sırada yer alarak başlangıç oyuncusuna gerçek şans tanıyor.
+4. **Sonraki Denge Geçişi İçin Önerilen `arenaCostOverride` / Ayar Adayları (Henüz Uygulanmadı):**
+   - `Cavalry` temel puanı `14 → 17–18` (veya `StandardCavalry.arenaCostOverride = 18`, maks `5` Common Süvari = `90p`).
+   - `Epic`/`Legendary` nadirlik çarpanları `1.35 / 1.50 → 1.25 / 1.35` (veya `RoyalKnight = 13`, `RoyalArcher = 12`, `RoyalMage = 15`, `RoyalCavalry = 20` `arenaCostOverride`) — nadir RNG çekmenin Arena'da ödüllendirici olması için.
+   - `Archer` temel puanı `10 → 8–9` (veya `LongbowArcher = 10`, `Sharpshooter = 11`, `RoyalArcher = 12` `arenaCostOverride`).

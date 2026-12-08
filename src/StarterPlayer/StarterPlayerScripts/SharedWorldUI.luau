@@ -93,7 +93,17 @@ function SharedWorldUI.Mount(opts: {
 
 	local activeTab = "Social"
 	local activeSortCategory = "mergeCount"
+	local selectedInviteMode = "ArmyDuel" -- "ArmyDuel" | "CollectionArena" (G9.4-D)
+	local draftArenaRunId: string? = nil
+	local draftArenaTeam: { string } = {}
 	local lastState: any = {}
+
+	local function modeDisplayLabel(mode: string?): string
+		if mode == "CollectionArena" then
+			return "RNG Arena"
+		end
+		return "Ordu Düellosu"
+	end
 
 	local tabDefs = {
 		{ id = "Social", label = "Sosyal" },
@@ -154,7 +164,39 @@ function SharedWorldUI.Mount(opts: {
 		end
 
 		local ds = soc.duelStats or { wins = 0, losses = 0, draws = 0 }
-		addInfoText(string.format("Düello İstatistiğin: %dG / %dM / %dB (Davet süresi: %dsn)", ds.wins or 0, ds.losses or 0, ds.draws or 0, soc.inviteTimeoutSec or 30), 24)
+		local as = soc.arenaStats or { arenaWins = 0, arenaLosses = 0, arenaDraws = 0, arenaMatchesPlayed = 0 }
+		addInfoText(string.format(
+			"Düello: %dG/%dM/%dB · RNG Arena: %dG/%dM/%dB (%d maç · Davet: %dsn)",
+			ds.wins or 0, ds.losses or 0, ds.draws or 0,
+			as.arenaWins or 0, as.arenaLosses or 0, as.arenaDraws or 0, as.arenaMatchesPlayed or 0,
+			soc.inviteTimeoutSec or 30
+		), 32)
+
+		-- G9.4-D Invite game mode selector (ArmyDuel vs CollectionArena)
+		local modeRow = Instance.new("Frame")
+		modeRow.Size = UDim2.new(1, -6, 0, 24)
+		modeRow.BackgroundTransparency = 1
+		modeRow.Parent = scroll
+		local ml = Instance.new("UIListLayout")
+		ml.FillDirection = Enum.FillDirection.Horizontal
+		ml.Padding = UDim.new(0, 4)
+		ml.Parent = modeRow
+		for _, md in ipairs({
+			{ id = "ArmyDuel", lbl = "Mod: Ordu Düellosu" },
+			{ id = "CollectionArena", lbl = "Mod: RNG Arena (100p)" },
+		}) do
+			addActionButton(
+				modeRow,
+				md.lbl,
+				UDim2.new(0, 174, 0, 22),
+				nil,
+				if selectedInviteMode == md.id then Color3.fromRGB(148, 78, 198) else Color3.fromRGB(44, 54, 72),
+				function()
+					selectedInviteMode = md.id
+					renderCurrentTab()
+				end
+			)
+		end
 
 		-- Sort category selector row (separate categories, NO arbitrary PowerScore)
 		local sortRow = Instance.new("Frame")
@@ -168,10 +210,10 @@ function SharedWorldUI.Mount(opts: {
 		local sortCats = {
 			{ id = "mergeCount", lbl = "Merge" },
 			{ id = "age", lbl = "Çağ" },
-			{ id = "playerLevel", lbl = "Sv" },
 			{ id = "collectionRate", lbl = "Kol%" },
 			{ id = "passiveGoldPerMin", lbl = "Altın" },
 			{ id = "duelWins", lbl = "Düello" },
+			{ id = "arenaWins", lbl = "Arena" },
 		}
 		for _, sc in ipairs(sortCats) do
 			addActionButton(
@@ -212,7 +254,7 @@ function SharedWorldUI.Mount(opts: {
 			txt.Font = Enum.Font.GothamBold
 			txt.TextSize = 11
 			txt.TextColor3 = Color3.fromRGB(255, 244, 200)
-			txt.Text = string.format("Gelen Düello Daveti: %s (%dsn)", tostring(inv.senderName), inv.remainingSec or 0)
+			txt.Text = string.format("Gelen [%s] Daveti: %s (%dsn)", modeDisplayLabel(inv.gameMode), tostring(inv.senderName), inv.remainingSec or 0)
 			txt.Parent = row
 
 			addActionButton(row, "Kabul", UDim2.new(0, 56, 0, 26), UDim2.new(1, -124, 0.5, -13), Color3.fromRGB(46, 152, 86), function()
@@ -251,7 +293,7 @@ function SharedWorldUI.Mount(opts: {
 			txt.Font = Enum.Font.Gotham
 			txt.TextSize = 11
 			txt.TextColor3 = Color3.fromRGB(210, 224, 244)
-			txt.Text = string.format("Gönderilen: %s (%dsn)", tostring(inv.targetName), inv.remainingSec or 0)
+			txt.Text = string.format("Gönderilen [%s]: %s (%dsn)", modeDisplayLabel(inv.gameMode), tostring(inv.targetName), inv.remainingSec or 0)
 			txt.Parent = row
 
 			addActionButton(row, "İptal", UDim2.new(0, 62, 0, 24), UDim2.new(1, -68, 0.5, -12), Color3.fromRGB(132, 72, 54), function()
@@ -282,7 +324,7 @@ function SharedWorldUI.Mount(opts: {
 			txt.TextSize = 10
 			txt.TextColor3 = Color3.fromRGB(232, 240, 250)
 			txt.Text = string.format(
-				"#%d %s · M%d · Ç%d · Sv.%d · Kol:%%%.1f (%d/%d)\nBina:%d · Asker:%d · Altın:%.1f/dk · Kule:%d · Bölge:%d · Düello:%dG",
+				"#%d %s · M%d · Ç%d · Sv.%d · Kol:%%%.1f (%d/%d)\nBina:%d · Asker:%d · Altın:%.1f/dk · Düello:%dG · Arena:%dG",
 				idx,
 				tostring(p.displayName),
 				p.mergeCount or 0,
@@ -294,20 +336,19 @@ function SharedWorldUI.Mount(opts: {
 				p.buildingCount or 0,
 				p.soldierCount or 0,
 				p.passiveGoldPerMin or 0,
-				p.highestTowerFloor or 0,
-				p.controlledTerritories or 0,
-				p.duelWins or 0
+				p.duelWins or 0,
+				p.arenaWins or 0
 			)
 			txt.Parent = row
 
 			if p.userId ~= localPlayer.UserId then
-				addActionButton(row, "Düello", UDim2.new(0, 68, 0, 24), UDim2.new(1, -74, 0, 6), Color3.fromRGB(168, 72, 62), function()
+				addActionButton(row, if selectedInviteMode == "CollectionArena" then "Arena" else "Düello", UDim2.new(0, 68, 0, 24), UDim2.new(1, -74, 0, 6), if selectedInviteMode == "CollectionArena" then Color3.fromRGB(132, 68, 194) else Color3.fromRGB(168, 72, 62), function()
 					local ok, res = pcall(function()
-						return sendDuelInviteFunc:InvokeServer(p.userId)
+						return sendDuelInviteFunc:InvokeServer(p.userId, selectedInviteMode)
 					end)
 					if ok and res then
 						if res.state then opts.onStateReceived(res.state) end
-						opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "Düello daveti gönderildi" else tostring(res.reason or "Gönderilemedi") })
+						opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then (modeDisplayLabel(selectedInviteMode) .. " daveti gönderildi") else tostring(res.reason or "Gönderilemedi") })
 					end
 				end)
 			end
@@ -407,19 +448,27 @@ function SharedWorldUI.Mount(opts: {
 	local function renderDuelTab(st: any)
 		local d = st.duel
 		if not d then
-			addInfoText("Düello verisi yükleniyor...")
+			addInfoText("Düello/Arena verisi yükleniyor...")
 			return
 		end
 		local stats = d.stats or { wins = 0, losses = 0, draws = 0 }
+		local aStats = d.arenaStats or { arenaWins = 0, arenaLosses = 0, arenaDraws = 0, arenaMatchesPlayed = 0 }
 		addInfoText(string.format(
-			"Kayıpsız Ordu Düellosu (Maks %d Asker · Ekonomik Ödül Yok)\nİstatistik: %d Galibiyet · %d Mağlubiyet · %d Beraberlik",
-			d.maxSoldiers or 8, stats.wins or 0, stats.losses or 0, stats.draws or 0
-		), 36)
+			"Ordu Düellosu: %dG / %dM / %dB (Maks %d Asker · 0 Ekonomik Ödül)\nRNG Arena (100p): %dG / %dM / %dB (%d Maç · Normalize Stat)",
+			stats.wins or 0, stats.losses or 0, stats.draws or 0, d.maxSoldiers or 8,
+			aStats.arenaWins or 0, aStats.arenaLosses or 0, aStats.arenaDraws or 0, aStats.arenaMatchesPlayed or 0
+		), 40)
 
 		local act = d.active
 		if act then
+			local isArena = (act.gameMode == "CollectionArena")
+			if draftArenaRunId ~= act.duelRunId then
+				draftArenaRunId = act.duelRunId
+				draftArenaTeam = {}
+			end
 			addInfoText(string.format(
-				"Aktif Düello · Rakip: %s · Durum: %s\nSüre: %d/%dsn · Birimlerin: %d (%%%.1f) · Rakip: %d (%%%.1f)",
+				"Aktif [%s] · Rakip: %s · Durum: %s\nSüre: %d/%dsn · Birimlerin: %d (%%%.1f) · Rakip: %d (%%%.1f)",
+				modeDisplayLabel(act.gameMode),
 				tostring(act.opponentName),
 				tostring(act.state),
 				act.remainingSec or 0,
@@ -431,27 +480,128 @@ function SharedWorldUI.Mount(opts: {
 			), 42)
 
 			if act.state == "Preparing" then
-				local soldiers = (st.combat and st.combat.soldiers) or {}
-				local pickIds = {}
-				local cap = d.maxSoldiers or 8
-				for i = 1, math.min(#soldiers, cap) do
-					table.insert(pickIds, soldiers[i].id)
-				end
-				addInfoText(string.format("Ordu Seçimi: %s · Rakip: %s (Mevcut Asker: %d, Seçilecek: %d)",
-					if act.myConfirmed then "Onaylandı" else "Bekleniyor",
-					if act.opponentConfirmed then "Onaylandı" else "Bekleniyor",
-					#soldiers, #pickIds
-				), 28)
-				if not act.myConfirmed then
-					addActionButton(scroll, string.format("Orduyu Onayla (%d Asker · Kopya)", #pickIds), UDim2.new(1, -6, 0, 28), nil, Color3.fromRGB(48, 152, 86), function()
-						local ok, res = pcall(function()
-							return selectDuelArmyFunc:InvokeServer(act.duelRunId, pickIds)
-						end)
-						if ok and res then
-							if res.state then opts.onStateReceived(res.state) end
-							opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "Düello ordusu onaylandı" else tostring(res.reason or "Onaylanamadı") })
+				if isArena then
+					local variants = d.availableArenaVariants or {}
+					local costById: { [string]: number } = {}
+					local nameById: { [string]: string } = {}
+					for _, v in ipairs(variants) do
+						costById[v.id] = v.arenaCost or 10
+						nameById[v.id] = v.displayName or v.id
+					end
+					local usedPts = 0
+					for _, vid in ipairs(draftArenaTeam) do
+						usedPts += (costById[vid] or 0)
+					end
+					local maxBudget = d.maxBudget or 100
+					local maxSol = d.maxSoldiers or 8
+					addInfoText(string.format(
+						"RNG Arena Takımı: %s · Rakip: %s (Kalan Hazırlık: %dsn)\nBütçe: %d/%d Puan · Asker: %d/%d",
+						if act.myConfirmed then "Onaylandı" else "Hazırlanıyor",
+						if act.opponentConfirmed then "Onaylandı" else "Bekleniyor",
+						act.prepRemainingSec or 0,
+						if act.myConfirmed then (act.myBudgetUsed or 0) else usedPts,
+						maxBudget,
+						if act.myConfirmed then (act.mySelectedCount or 0) else #draftArenaTeam,
+						maxSol
+					), 38)
+
+					if not act.myConfirmed then
+						-- Current draft team chips with remove button
+						for idx, vid in ipairs(draftArenaTeam) do
+							local tRow = Instance.new("Frame")
+							tRow.Size = UDim2.new(1, -6, 0, 24)
+							tRow.BackgroundColor3 = Color3.fromRGB(38, 48, 66)
+							tRow.Parent = scroll
+							addCorner(tRow, 5)
+							local tl = Instance.new("TextLabel")
+							tl.Size = UDim2.new(1, -56, 1, 0)
+							tl.Position = UDim2.new(0, 6, 0, 0)
+							tl.BackgroundTransparency = 1
+							tl.TextXAlignment = Enum.TextXAlignment.Left
+							tl.Font = Enum.Font.GothamSemibold
+							tl.TextSize = 10
+							tl.TextColor3 = Color3.fromRGB(235, 242, 255)
+							tl.Text = string.format("#%d %s (%dp)", idx, tostring(nameById[vid] or vid), costById[vid] or 0)
+							tl.Parent = tRow
+							addActionButton(tRow, "Çıkar", UDim2.new(0, 46, 0, 20), UDim2.new(1, -50, 0.5, -10), Color3.fromRGB(148, 56, 56), function()
+								table.remove(draftArenaTeam, idx)
+								renderCurrentTab()
+							end)
 						end
-					end)
+
+						-- Confirm button
+						addActionButton(
+							scroll,
+							string.format("Takımı Onayla (%d Asker · %d/%dp)", #draftArenaTeam, usedPts, maxBudget),
+							UDim2.new(1, -6, 0, 28),
+							nil,
+							Color3.fromRGB(48, 152, 86),
+							function()
+								local ok, res = pcall(function()
+									return selectDuelArmyFunc:InvokeServer(act.duelRunId, draftArenaTeam)
+								end)
+								if ok and res then
+									if res.state then opts.onStateReceived(res.state) end
+									opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "RNG Arena takımı onaylandı" else tostring(res.reason or "Onaylanamadı") })
+								end
+							end
+						)
+
+						-- Owned & unlocked SoldierVariant catalog picker
+						for _, v in ipairs(variants) do
+							local vRow = Instance.new("Frame")
+							vRow.Size = UDim2.new(1, -6, 0, 30)
+							vRow.BackgroundColor3 = Color3.fromRGB(28, 36, 48)
+							vRow.Parent = scroll
+							addCorner(vRow, 5)
+							local vl = Instance.new("TextLabel")
+							vl.Size = UDim2.new(1, -62, 1, 0)
+							vl.Position = UDim2.new(0, 6, 0, 0)
+							vl.BackgroundTransparency = 1
+							vl.TextXAlignment = Enum.TextXAlignment.Left
+							vl.Font = Enum.Font.Gotham
+							vl.TextSize = 10
+							vl.TextColor3 = Color3.fromRGB(224, 234, 248)
+							vl.Text = string.format("[%s] %s (%s) · %dp", tostring(v.rarity), tostring(v.displayName), tostring(v.baseType), v.arenaCost or 10)
+							vl.Parent = vRow
+							local canAdd = (#draftArenaTeam < maxSol) and ((usedPts + (v.arenaCost or 10)) <= maxBudget)
+							addActionButton(vRow, "+Ekle", UDim2.new(0, 50, 0, 22), UDim2.new(1, -54, 0.5, -11), if canAdd then Color3.fromRGB(64, 128, 206) else Color3.fromRGB(64, 68, 76), function()
+								if #draftArenaTeam >= maxSol then
+									opts.feedbackEvent:Fire({ ok = false, text = "En fazla " .. tostring(maxSol) .. " asker seçilebilir" })
+									return
+								end
+								if (usedPts + (v.arenaCost or 10)) > maxBudget then
+									opts.feedbackEvent:Fire({ ok = false, text = "100 puan bütçe sınırı aşılır" })
+									return
+								end
+								table.insert(draftArenaTeam, v.id)
+								renderCurrentTab()
+							end)
+						end
+					end
+				else
+					local soldiers = (st.combat and st.combat.soldiers) or {}
+					local pickIds = {}
+					local cap = d.maxSoldiers or 8
+					for i = 1, math.min(#soldiers, cap) do
+						table.insert(pickIds, soldiers[i].id)
+					end
+					addInfoText(string.format("Ordu Seçimi: %s · Rakip: %s (Mevcut Asker: %d, Seçilecek: %d)",
+						if act.myConfirmed then "Onaylandı" else "Bekleniyor",
+						if act.opponentConfirmed then "Onaylandı" else "Bekleniyor",
+						#soldiers, #pickIds
+					), 28)
+					if not act.myConfirmed then
+						addActionButton(scroll, string.format("Orduyu Onayla (%d Asker · Kopya)", #pickIds), UDim2.new(1, -6, 0, 28), nil, Color3.fromRGB(48, 152, 86), function()
+							local ok, res = pcall(function()
+								return selectDuelArmyFunc:InvokeServer(act.duelRunId, pickIds)
+							end)
+							if ok and res then
+								if res.state then opts.onStateReceived(res.state) end
+								opts.feedbackEvent:Fire({ ok = res.ok, text = if res.ok then "Düello ordusu onaylandı" else tostring(res.reason or "Onaylanamadı") })
+							end
+						end)
+					end
 				end
 			end
 
@@ -480,7 +630,7 @@ function SharedWorldUI.Mount(opts: {
 		local lo = d.lastOutcome
 		if lo and lo.result then
 			local r = lo.result
-			addInfoText(string.format("Son Düello: %s (%s · %.1fsn)", tostring(r.outcome), tostring(r.reason or ""), r.durationSec or 0), 28)
+			addInfoText(string.format("Son [%s]: %s (%s · %.1fsn)", modeDisplayLabel(lo.gameMode or r.gameMode), tostring(r.outcome), tostring(r.reason or ""), r.durationSec or 0), 28)
 		end
 	end
 

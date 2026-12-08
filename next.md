@@ -3,7 +3,7 @@
 **Son Güncelleme:** 2026-12-08  
 **Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1`  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **G9.2 Teknik Onarımları (`F01–F09`, `F11`, `F12`) ve G9.3 Yönetim Mekanikleri (Bina Yıkma, Köy Binası Taşıma, İşçi/Asker Terhis + `RunG9VerifySuite` + 10 Doküman) 7 commit ile kodlama kapsamında tamamlandı.** `rojo build` (`EXIT=0`), `0` mükerrer fonksiyon, `7/7` üretim güvenlik bayrağı kapalı (`false`); canlı Roblox Studio Play doğrulaması `TEST_BACKLOG.md`'de bekliyor (**`RuntimeVerificationPending`**). G9.4 RNG Arena veya canlı Studio QA kullanıcı onayı olmadan başlatılmayacak.
+**Genel Durum:** **G9.4 Collection-Based RNG Arena (`ArmyDuel` + `CollectionArena`, `ALLOW_RNG_ARENA_IN_PROD = false`, `100p` bütçe, normalize statlar, kalıcı `arenaStats`, `SharedWorldUI` takım kurucu, `RunG94VerifySuite`, analitik denge ve 10 doküman) 4 commit ile kodlama kapsamında tamamlandı.** `rojo build` (`EXIT=0`), `0` mükerrer fonksiyon, **8/8** üretim güvenlik bayrağı kapalı (`false`); canlı Roblox Studio Play doğrulaması `TEST_BACKLOG.md`'de bekliyor (**`RuntimeVerificationPending`**). G9.5 veya kapsamlı Studio QA kullanıcı onayı olmadan başlatılmayacak.
 
 ---
 
@@ -53,6 +53,6 @@
 
 ## 2. Onaylanan Sıradaki Aşamalar (Kullanıcı Onayı Bekleniyor)
 
-1. **Kapsamlı Canlı Roblox Studio Play QA & Regresyon Oturumu (Önerilen İlk Adım — `docs/TEST_BACKLOG.md` & `docs/QA_COVERAGE_MATRIX.md`):** `RunM3VerifySuite`, `RunM3RngDist`, `RunG6VerifySuite`, `RunG7VerifySuite`, `RunG8VerifySuite`, **`RunG9VerifySuite`**, tüm önceki regresyonlar (`P2..M2`), gerçek DataStore çıkış-giriş ve 60 sn performans ölçümleri.
-2. **G9.4 — RNG Arena & Denge Revizyonu (Kullanıcı Tasarım Kararı Sonrası — `docs/BALANCE_BACKLOG.md` & `docs/MECHANICS_GAP_ANALYSIS.md`):** Ayrı RNG Arena modu vs `DuelService` bütçeli/koleksiyonlu kural seti kararı + bekleyen denge maddeleri (Shard arbitrajı, Cavalry 8v8, IronMine 4 oyunculu arzı, BanditHideout tekrar Shard, StoneGolem HP).
+1. **Kapsamlı Canlı Roblox Studio Play QA & Regresyon Oturumu (Önerilen İlk Adım — `docs/TEST_BACKLOG.md` & `docs/QA_COVERAGE_MATRIX.md`):** `RunM3VerifySuite`, `RunM3RngDist`, `RunG6VerifySuite`, `RunG7VerifySuite`, `RunG8VerifySuite`, `RunG9VerifySuite`, **`RunG94VerifySuite`**, tüm önceki regresyonlar (`P2..M2`), gerçek 2 istemcili Sosyal/Bölge/Düello/RNG Arena/Dünya Bossu testi, gerçek DataStore çıkış-giriş ve 60 sn performans ölçümleri.
+2. **Denge Revizyonu (`docs/BALANCE_BACKLOG.md`):** Canlı QA verileri ışığında Shard arbitrajı, RNG Arena `arenaCostOverride` (Cavalry / Legendary / Archer), 4 oyunculu `IronMine` arzı, `BanditHideout` tekrar Shard ve `StoneGolem` HP ayarlamaları.
 3. **UI/UX, Mobil & Görsel Aşama:** Tüm mekanikler canlı doğrulandıktan sonra tam UI/mobil uyumluluk, rehberlik (`MECH-040`), nihai modeller, animasyonlar ve VFX.

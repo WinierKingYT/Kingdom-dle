@@ -1,6 +1,6 @@
 # Idle Kingdoms — Sistem Bağımlılık ve Yaşam Döngüsü Haritası (`SYSTEM_DEPENDENCY_MAP.md`)
 
-**Son Güncelleme:** 2026-12-08 (G9.2 & G9.3 güncellemeleri işlendi: `65` Remote, `0` döngüsel bağımlılık, tüm `F06/F07/F08/F11` yaşam döngüsü kancaları tamamlandı).  
+**Son Güncelleme:** 2026-12-08 (G9.4 Collection-Based RNG Arena işlendi: `65` Remote, `0` döngüsel bağımlılık, `SocialService.SetModeAllowedProvider` & `DuelService` `ContentCatalog`/`ModifierService`/`RNGService` entegrasyonu).  
 **Kapsam:** `22` sunucu servisi + `Bootstrap.server.luau` + `6` paylaşılan modül + `6` istemci modülü.
 
 ---
@@ -81,6 +81,7 @@ flowchart TD
   5. `OnSessionLost` & `TransitionUnknown` artık `UnitService`, `CombatService`, `KingService`, `ProductionService`, `PassiveIncomeService`, `EconomyService`, `EncounterService`, `TerritoryService`, `DuelService`, `WorldBossService`, `SocialService`, `TradeService` için yalnızca ilgili oyuncuyu dondurur/temizler (`F08` kapatıldı).
   6. `BuildingService.SetManagementHooks(...)` (`DemolishBuilding` / `MoveBuilding` için döngüsüz servis enjeksiyonu, G9.3-A/B).
   7. `UnitService.SetSessionValidator` / `SetCivRunIdProvider` ve `CombatService.SetCivRunIdProvider` (G9.3-C).
+  8. `SocialService.SetModeAllowedProvider(DuelService.IsModeAllowed)` + `DuelService` → `ContentCatalog`/`ModifierService`/`RNGService` (`G9.4` `CollectionArena` doğrulama, bütçe & normalize statlar; `0` döngüsel `require`).
 
 ---
 

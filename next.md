@@ -3,7 +3,7 @@
 **Son Güncelleme:** 2026-12-08  
 **Platform:** Roblox Studio `0.749.0.7491426` (Luau) + `Rojo 7.7.1`  
 **Place:** `Kingdom İdle` (`placeId: 87777069132474`)  
-**Genel Durum:** **G8 — Shared World, Territory Conquest & Social PvP Uygulandı (`G8.0` `6ff2034`, `G8.1` `8e04bf0`, `G8.2` `4ac011f`, `G8.3` Commit #4): `ProductionService` `OutputPending` teslimat güvenliği, `SocialService` (10 kategori karşılaştırma & 30 sn davet), `TerritoryService` (4 stratejik karakol + bölge muhafızlığı/terk edilme), `DuelService` (karşılıklı onaylı kayıpsız izole 1–8 asker düelloları, `ALLOW_PVP_IN_PROD = false`), `WorldBossService` (`StoneGolem` overkill'siz katkı & tek-oyuncu ödül güvenliği, `ALLOW_WORLD_BOSSES_IN_PROD = false`), `SharedWorldUI.luau` ve `RunG8VerifySuite` tamamlandı.** Canlı Studio Play doğrulamaları `docs/TEST_BACKLOG.md`'ye kaydedildi; kullanıcı incelemesi bekleniyor (G9 veya Studio Play kendiliğinden başlatılmayacak).
+**Genel Durum:** **G9.0 & G9.1 Tam Mekanik Envanteri, Bağımlılık Haritası, Eksik Sistem Analizi, Teknik Bulgular (`F01..F12`), Denge Envanteri ve QA Kapsam Matrisi (`cdf2513` üzerinde yalnızca dokümantasyon) tamamlandı.** Oyun kaynak kodunda (`src/`) değişiklik yapılmadı; 7/7 üretim güvenlik bayrağı kapalı; kullanıcı incelemesi bekleniyor (G9.2, G9.3 veya Studio Play kendiliğinden başlatılmayacak).
 
 ---
 
@@ -53,5 +53,5 @@
 
 ## 2. Onaylanan Sıradaki Aşamalar (Kullanıcı Onayı Bekleniyor)
 
-1. **Kapsamlı Canlı Roblox Studio Play Doğrulama Oturumu (`docs/TEST_BACKLOG.md`: `RunM3VerifySuite`, `RunM3RngDist`, `RunG6VerifySuite`, `RunG7VerifySuite`, `RunG8VerifySuite`, tüm regresyonlar, gerçek DataStore çıkış-giriş ve 60 sn NPC/Encounter/Production/Territory/Duel/Boss performansı).**
-2. **Denge Revizyonu (4 oyunculu `IronMine` kıtlığı, 8v8 `Cavalry` slot üstünlüğü, `StoneGolem` 4 oyunculu TTK, `BanditHideout` & ucuz banner Shard arbitrajı, Demir satış fiyatı, kule yoğunluğu) / G9** *(kendiliğinden başlatılmayacak, kullanıcı onayı bekleniyor)*.
+1. **G9.2 — Kritik Teknik Onarımlar & QA Öncesi Eksik Mekanikler (Önerilen):** `F01` (WorldBoss `bossSpawnId` P0), `F02`/`F07` (WorldBoss asker saldırısının `CombatService`'e taşınması), `F03` (bölge muhafızı fiziksel mesafe kontrolü), `F05`/`F09` (WorldBoss-Merge kilidi + ayrı düello dedup halkası), `F06` (`SendDuelInvite` prod kapısı & kapalı boss modeli), `F08` (`OnSessionLost` worker/combat freeze), `F04` (`deliveredJobIds` 64 sınırı) + Bina Yıkma (`MECH-008`) ve İşçi/Asker Terhis (`MECH-046`).
+2. **G9.3 — Kapsamlı Canlı Roblox Studio Play QA & Denge Revizyonu (`docs/TEST_BACKLOG.md` & `docs/QA_COVERAGE_MATRIX.md`):** `RunM3VerifySuite`, `RunM3RngDist`, `RunG6VerifySuite`, `RunG7VerifySuite`, `RunG8VerifySuite`, tüm regresyonlar (`P2..M2`), gerçek DataStore çıkış-giriş, 60 sn performans ve `docs/BALANCE_BACKLOG.md` revizyonu *(kullanıcı onayıyla başlatılacak)*.

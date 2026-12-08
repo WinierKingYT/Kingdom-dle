@@ -691,3 +691,11 @@
 ### C. Ertelenen Doğrulamalar & Açık Riskler
 - Çalışma politikası gereği Studio Play başlatılmadı; `RunG8VerifySuite` (`G8_00..G8_08`), gerçek 2–4 istemcili Bölge/Düello/Boss testleri ve DataStore çıkış-giriş turları [TEST_BACKLOG.md](TEST_BACKLOG.md)'ye eklendi.
 - **Açık Riskler:** Canlı Luau çalışma zamanı/Raycast doğrulaması beklemede; G6.4 Encounter & G8.3 WorldBoss için `SavePlayer` (`UpdateAsync`) öncesi ani sunucu çökmesinde dar kalıcılık penceresi (tüm üretim bayrakları kapalı); stratejik bölge sahipliği çalışma zamanı verisidir (sunucu yeniden başlayınca geri yüklenmez); 4 oyunculu `IronMine` kıtlığı (`3.60×` talep), 8v8 düelloda `Cavalry` slot üstünlüğü ve 4 oyunculu `StoneGolem` hızlı kesim süresi sonraki denge geçişinde incelenmelidir. Tüm G8 değerleri `provisional = true`.
+
+---
+
+## 33. G9.0 & G9.1 Tam Mekanik Envanteri ve Eksik Sistem Analizi (2026-12-08 — Yalnızca Dokümantasyon)
+
+- **Referans Commit:** `cdf2513` · **İncelenen Kaynak:** `36` Luau scripti (`src/`), `11` doküman — oyun kaynak kodunda hiçbir değişiklik yapılmadı.
+- **Oluşturulan Belgeler:** [G9_IMPLEMENTATION_PLAN.md](G9_IMPLEMENTATION_PLAN.md), [MECHANICS_INVENTORY.md](MECHANICS_INVENTORY.md) (`34` kategori, `48` mekanik: `32` `IMPLEMENTED`, `6` `PARTIAL`, `4` `DISABLED`, `4` `MISSING`, `2` `DEFERRED`), [SYSTEM_DEPENDENCY_MAP.md](SYSTEM_DEPENDENCY_MAP.md) (`0` `require` döngüsü, `11` merkezi döngü, `61` Remote), [MECHANICS_GAP_ANALYSIS.md](MECHANICS_GAP_ANALYSIS.md), [TECHNICAL_FINDINGS.md](TECHNICAL_FINDINGS.md) (`12` bulgu: `1 P0`, `1 P0/P1`, `5 P1`, `4 P2`, `1 P3`), [BALANCE_BACKLOG.md](BALANCE_BACKLOG.md), [QA_COVERAGE_MATRIX.md](QA_COVERAGE_MATRIX.md).
+- **Sonraki Adım:** Kullanıcı incelemesi sonrası onaylanan sırayla **G9.2** (`F01/F02/F03/F05/F06/F08/F09` teknik onarımları + bina yıkma / işçi-asker terhis) ve **G9.3** (canlı Studio Play QA & denge revizyonu) planlanacaktır (kendiliğinden başlatılmadı).

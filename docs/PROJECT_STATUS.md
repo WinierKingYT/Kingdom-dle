@@ -800,3 +800,23 @@
   - **Statik Denetim & Rojo (`tools/static_audit.py --compare r22_before.json`):** `Rojo build exit=0`, `50` dosya / `209` require kenarı / `0` döngü, `0` mükerrer fonksiyon, `9/9` güvenlik bayrağı `false`, `HUD remotes=44` (`0` çözülmemiş), `4` `OnClientEvent` (`0` alt modül dinleyicisi), `0` `RenderStepped`/`Heartbeat` döngüsü, `113/113` adlandırılmış öğe, `86` `.Activated`, `8/8` BindableEvent, `0` ters `require`, `0` alt modül state kopyası, **`Baseline comparison diffs=0`**.
   - **Çalışma Zamanı Doğrulaması Bekliyor (`RuntimeVerificationPending`):** Roblox Studio Play, manuel UI, mobil düzen ve çok oyunculu görsel testler [TEST_BACKLOG.md](TEST_BACKLOG.md) dosyasına işlendi.
 - **Sıradaki Aşama:** Kullanıcı onayıyla **R2.3 (`PlayerStateService` iç modül ayrımı, Schema v7 değişmeden)**. R2.3, R3, Schema v8, F05 ve R1-F01 henüz başlatılmadı.
+
+---
+
+## 39. V0.5 R2.3 `PlayerStateService` Modülerleştirmesi & Faz R2 Çıkış Kapısı (`development/v0.5`, 2026-12-09)
+
+- **R2.3 (`PlayerStateService` Modülerleştirmesi — `SCHEMA_VERSION = 7` korundu):**
+  - `PlayerStateService.luau` (`1.903 → 919` satır) tek yetkili mutable `state` sahibi, `58/58` public API cephesi ve bellek-içi ilerleme/çağ koordinatörü olarak bırakıldı (`EvaluateNextAge`, `TryAdvanceAge`, `AddPlayerXP`, `RecordDuelResult`, `RecordArenaResult`, ödül/düello/encounter yardımcıları atomikliği ve çoklu servis koordinasyonunu korumak için koordinatörde tutuldu).
+  - 4 alt modül `src/ServerScriptService/Services/Persistence/` altına ayrıldı (`0` ters `require`, `0` döngü, `0` alt modül state kopyası):
+    - `ProfileSanitizer.luau` (`301` satır): varsayılan profil, sanitizasyon, dedup halkaları (`12`/`32`/`32`), `DeepCopy`, payload inşası (`F10` kapsamı değiştirilmeden korundu).
+    - `SchemaMigrations.luau` (`135` satır): `SCHEMA_VERSION = 7`, `v1 → v7` migrasyon zinciri ve gelecek sürüm (`v > 7`) reddi.
+    - `OfflineCalculator.luau` (`71` satır): `15 sn` alt eşik, `MAX_SECONDS`, `EFFICIENCY`, `ALLOW_DEPLETABLE = false` filtresi, tekrar ödül koruması ve sıfır çevrimdışı Altın.
+    - `SessionLockStore.luau` (`691` satır): `IdleKingdoms_Studio_V1` / `IdleKingdoms_V1`, `player_<userId>`, `SESSION_LOCK_TTL = 180`, 5 `UpdateAsync` işlem sınırı (`LoadPlayer`, `ReleaseSessionLockOnly`, `SavePlayer`, `CommitCivilizationTransition`, `VerifyAuthoritativeRecord`), `SyncFromAuthoritativeRecord`, 7 fault-injection kancası ve test oturumu izolasyonu (`R1-F01` kasıtlı olarak düzeltilmedi, R3.0 için korundu).
+- **R2.3 Doğrulama Sonuçları:**
+  - **Tüm Repo Luau Bayt-Kod Derlemesi (`lune 0.10.5`, `tools/compile_all_luau.luau`):** `src/` **`54/54` PASS** (`DISK_SRC_LUAU_COUNT = 54`, `0` atlanan, `0` hata); `tests/` **`4/4` PASS**.
+  - **Offline Regresyon Testleri (`147/147` PASS):** Önceki `88/88` korundu (`combat 64/64`, `worldboss 13/13`, `hud 11/11`) + yeni [persistence_unit_tests.luau](../tests/offline/persistence_unit_tests.luau) **`59/59` PASS** (`3cbf812` diferansiyel karşılaştırma + in-memory DataStore adaptörü + açık `KNOWN_BUG_FIXTURE [R1-F01]` takipçisi; in-memory adaptör gerçek Roblox DataStore garantisi değildir).
+  - **Statik Denetim & Rojo (`tools/static_audit.py --compare r23_before.json`):** `Rojo build exit=0`, `54` dosya / `213` require kenarı / `0` döngü, `0` mükerrer fonksiyon, `65` Remote / `61` handler, `9/9` güvenlik bayrağı `false`, `PlayerStateService API=58` (`0` çözülmemiş çağrı), `5` `UpdateAsync`, `7` fault ID, `12/12` persistence değişmezi, **`Baseline comparison diffs=0`**.
+- **Faz R2 Toplu Çıkış Kapısı (`R2.0`–`R2.3`):**
+  - **Offline / Statik Kapı: PASS** — 4 monolit (`Bootstrap 1.630→536`, `CombatService 3.260→505`, `HUDController 3.548→303`, `PlayerStateService 1.903→919`) davranış koruyucu modülerleştirildi; `54/54` gerçek Luau derlemesi PASS (`R2.1-F04` ve `R2.1-F05` çözüldü); `147/147` kalıcı offline Lune testi PASS; `0` döngü, `0` duplicate, `65` Remote, `SCHEMA_VERSION = 7`, `9/9` güvenlik bayrağı `false`; açık teknik bulgular (`R1-F01`, `F05`, `F10`, `R2.1-F01`, `R2.1-F02`, `R2.2-F01`) kaybolmadan korundu.
+  - **Canlı Çalışma Zamanı Kapısı: `RuntimeVerificationPending`** — Roblox Studio Play, gerçek izole DataStore (`IdleKingdoms_Studio_V1`), `workspace:Raycast`, manuel UI/mobil ve çok oyunculu testler [TEST_BACKLOG.md](TEST_BACKLOG.md) dosyasında beklemektedir.
+- **Sıradaki Aşama:** Kullanıcı onayıyla **R3.0 (`R1-F01` & `F10` kalıcılık onarımları + tek profil sözleşmesi + v1–v7 fixture kilidi)**. R3.0 ve Schema v8 henüz başlatılmadı.

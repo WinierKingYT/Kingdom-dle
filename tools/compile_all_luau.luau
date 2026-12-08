@@ -33,6 +33,10 @@ end
 
 walk(root)
 print(string.format("LUAU_BYTECODE_COMPILE: total=%d passed=%d failed=%d", total, total - failed, failed))
+if total == 0 then
+	print("COMPILE_FAIL: zero .luau files found under " .. root)
+	process.exit(1)
+end
 if failed > 0 then
 	process.exit(1)
 end

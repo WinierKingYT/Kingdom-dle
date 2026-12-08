@@ -24,8 +24,11 @@ lune run tests/offline/worldboss_reward_tests.luau
 # 4. HUD pure-helper unit tests (11 assertions, loads real src/StarterPlayer/StarterPlayerScripts/HUD/*.luau)
 lune run tests/offline/hud_helpers_tests.luau
 
-# 5. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD checks)
+# 5. Persistence & SessionLockStore regression tests (59 assertions, loads real PlayerStateService + Services/Persistence/* with in-memory DataStore adapter)
+lune run tests/offline/persistence_unit_tests.luau
+
+# 6. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD/Persistence checks)
 python tools/static_audit.py
 ```
 
-> **Note:** These checks verify real Luau syntax/bytecode compilation and isolated pure/injected module behavior in the Lune VM. Live Roblox Studio Play, `workspace:Raycast`, DataStore I/O, and visual/UI/multiplayer tests remain `RuntimeVerificationPending` in `docs/TEST_BACKLOG.md`.
+> **Note:** These checks verify real Luau syntax/bytecode compilation and isolated pure/in-memory module behavior in the Lune VM. The in-memory DataStore adapter used by `persistence_unit_tests.luau` is **not** a substitute for real Roblox DataStore concurrency, throttling, network retry, or crash guarantees. Live Roblox Studio Play, real isolated DataStore (`IdleKingdoms_Studio_V1`), `workspace:Raycast`, and visual/UI/multiplayer tests remain `RuntimeVerificationPending` in `docs/TEST_BACKLOG.md`.

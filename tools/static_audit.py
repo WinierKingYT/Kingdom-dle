@@ -94,6 +94,7 @@ def check_requires_and_cycles(files: dict[str, list[str]]) -> dict:
                         "Services",
                         "ServerModules",
                         "Combat",
+                        "Persistence",
                         "HUD",
                         "HUDFolder",
                         "Shared",
@@ -550,6 +551,139 @@ def extract_hud_audit(files: dict[str, list[str]], created_remotes: dict[str, st
     }
 
 
+def extract_persistence_audit(files: dict[str, list[str]]) -> dict:
+    ps_rel = "src/ServerScriptService/Services/PlayerStateService.luau"
+    ps_lines = files[ps_rel]
+
+    # 1. Exact public API functions & parameter names
+    api = {}
+    fn_start = re.compile(r"^function PlayerStateService\.(\w+)\s*\(")
+    i = 0
+    while i < len(ps_lines):
+        m = fn_start.match(ps_lines[i])
+        if m:
+            fn_name = m.group(1)
+            sig_buf = ps_lines[i]
+            j = i
+            depth = sig_buf.count("(") - sig_buf.count(")")
+            while depth > 0 and j + 1 < len(ps_lines):
+                j += 1
+                sig_buf += " " + ps_lines[j].strip()
+                depth = sig_buf.count("(") - sig_buf.count(")")
+            p_start = sig_buf.find("(")
+            p_depth, p_end = 0, p_start
+            for idx_c in range(p_start, len(sig_buf)):
+                ch = sig_buf[idx_c]
+                if ch == "(":
+                    p_depth += 1
+                elif ch == ")":
+                    p_depth -= 1
+                    if p_depth == 0:
+                        p_end = idx_c
+                        break
+            raw_params = sig_buf[p_start + 1 : p_end].strip()
+            params, cur, b_dep, p_dep = [], [], 0, 0
+            for ch in raw_params:
+                if ch == "{":
+                    b_dep += 1
+                elif ch == "}":
+                    b_dep -= 1
+                elif ch == "(":
+                    p_dep += 1
+                elif ch == ")":
+                    p_dep -= 1
+                if ch == "," and b_dep == 0 and p_dep == 0:
+                    params.append("".join(cur).strip())
+                    cur = []
+                else:
+                    cur.append(ch)
+            if cur:
+                params.append("".join(cur).strip())
+            api[fn_name] = [p.split(":")[0].strip() for p in params if p]
+            i = j + 1
+        else:
+            i += 1
+
+    # 2. External callers verification
+    call_pat = re.compile(r"\bPlayerStateService\.(\w+)")
+    external_calls: dict[str, list[str]] = {}
+    unresolved_calls = []
+    for rel, lines in sorted(files.items()):
+        if rel == ps_rel:
+            continue
+        called = set()
+        for line in lines:
+            if line.strip().startswith("--"):
+                continue
+            for m in call_pat.finditer(line):
+                fn = m.group(1)
+                called.add(fn)
+                if fn not in api:
+                    unresolved_calls.append({"file": rel, "symbol": fn})
+        if called:
+            external_calls[rel] = sorted(called)
+
+    # 3. Sub-modules audit: reverse requires, duplicate state tables, UpdateAsync count, loops
+    pers_files = [ps_rel] + [
+        rel for rel in sorted(files) if rel.startswith("src/ServerScriptService/Services/Persistence/")
+    ]
+    update_async_count = 0
+    reverse_requires = []
+    submodule_mutable_state = []
+    unexpected_loops = []
+    fault_ids = set()
+    fault_pat = re.compile(r'checkFault\([^"]*"([^"]+)"')
+    forbidden_state_pat = re.compile(
+        r"^local\s+(playerAges|loadStatus|loadErrors|playerInitialized|sessionIds|sessionRevisions|persistentProfiles|activeCivMeta|lastTransitions|transitionUnknownUsers|civGenerations|testSeededUsers|saveInProgress)\b"
+    )
+    for rel in pers_files:
+        for idx, line in enumerate(files[rel], 1):
+            s = line.strip()
+            if s.startswith("--"):
+                continue
+            if ":UpdateAsync(" in s:
+                update_async_count += 1
+            for fm in fault_pat.finditer(s):
+                fault_ids.add(fm.group(1))
+            if "RunService.Heartbeat:Connect" in s or s == "while true do":
+                unexpected_loops.append(f"{rel}:{idx}: {s[:80]}")
+            if rel != ps_rel:
+                if "require(" in s and "PlayerStateService" in s:
+                    reverse_requires.append(f"{rel}:{idx}")
+                if forbidden_state_pat.match(line):
+                    submodule_mutable_state.append(f"{rel}:{idx}: {s[:80]}")
+
+    combined = "\n".join("\n".join(files[rel]) for rel in pers_files)
+    invariants = {
+        "SCHEMA_VERSION_7": "SCHEMA_VERSION = 7" in combined,
+        "DS_PROD_NAME": '"IdleKingdoms_V1"' in combined,
+        "DS_STUDIO_NAME": '"IdleKingdoms_Studio_V1"' in combined,
+        "KEY_PREFIX_PLAYER": '"player_" .. tostring(userId)' in combined,
+        "SESSION_LOCK_TTL_180": "SESSION_LOCK_TTL = 180" in combined,
+        "MAX_RECENT_TRANSITION_IDS_12": "MAX_RECENT_TRANSITION_IDS = 12" in combined,
+        "MAX_RECENT_REWARD_IDS_32": "MAX_RECENT_REWARD_IDS = 32" in combined,
+        "MAX_RECENT_DUEL_IDS_32": "MAX_RECENT_DUEL_IDS = 32" in combined,
+        "OFFLINE_MIN_ELAPSED_15": "elapsed < 15" in combined,
+        "OUTCOME_COMMITTED": '"Committed"' in combined,
+        "OUTCOME_DEFINITIVE_FAILURE": '"DefinitiveFailure"' in combined,
+        "OUTCOME_UNKNOWN": '"Unknown"' in combined,
+    }
+
+    return {
+        "public_api": api,
+        "public_api_count": len(api),
+        "external_calls": external_calls,
+        "unresolved_calls": unresolved_calls,
+        "persistence_files": pers_files,
+        "update_async_count": update_async_count,
+        "fault_ids": sorted(fault_ids),
+        "reverse_requires": reverse_requires,
+        "submodule_mutable_state": submodule_mutable_state,
+        "unexpected_loops": unexpected_loops,
+        "invariants": invariants,
+    }
+
+
 def build_snapshot(skip_rojo: bool = False) -> dict:
     files = collect_files()
     rojo = {"exit_code": 0, "skipped": True} if skip_rojo else run_rojo_build()
@@ -564,6 +698,7 @@ def build_snapshot(skip_rojo: bool = False) -> dict:
         "tests": extract_test_inventory(files),
         "combat": extract_combat_audit(files),
         "hud": extract_hud_audit(files, remotes["created"]),
+        "persistence": extract_persistence_audit(files),
         "line_counts": {k: len(v) for k, v in files.items()},
     }
 
@@ -650,6 +785,29 @@ def compare_snapshots(before: dict, after: dict) -> list[str]:
             diffs.append(f"HUD submodule reverse requires HUDController: {ah['reverse_requires']}")
         if ah["submodule_state_dups"]:
             diffs.append(f"HUD submodule duplicated state: {ah['submodule_state_dups']}")
+    if "persistence" in before and "persistence" in after:
+        bp, ap = before["persistence"], after["persistence"]
+        if bp["public_api"] != ap["public_api"]:
+            b_api, a_api = bp["public_api"], ap["public_api"]
+            for k in sorted(set(b_api) | set(a_api)):
+                if b_api.get(k) != a_api.get(k):
+                    diffs.append(f"PlayerStateService API diff [{k}]: before={b_api.get(k)} vs after={a_api.get(k)}")
+        if bp["external_calls"] != ap["external_calls"]:
+            diffs.append("PlayerStateService external call surface changed!")
+        if ap["unresolved_calls"]:
+            diffs.append(f"PlayerStateService unresolved calls: {ap['unresolved_calls']}")
+        if bp["update_async_count"] != ap["update_async_count"]:
+            diffs.append(f"UpdateAsync call site count diff: before={bp['update_async_count']} vs after={ap['update_async_count']}")
+        if bp["fault_ids"] != ap["fault_ids"]:
+            diffs.append(f"Fault injection IDs diff: before={bp['fault_ids']} vs after={ap['fault_ids']}")
+        if ap["reverse_requires"]:
+            diffs.append(f"Persistence submodule reverse requires PlayerStateService: {ap['reverse_requires']}")
+        if ap["submodule_mutable_state"]:
+            diffs.append(f"Persistence submodule duplicated state: {ap['submodule_mutable_state']}")
+        if ap["unexpected_loops"]:
+            diffs.append(f"Persistence unexpected loops: {ap['unexpected_loops']}")
+        if bp["invariants"] != ap["invariants"]:
+            diffs.append(f"Persistence invariants diff: before={bp['invariants']} vs after={ap['invariants']}")
     return diffs
 
 
@@ -737,6 +895,23 @@ def main() -> int:
         or h["reverse_requires"]
         or h["submodule_state_dups"]
         or not all(h["external_widgets"].values())
+    ):
+        ok = False
+
+    p = snap["persistence"]
+    print(
+        f"PlayerStateService API={p['public_api_count']}, unresolved_calls={len(p['unresolved_calls'])}, "
+        f"update_async={p['update_async_count']}, faults={len(p['fault_ids'])}, "
+        f"reverse_reqs={len(p['reverse_requires'])}, submod_state_dups={len(p['submodule_mutable_state'])}, "
+        f"loops={len(p['unexpected_loops'])}, invariants_ok={all(p['invariants'].values())}"
+    )
+    if (
+        p["unresolved_calls"]
+        or p["update_async_count"] != 5
+        or p["reverse_requires"]
+        or p["submodule_mutable_state"]
+        or p["unexpected_loops"]
+        or not all(p["invariants"].values())
     ):
         ok = False
 

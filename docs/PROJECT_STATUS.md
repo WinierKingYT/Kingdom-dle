@@ -752,3 +752,28 @@
 - **Bekleyen Doğrulamalar:** Canlı Roblox Studio Play çalışma zamanı doğrulamaları (`TEST_BACKLOG.md` / `QA_COVERAGE_MATRIX.md`) bekliyor (`RuntimeVerificationPending`).
 - **Tasarım Süreci:** V0.4 kapsamlı oyun tasarımı revizyonu kullanıcı tarafından hazırlanıyor; yeni uygulama planı henüz onaylanmadı.
 - **Korunan Varlıklar & Güvenlik:** Mevcut oyun kaynak kodu (`src/`), teknik bulgular (`TECHNICAL_FINDINGS.md`), test paketleri (`StudioTestSuite.luau` / `TEST_BACKLOG.md`) ve denge backlog'u (`BALANCE_BACKLOG.md`) değiştirilmeden korundu; tüm üretim güvenlik bayrakları (`8/8` + `ALLOW_DEPLETABLE`) kapalı (`false`) tutuldu.
+
+---
+
+## 37. V0.5 R1 Kapanışı, R2.0 Bootstrap & R2.1 CombatService Modülerleştirmesi (`development/v0.5`, 2026-12-09)
+
+- **Aktif Dal & Referanslar:** `development/v0.5` (`main` = `7212bc7` ve `v0.3-mechanics-baseline` = `24797e1` korunmaktadır).
+- **R1 Kapanışı (`20ffe1e`):** V0.5 tasarım doküman paketi (`docs/v0.5/*`, 10 dosya) ve 4 R1 teknik denetim raporu (`docs/R1_*.md`, `docs/R2_R3_IMPLEMENTATION_PLAN.md`) eklendi.
+- **R2.0 (`9f30266`):** `Bootstrap.server.luau` (`1.630 → 536` satır) davranış değiştirmeden `RemoteRegistry.luau`, `StatePayloadBuilder.luau`, `RemoteRouter.luau` ve `LegacyStudioTests.luau` modüllerine ayrıldı; `tools/static_audit.py` kuruldu (`0` diff).
+- **R2.1 (`CombatService` Modülerleştirmesi):** `CombatService.luau` (`3.260 → 505` satır) tek otoriteli paylaşılan `state` tablosu ve tek `RunService.Heartbeat:Connect(stepCombat)` döngüsü sahibi koordinatör cephesine indirildi; 5 alt modüle bölündü:
+  - `Services/Combat/AttackResolver.luau` (`233` satır): Ranged LoS, Raycast dışlama filtresi, deterministik AoE ikincil hedef seçimi (`1e-4` bağ-bozma) ve `ApplyAreaDamage`.
+  - `Services/Combat/EnemyAI.luau` (`775` satır): Dünya düşman başlatma, yönetilen/test mobları, `DamageMob`, `FindNearestAliveMob`, `StepMobs`, `StepCampThreats`.
+  - `Services/Combat/GuardManager.luau` (`479` satır): Kamp/bölge muhafızı atama, `F03` fiziksel yarıçap + güvenli-plot kontrolü ve karşılıklı dışlama.
+  - `Services/Combat/SoldierCombat.luau` (`1.627` satır): Asker yaşam döngüsü, hareket, birleşik WorldBoss `F02`/`F07` tek `attackTimer` adımı, Mob/EnemyCamp savaşı, RTS komutları, `DismissSoldier` (`G9.3-C`) ve `GetValidatedDuelSoldierSnapshot` (`G8.2`/`G9.4`).
+  - `Services/Combat/TowerCombat.luau` (`138` satır): `ClearTowerState`, `ClearPlayerTowers`, `StepTowers` (`7.2` parapet LoS, `0.25` boşta geri çekilme).
+- **Doğrulama Ayrımı (R2.1):**
+  - **Statik Doğrulandı:** `tools/static_audit.py --compare r21_before.json` → `0` fark (`52/52` public API & parametre imzası, `14` dış çağıran / `0` çözülmemiş çağrı, `1` Heartbeat, `0` ters `require`, `0` döngü, `0` alt modül state kopyası, `9/9` savaş sabiti, `9/9` prod güvenlik bayrağı `false`, `65` Remote, `Rojo build exit=0`); `luau-lsp 1.70.1` (`--platform=roblox`, ASCII kopya üzerinden) tüm 6 Combat dosyasında **`0`** gerçek sözdizimi/tip hatası (`460` eksik Roblox global tanım uyarısı hariç).
+  - **Gerçek Luau VM ile Çalıştırıldı (`lune 0.10.5`):** `@lune/luau` `luau.compile` tüm `6/6` Combat dosyasında PASS (`43/45` tüm repo; 2 mevcut R2.1-dışı dosya fail — bkz. `R2.1-F04`/`R2.1-F05`); gerçek `AttackResolver`, `GuardManager`, `TowerCombat`, `SoldierCombat`, `EnemyAI` modüllerini yükleyen standalone Lune birim testleri **`64/64` PASS**.
+  - **Çalışma Zamanı Doğrulaması Bekliyor (`RuntimeVerificationPending`):** Roblox Studio Play, canlı `workspace:Raycast` LoS, 3D model/pathing, `RunM3VerifySuite`/`RunG8VerifySuite`/`RunG9VerifySuite` ve çok oyunculu testler [TEST_BACKLOG.md](TEST_BACKLOG.md)'de kayıtlıdır.
+- **Yeni Gözlemlenen Bulgular (R2.1 sırasında sessizce düzeltilmedi):**
+  - `R2.1-F01` (Düşük): `RemoveTestMob` (`EnemyAI.luau`) `mob.model:Destroy()` ve `mobs[mobId] = nil` yaparken `mob.alive = false` atamaz (`RemoveManagedMob` atar).
+  - `R2.1-F02` (Düşük): `AttackCamp` (`SoldierCombat.luau`) `frozenUsers` kontrolü yapmaz (Remote yolu `requireSession` ile engellidir; doğrudan sunucu çağrısında açık).
+  - `R2.1-F03` (Bilgi): Orijinal `CombatService.luau:1044–1046` yerel `findGuardThreat` sarıcısı hiçbir yerde çağrılmıyordu; `GuardManager.luau` aktarımında ölü yerel kod olarak kaldırıldı (public API değil).
+  - `R2.1-F04` (**Kritik — R2.1 dışı mevcut V0.3 kodu**): `WorldBossService.luau:632` noktalı virgülsüz `(rem :: any)[key] -= granted` satırı gerçek Luau derleyicisinde (`@lune/luau`) `Ambiguous syntax` derleme hatası verir.
+  - `R2.1-F05` (**Kritik — R2.1 dışı mevcut V0.3 kodu, R2.3 için engelleyici**): `HUDController.client.luau:1680` tek chunk'ta >200 yerel değişken nedeniyle gerçek Luau derleyicisinde `Out of local registers ... exceeded limit 200` hatası verir.
+- **Sıradaki Aşama:** `R2.2` (`PlayerStateService` + `StudioTestSuite` modülerleştirmesi — kullanıcı onayı bekleniyor).

@@ -93,6 +93,7 @@ def check_requires_and_cycles(files: dict[str, list[str]]) -> dict:
                         "Parent",
                         "Services",
                         "ServerModules",
+                        "Combat",
                         "Shared",
                         "ReplicatedStorage",
                         "ServerScriptService",
@@ -347,6 +348,134 @@ def extract_test_inventory(files: dict[str, list[str]]) -> dict:
     }
 
 
+def extract_combat_audit(files: dict[str, list[str]]) -> dict:
+    cs_rel = "src/ServerScriptService/Services/CombatService.luau"
+    cs_lines = files[cs_rel]
+    cs_text = "\n".join(cs_lines)
+
+    # 1. Exact public API functions & parameter lists (handles multi-line signatures)
+    api = {}
+    fn_start = re.compile(r"^function CombatService\.(\w+)\s*\(")
+    i = 0
+    while i < len(cs_lines):
+        m = fn_start.match(cs_lines[i])
+        if m:
+            fn_name = m.group(1)
+            sig_buf = cs_lines[i]
+            j = i
+            depth = sig_buf.count("(") - sig_buf.count(")")
+            while depth > 0 and j + 1 < len(cs_lines):
+                j += 1
+                sig_buf += " " + cs_lines[j].strip()
+                depth = sig_buf.count("(") - sig_buf.count(")")
+            # Extract parameter names (strip types & whitespace for clean comparison)
+            p_start = sig_buf.find("(")
+            p_depth = 0
+            p_end = p_start
+            for idx_c in range(p_start, len(sig_buf)):
+                ch = sig_buf[idx_c]
+                if ch == "(":
+                    p_depth += 1
+                elif ch == ")":
+                    p_depth -= 1
+                    if p_depth == 0:
+                        p_end = idx_c
+                        break
+            raw_params = sig_buf[p_start + 1 : p_end].strip()
+            # Split top-level commas (ignore commas inside {} or ())
+            params = []
+            cur, b_dep, p_dep = [], 0, 0
+            for ch in raw_params:
+                if ch == "{":
+                    b_dep += 1
+                elif ch == "}":
+                    b_dep -= 1
+                elif ch == "(":
+                    p_dep += 1
+                elif ch == ")":
+                    p_dep -= 1
+                if ch == "," and b_dep == 0 and p_dep == 0:
+                    params.append("".join(cur).strip())
+                    cur = []
+                else:
+                    cur.append(ch)
+            if cur:
+                params.append("".join(cur).strip())
+            param_names = [p.split(":")[0].strip() for p in params if p]
+            api[fn_name] = param_names
+            i = j + 1
+        else:
+            i += 1
+
+    # 2. External callers verification
+    call_pat = re.compile(r"\bCombatService\.(\w+)")
+    external_calls: dict[str, list[str]] = {}
+    unresolved_calls = []
+    for rel, lines in sorted(files.items()):
+        if rel == cs_rel:
+            continue
+        called = set()
+        for line in lines:
+            if line.strip().startswith("--"):
+                continue
+            for m in call_pat.finditer(line):
+                fn = m.group(1)
+                called.add(fn)
+                if fn not in api:
+                    unresolved_calls.append({"file": rel, "symbol": fn})
+        if called:
+            external_calls[rel] = sorted(called)
+
+    # 3. Combat sub-modules audit: Heartbeat count, reverse requires, duplicate state tables
+    combat_files = [cs_rel] + [
+        rel for rel in sorted(files) if rel.startswith("src/ServerScriptService/Services/Combat/")
+    ]
+    heartbeat_count = 0
+    reverse_requires = []
+    submodule_mutable_state = []
+    forbidden_state_pat = re.compile(
+        r"^local\s+(playerSoldiers|mobs|towerCooldowns|towerTargets|campHpByUser|campConqueredByUser|campAttackTimerByUser|frozenUsers|dismissSoldierDedupRings)\b"
+    )
+    for rel in combat_files:
+        for idx, line in enumerate(files[rel], 1):
+            s = line.strip()
+            if s.startswith("--"):
+                continue
+            if "RunService.Heartbeat:Connect" in s:
+                heartbeat_count += 1
+            if rel != cs_rel:
+                if "require(" in s and "CombatService" in s:
+                    reverse_requires.append(f"{rel}:{idx}")
+                if forbidden_state_pat.match(line):
+                    submodule_mutable_state.append(f"{rel}:{idx}: {s[:80]}")
+
+    # 4. Key combat constants preservation across CombatService + Combat/*
+    combined_combat = "\n".join("\n".join(files[rel]) for rel in combat_files)
+    constants_present = {
+        "WORLD_BOSS_TARGET_PREFIX": '"WorldBoss:"' in combined_combat,
+        "MAX_DISMISS_SOLDIER_DEDUP_64": "MAX_DISMISS_SOLDIER_DEDUP = 64" in combined_combat,
+        "MOB_SCAN_INTERVAL_0.4": "MOB_SCAN_INTERVAL = 0.4" in combined_combat,
+        "TOWER_LOS_HEIGHT_7.2": ", 7.2)" in combined_combat,
+        "AOE_LOS_HEIGHT_1.8": ", 1.8)" in combined_combat,
+        "RANGED_LOS_TRANSPARENCY_0.85": ">= 0.85" in combined_combat,
+        "AOE_TIEBREAK_1e-4": "> 1e-4" in combined_combat,
+        "TOWER_IDLE_BACKOFF_0.25": "= 0.25" in combined_combat,
+        "RANGED_SOLDIER_GT_10": "s.range > 10" in combined_combat,
+    }
+
+    return {
+        "public_api": api,
+        "public_api_count": len(api),
+        "external_calls": external_calls,
+        "unresolved_calls": unresolved_calls,
+        "combat_files": combat_files,
+        "heartbeat_count": heartbeat_count,
+        "reverse_requires": reverse_requires,
+        "submodule_mutable_state": submodule_mutable_state,
+        "constants_present": constants_present,
+    }
+
+
 def build_snapshot(skip_rojo: bool = False) -> dict:
     files = collect_files()
     rojo = {"exit_code": 0, "skipped": True} if skip_rojo else run_rojo_build()
@@ -358,6 +487,7 @@ def build_snapshot(skip_rojo: bool = False) -> dict:
         "remotes": extract_remotes(files),
         "bootstrap_wiring": extract_bootstrap_wiring(files),
         "tests": extract_test_inventory(files),
+        "combat": extract_combat_audit(files),
         "line_counts": {k: len(v) for k, v in files.items()},
     }
 
@@ -395,6 +525,25 @@ def compare_snapshots(before: dict, after: dict) -> list[str]:
         diffs.append("Legacy test IDs changed!")
     if before["tests"]["legacy_out_fields"] != after["tests"]["legacy_out_fields"]:
         diffs.append("Legacy test assertion output fields changed!")
+    if "combat" in before and "combat" in after:
+        bc, ac = before["combat"], after["combat"]
+        if bc["public_api"] != ac["public_api"]:
+            b_api, a_api = bc["public_api"], ac["public_api"]
+            for k in sorted(set(b_api) | set(a_api)):
+                if b_api.get(k) != a_api.get(k):
+                    diffs.append(f"CombatService API diff [{k}]: before={b_api.get(k)} vs after={a_api.get(k)}")
+        if bc["external_calls"] != ac["external_calls"]:
+            diffs.append("CombatService external call surface changed!")
+        if ac["unresolved_calls"]:
+            diffs.append(f"CombatService unresolved external calls: {ac['unresolved_calls']}")
+        if bc["heartbeat_count"] != ac["heartbeat_count"]:
+            diffs.append(f"Combat Heartbeat count diff: before={bc['heartbeat_count']} vs after={ac['heartbeat_count']}")
+        if ac["reverse_requires"]:
+            diffs.append(f"Combat submodule reverse requires CombatService: {ac['reverse_requires']}")
+        if ac["submodule_mutable_state"]:
+            diffs.append(f"Combat submodule duplicated mutable state: {ac['submodule_mutable_state']}")
+        if bc["constants_present"] != ac["constants_present"]:
+            diffs.append(f"Combat constants diff: before={bc['constants_present']} vs after={ac['constants_present']}")
     return diffs
 
 
@@ -449,6 +598,21 @@ def main() -> int:
         f"legacy_out_fields={len(snap['tests']['legacy_out_fields'])}, studio_only_guarded={snap['tests']['studio_only_guarded']}"
     )
     if not snap["tests"]["studio_only_guarded"]:
+        ok = False
+
+    c = snap["combat"]
+    print(
+        f"CombatService API={c['public_api_count']}, unresolved_calls={len(c['unresolved_calls'])}, "
+        f"heartbeats={c['heartbeat_count']}, reverse_reqs={len(c['reverse_requires'])}, "
+        f"submod_state_dups={len(c['submodule_mutable_state'])}, constants_ok={all(c['constants_present'].values())}"
+    )
+    if (
+        c["unresolved_calls"]
+        or c["heartbeat_count"] != 1
+        or c["reverse_requires"]
+        or c["submodule_mutable_state"]
+        or not all(c["constants_present"].values())
+    ):
         ok = False
 
     if args.compare:

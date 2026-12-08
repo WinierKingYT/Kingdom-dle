@@ -626,10 +626,11 @@ function WorldBossService.ComputeProportionalRewards(
 			if ratio >= minRatio then
 				-- Active-King-only XP ratio: soldier-only damage yields 0 XP (Section 22)
 				local kingRatio = math.clamp((entry.ActiveKingDamage or 0) / totalValidDamage, 0, ratio)
+				local remAny: any = rem
 				local function take(key: string, r: number): number
 					local raw = math.floor(((rewardPool :: any)[key] or 0) * r)
-					local granted = math.min(math.max(0, raw), (rem :: any)[key])
-					(rem :: any)[key] -= granted
+					local granted = math.min(math.max(0, raw), remAny[key])
+					remAny[key] -= granted
 					return granted
 				end
 				out[uid] = {

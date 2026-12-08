@@ -1,0 +1,28 @@
+# Offline Verification Tools & Unit Tests
+
+Lightweight, dependency-free offline checks executed from the repository root using relative paths (no hardcoded absolute paths, no external test framework).
+
+## Verified Tool Versions
+
+- `lune` `0.10.5` (`@lune/luau`, `@lune/roblox`, `@lune/fs`)
+- `rojo` `7.7.1`
+- `python` `3.x`
+- `luau-lsp` `1.70.1` *(optional partial static check only; without Roblox `.d.luau` definitions, `luau-lsp` is **not** full Roblox type verification)*
+
+## Commands (run from repository root)
+
+```bash
+# 1. Real Luau bytecode compilation across all src/**/*.luau files
+lune run tools/compile_all_luau.luau src
+
+# 2. Combat sub-module unit tests (64 assertions, loads real src/ServerScriptService/Services/Combat/*.luau)
+lune run tests/offline/combat_unit_tests.luau
+
+# 3. WorldBoss proportional reward regression tests (13 assertions, loads real src/ServerScriptService/Services/WorldBossService.luau)
+lune run tests/offline/worldboss_reward_tests.luau
+
+# 4. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD checks)
+python tools/static_audit.py
+```
+
+> **Note:** These checks verify real Luau syntax/bytecode compilation and isolated pure/injected module behavior in the Lune VM. Live Roblox Studio Play, `workspace:Raycast`, DataStore I/O, and visual/UI/multiplayer tests remain `RuntimeVerificationPending` in `docs/TEST_BACKLOG.md`.

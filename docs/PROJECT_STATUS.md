@@ -950,3 +950,22 @@
   - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r4_defined=True`, `runtime_importers=0`, `isolated=True`, `Baseline comparison diffs=0`.
   - **A05–A08 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`** (`U01` onayı, `F05 W6`, `R3.3.1-TD01`, `R3.4-F02`, canlı Studio/DataStore testleri bekliyor).
 - **Sıradaki Aşama:** Kullanıcı onayıyla **R5** (Köy Alanı, İnşaat & Yerleşim Genişlemesi) ve `U01` denge kararlarının onaylanması. R5 henüz başlatılmadı.
+
+---
+
+## 47. V0.5 R5 Kaynaklar, Depo ve Ekonomi Sistemi (`development/v0.5`, 2026-12-13)
+
+- **Aktif Şema & Güvenlik İzolasyonu:** `SchemaMigrations.SCHEMA_VERSION = 7` **aktif kayıt formatı olarak korundu**; aktif v7 servisleri veya HUD modülleri değiştirilmedi (`runtime_importers = 0`, `9/9` güvenlik bayrağı `false`). Tüm U04/U06 parametreleri `PROVISIONAL_UNAPPROVED = true`, `ENABLED_IN_PRODUCTION = false` olarak işaretlendi.
+- **Yeni İzole R5 Modülleri & Genişletmeler:**
+  - [EconomyConfigV05.luau](../src/ReplicatedStorage/Shared/EconomyConfigV05.luau): 6 kaynak (`Wood/Stone/Food/Gold/Iron` + `Shard`), `IronOre` yasaklama, geçici U04 6-kaynak depo eğrileri, kapasite düşüşü politikası (`PreserveExistingBlockNewOverflow`), 4s/%50→8s/%75 offline ve gıda `0.75x` sabitleri.
+  - [EconomyLedgerService.luau](../src/ServerScriptService/Services/Economy/EconomyLedgerService.luau): Tek otoriteli ekonomi API'si (`GetBalance`, `GetCapacity`, `CanAfford`, `TrySpend`, `CommitAtomicSpend`, `CommitAtomicExchange`, `GrantProduction`, `GrantReward`, `ClaimPending`, `ComputeOfflineProduction`, `CommitOfflineProduction`, `EvaluateFoodWorkSpeed`, `BuildEconomyHudSnapshot`).
+  - [EconomyV05PanelHelper.luau](../src/StarterPlayer/StarterPlayerScripts/HUD/EconomyV05PanelHelper.luau): Sunucu-yetkili ekonomi HUD biçimlendiricisi (`0` RemoteEvent, `0` döngü).
+  - [DurableSettlement.luau](../src/ServerScriptService/Services/Persistence/DurableSettlement.luau): `CommitDurableReward` içine atomik 6-kaynak kapasiteli direct/overflow bölümü; `ClaimPendingReward` içine `Shard` kapasite zorunluluğu ve canlı `storageCapResolver` eklendi (144/144 mevcut test korundu).
+  - [KingdomMergeService.luau](../src/ServerScriptService/Services/Progression/KingdomMergeService.luau): R4 güvenlik onarımları (`G1` çapraz defter/parmak izi/ortak ledger, `G2` post-commit rebuild hatasında `Unknown` kilidi ve `activeConflictChecker` koordinasyonu, `G3` R6 üretim kapısı) uygulandı (83/83 R4 testi korundu).
+  - [R5_ECONOMY_AND_STORAGE_SPEC.md](v0.5/R5_ECONOMY_AND_STORAGE_SPEC.md): A–I sözleşmeleri, U01/U04/U06 birleşik karar tablosu ve Task H simülasyon ölçümleri belgelendi.
+- **R5 Doğrulama Sonuçları (Offline / Statik — Canlı Studio/DataStore Değildir):**
+  - **Luau Bayt-Kod Derlemesi (`lune 0.10.5`):** `src/` **`66/66`**, `tests/` **`12/12`**, `tools/` **`2/2`** PASS.
+  - **Kalıcı Offline Lune Testleri (`1020/1020` PASS):** Önceki **`965/965`** korundu + yeni [r5_economy_offline_tests.luau](../tests/offline/r5_economy_offline_tests.luau) (**`55/55` PASS** — `A09–A13`, `G1–G3`, Task H simülasyonu, Task I).
+  - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r5_defined=True`, `runtime_importers=0`, `isolated=True`, `Baseline comparison diffs=0`.
+  - **A09–A13 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`** (`U01/U04/U06` onayı, `F05 W6`, `R3.3.1-TD01`, `R3.4-F02`, canlı Studio/DataStore testleri bekliyor).
+- **Sıradaki Aşama:** Kullanıcı onayıyla **R6** (Süreli İnşaat Kuyruğu ve İşçi Hızlandırma Motoru). R6 henüz başlatılmadı.

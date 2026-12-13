@@ -398,14 +398,39 @@ function KingdomMergeService.CanStartNewConquest(record: any, now: number): (boo
 	return true, nil
 end
 
+local function findReceiptAcrossLedgers(op: any, opId: string): (string?, any?)
+	for _, mapName in ipairs({ "rewardReceipts", "duelReceipts", "purchaseReceipts" }) do
+		if type(op[mapName]) == "table" and op[mapName][opId] ~= nil then
+			return mapName, op[mapName][opId]
+		end
+	end
+	return nil, nil
+end
+
+local function buildKeepStartFingerprint(targetLevel: number, cost: { [string]: number }?): string
+	local parts = { "KeepUpgradeStart", "target=" .. tostring(targetLevel) }
+	if type(cost) == "table" then
+		for _, resId in ipairs(NORMAL_RESOURCES) do
+			if isFiniteNumber(cost[resId]) and cost[resId] > 0 then
+				table.insert(parts, resId .. "=" .. tostring(cost[resId]))
+			end
+		end
+	end
+	return table.concat(parts, "|")
+end
+
+local function buildKeepCompleteFingerprint(jobId: string): string
+	return "KeepUpgradeComplete|jobId=" .. tostring(jobId)
+end
+
 -- ============================================================================
--- Task C: Atomic Keep Upgrade Reservation & Completion (R6-ready)
+-- Task C: Atomic Keep Upgrade Reservation & Completion (R6-ready, R5 G1/G3 hardened)
 -- ============================================================================
 
 function KingdomMergeService.StartKeepUpgrade(
 	adapter: any,
 	req: { [string]: any },
-	deps: { ProgressionResolver: any, ProgressionConfigV05: any },
+	deps: { ProgressionResolver: any, ProgressionConfigV05: any, EconomyLedgerService: any?, EconomyConfigV05: any? },
 	coordinator: any?
 ): any
 	local okReq, reqErr = validateFenceRequest(req)
@@ -414,18 +439,21 @@ function KingdomMergeService.StartKeepUpgrade(
 	end
 	local Resolver = deps.ProgressionResolver
 	local cfg = deps.ProgressionConfigV05
+	local EcoLedger = deps.EconomyLedgerService
+	local ecoCfg = deps.EconomyConfigV05
 
 	local function execute(): any
 		local key = getPlayerKey(req.userId)
 		local abortReason: string? = nil
 		local isDup = false
+		local dupRec: any = nil
 		local createdJob: any = nil
-		local transformReturnedNonNil = false
 
 		local ok, updated = pcall(function()
 			return adapter:UpdateAsync(key, function(oldData: any): any?
 				abortReason = nil
 				isDup = false
+				dupRec = nil
 				createdJob = nil
 				local okSess, sessErr = validateSessionOwnership(oldData, req)
 				if not okSess then
@@ -434,10 +462,36 @@ function KingdomMergeService.StartKeepUpgrade(
 				end
 				local rec = deepCopy(oldData)
 				local op = rec.operations
-				if type(op.rewardReceipts) == "table" and op.rewardReceipts[req.operationId] ~= nil then
+
+				-- R5 G1: Cross-ledger & pendingIntents collision + content fingerprint verification
+				local foundLedger, existing = findReceiptAcrossLedgers(op, req.operationId)
+				if existing ~= nil then
+					if foundLedger ~= "rewardReceipts" then
+						abortReason = "OperationIdLedgerCollision: aynı operationId farklı makbuz defterinde kayıtlı"
+						return nil
+					end
+					if existing.kind ~= "KeepUpgradeStart" then
+						abortReason = "OperationContentMismatch: aynı operationId farklı işlem türüyle kayıtlı"
+						return nil
+					end
+					-- Verify requested targetLevel matches stored receipt fingerprint if specified
+					if req.targetLevel ~= nil then
+						local lvDef = cfg.KEEP_LEVELS and cfg.KEEP_LEVELS[req.targetLevel]
+						local reqFp = buildKeepStartFingerprint(req.targetLevel, lvDef and lvDef.cost)
+						if existing.fingerprint ~= reqFp then
+							abortReason = "OperationContentMismatch: aynı operationId farklı Kale yükseltme içeriğiyle tekrarlandı"
+							return nil
+						end
+					end
 					isDup = true
+					dupRec = rec
 					return nil
 				end
+				if type(op.pendingIntents) == "table" and op.pendingIntents[req.operationId] ~= nil then
+					abortReason = "IntentOperationIdCollision: operationId bekleyen bir intent ile çakışıyor"
+					return nil
+				end
+
 				local okRevGen, rgErr = validateRevisionAndGeneration(oldData, req)
 				if not okRevGen then
 					abortReason = rgErr
@@ -449,15 +503,38 @@ function KingdomMergeService.StartKeepUpgrade(
 					abortReason = jobErr or "KeepUpgradeNotAllowed"
 					return nil
 				end
+				if req.targetLevel ~= nil and job.targetLevel ~= req.targetLevel then
+					abortReason = "TargetLevelMismatch: istenen Kale seviyesi mevcut sıradaki hedefle uyuşmuyor"
+					return nil
+				end
 
-				-- Deduct cost atomically ONCE
-				for _, resId in ipairs(NORMAL_RESOURCES) do
-					local need = job.paidCost[resId]
-					if isFiniteNumber(need) and need > 0 then
-						rec.kingdom.resources[resId] = (tonumber(rec.kingdom.resources[resId]) or 0) - need
+				-- R5 G1: Deduct cost atomically ONCE via shared EconomyLedgerService when available
+				if type(EcoLedger) == "table" and type(EcoLedger.TrySpend) == "function" then
+					local okSpend, spendErr = EcoLedger.TrySpend(rec, job.paidCost, ecoCfg)
+					if not okSpend then
+						abortReason = spendErr or "InsufficientResourcesForKeepUpgrade"
+						return nil
+					end
+				else
+					for _, resId in ipairs(NORMAL_RESOURCES) do
+						local need = job.paidCost[resId]
+						if isFiniteNumber(need) and need > 0 then
+							local bal = tonumber(rec.kingdom.resources[resId]) or 0
+							if bal < need then
+								abortReason = "InsufficientResource: " .. resId
+								return nil
+							end
+						end
+					end
+					for _, resId in ipairs(NORMAL_RESOURCES) do
+						local need = job.paidCost[resId]
+						if isFiniteNumber(need) and need > 0 then
+							rec.kingdom.resources[resId] = (tonumber(rec.kingdom.resources[resId]) or 0) - need
+						end
 					end
 				end
 
+				local fp = buildKeepStartFingerprint(job.targetLevel, job.paidCost)
 				table.insert(rec.kingdom.constructionJobs, job)
 				op.saveRevision = (tonumber(op.saveRevision) or 0) + 1
 				op.rewardReceipts[req.operationId] = {
@@ -465,23 +542,29 @@ function KingdomMergeService.StartKeepUpgrade(
 					kind = "KeepUpgradeStart",
 					status = "Committed",
 					source = "KingdomMergeService",
+					fingerprint = fp,
 					committedAt = req.now,
 					revision = op.saveRevision,
 				}
 				createdJob = deepCopy(job)
-				transformReturnedNonNil = true
 				return rec
 			end)
 		end)
 
 		if isDup then
-			return { status = "Committed", isDuplicate = true }
+			return {
+				status = "Committed",
+				isDuplicate = true,
+				newRevision = dupRec and dupRec.operations.saveRevision or req.expectedRevision,
+				authoritativeRecord = dupRec,
+			}
 		end
 		if abortReason ~= nil then
 			return { status = "DefinitiveFailure", reason = abortReason }
 		end
 		if not ok or type(updated) ~= "table" then
-			if transformReturnedNonNil and coordinator then
+			-- R5 G1: NEVER bypass Unknown security gate on ambiguous adapter errors!
+			if coordinator then
 				coordinator:SetUnknownState(req.userId, req.operationId, "DurableReward", tostring(updated))
 			end
 			return { status = "Unknown", reason = tostring(updated) }
@@ -516,18 +599,20 @@ function KingdomMergeService.CompleteKeepUpgradeJob(
 	end
 	local Resolver = deps.ProgressionResolver
 	local cfg = deps.ProgressionConfigV05
+	local expectedFp = buildKeepCompleteFingerprint(req.jobId)
 
 	local function execute(): any
 		local key = getPlayerKey(req.userId)
 		local abortReason: string? = nil
 		local isDup = false
+		local dupRec: any = nil
 		local newKeepLv: number? = nil
-		local transformReturnedNonNil = false
 
 		local ok, updated = pcall(function()
 			return adapter:UpdateAsync(key, function(oldData: any): any?
 				abortReason = nil
 				isDup = false
+				dupRec = nil
 				newKeepLv = nil
 				local okSess, sessErr = validateSessionOwnership(oldData, req)
 				if not okSess then
@@ -536,10 +621,25 @@ function KingdomMergeService.CompleteKeepUpgradeJob(
 				end
 				local rec = deepCopy(oldData)
 				local op = rec.operations
-				if type(op.rewardReceipts) == "table" and op.rewardReceipts[req.operationId] ~= nil then
-					isDup = true
+
+				-- R5 G1: Cross-ledger & pendingIntents collision + content fingerprint verification
+				local foundLedger, existing = findReceiptAcrossLedgers(op, req.operationId)
+				if existing ~= nil then
+					if foundLedger == "rewardReceipts" and existing.kind == "KeepUpgradeComplete" and existing.fingerprint == expectedFp then
+						isDup = true
+						dupRec = rec
+						return nil
+					end
+					abortReason = if foundLedger ~= "rewardReceipts"
+						then "OperationIdLedgerCollision: aynı operationId farklı makbuz defterinde kayıtlı"
+						else "OperationContentMismatch: aynı operationId farklı işlem türü veya jobId ile tekrarlandı"
 					return nil
 				end
+				if type(op.pendingIntents) == "table" and op.pendingIntents[req.operationId] ~= nil then
+					abortReason = "IntentOperationIdCollision: operationId bekleyen bir intent ile çakışıyor"
+					return nil
+				end
+
 				local okRevGen, rgErr = validateRevisionAndGeneration(oldData, req)
 				if not okRevGen then
 					abortReason = rgErr
@@ -557,6 +657,12 @@ function KingdomMergeService.CompleteKeepUpgradeJob(
 				end
 				if not jobIdx or not job then
 					abortReason = "KeepUpgradeJobNotFound"
+					return nil
+				end
+
+				-- R5 G3: Live/production Keep upgrade completion MUST be authorized by R6 construction timing engine!
+				if cfg.ENABLED_IN_PRODUCTION == true and job.r6CompletedVerified ~= true then
+					abortReason = "R6ConstructionVerificationRequired: R6 inşaat süre doğrulaması olmadan canlı tamamlama yasak"
 					return nil
 				end
 
@@ -581,23 +687,29 @@ function KingdomMergeService.CompleteKeepUpgradeJob(
 					kind = "KeepUpgradeComplete",
 					status = "Committed",
 					source = "KingdomMergeService",
+					fingerprint = expectedFp,
 					committedAt = req.now,
 					revision = op.saveRevision,
 				}
 				newKeepLv = job.targetLevel
-				transformReturnedNonNil = true
 				return rec
 			end)
 		end)
 
 		if isDup then
-			return { status = "Committed", isDuplicate = true }
+			return {
+				status = "Committed",
+				isDuplicate = true,
+				newRevision = dupRec and dupRec.operations.saveRevision or req.expectedRevision,
+				authoritativeRecord = dupRec,
+			}
 		end
 		if abortReason ~= nil then
 			return { status = "DefinitiveFailure", reason = abortReason }
 		end
 		if not ok or type(updated) ~= "table" then
-			if transformReturnedNonNil and coordinator then
+			-- R5 G1: NEVER bypass Unknown security gate on ambiguous adapter errors!
+			if coordinator then
 				coordinator:SetUnknownState(req.userId, req.operationId, "DurableReward", tostring(updated))
 			end
 			return { status = "Unknown", reason = tostring(updated) }
@@ -810,24 +922,23 @@ function KingdomMergeService.CommitPersistentMerge(
 	local DS = deps.DurableSettlement
 	local cfg = deps.ProgressionConfigV05
 
-	-- Check active raid/encounter/dungeon/duel/conquest conflict BEFORE touching DataStore
-	local activeConflictReason: string? = nil
-	if type(req.activeConflictChecker) == "function" then
-		local hasConflict, reason = req.activeConflictChecker(req.userId)
-		if hasConflict then
-			activeConflictReason = reason or "Aktif savaş/karşılaşma engeli"
-			return { status = "DefinitiveFailure", reason = "ActiveConflictBlocksMerge: " .. tostring(activeConflictReason) }
-		end
-	end
-
 	local function execute(): any
+		-- R5 G2: Active combat/raid conflict check runs INSIDE coordinator critical section (zero TOCTOU race!)
+		local activeConflictReason: string? = nil
+		if type(req.activeConflictChecker) == "function" then
+			local hasConflict, reason = req.activeConflictChecker(req.userId)
+			if hasConflict then
+				activeConflictReason = reason or "Aktif savaş/karşılaşma engeli"
+				return { status = "DefinitiveFailure", reason = "ActiveConflictBlocksMerge: " .. tostring(activeConflictReason) }
+			end
+		end
+
 		local key = getPlayerKey(req.userId)
 		local abortReason: string? = nil
 		local isDup = false
 		local dupRecord: any = nil
 		local refillReport: any = nil
 		local pendingPolicyReport: any = nil
-		local transformReturnedNonNil = false
 
 		local ok, updated = pcall(function()
 			return adapter:UpdateAsync(key, function(oldData: any): any?
@@ -925,7 +1036,6 @@ function KingdomMergeService.CommitPersistentMerge(
 					table.remove(op.recentTransitions, 1)
 				end
 				op.saveRevision = (tonumber(op.saveRevision) or 0) + 1
-				transformReturnedNonNil = true
 				return rec
 			end)
 		end)
@@ -949,24 +1059,42 @@ function KingdomMergeService.CommitPersistentMerge(
 			return { status = "Unknown", reason = tostring(updated) }
 		end
 
-		if coordinator and type(coordinator.RecordSyncedState) == "function" then
-			coordinator:RecordSyncedState(req.userId, updated.operations.saveRevision, updated.kingdom.generation)
-		end
-
-		-- Task F: Update same-server external world adapter (preserves all external ownerships!)
+		-- R5 G2: Execute external world adapter AND post-commit RAM rebuild BEFORE calling RecordSyncedState!
+		-- Durable DataStore commit is NEVER rolled back; if either sync fails, lock conflicting mutations until rebuilt!
 		local externalSummary: any = nil
-		if type(req.externalWorldAdapter) == "table" and type(req.externalWorldAdapter.OnPlayerMergedSameWorld) == "function" then
-			externalSummary = req.externalWorldAdapter:OnPlayerMergedSameWorld(req.userId, updated.kingdom.generation)
-		end
-
-		-- Task D: Post-commit RAM/world rebuild failure NEVER rolls back durable DataStore!
 		local rebuildFailed = false
 		local rebuildError: string? = nil
+
+		if type(req.externalWorldAdapter) == "table" and type(req.externalWorldAdapter.OnPlayerMergedSameWorld) == "function" then
+			local extOk, extRes = pcall(function()
+				return req.externalWorldAdapter:OnPlayerMergedSameWorld(req.userId, updated.kingdom.generation)
+			end)
+			if extOk then
+				externalSummary = extRes
+			else
+				rebuildFailed = true
+				rebuildError = "ExternalWorldSyncFailed: " .. tostring(extRes)
+			end
+		end
+
 		if type(req.onPostCommitRebuild) == "function" then
 			local rbOk, rbRes, rbErr = pcall(req.onPostCommitRebuild, deepCopy(updated))
 			if not rbOk or rbRes ~= true then
 				rebuildFailed = true
-				rebuildError = tostring(if not rbOk then rbRes else (rbErr or "PostCommitRebuildFailed"))
+				local errMsg = tostring(if not rbOk then rbRes else (rbErr or "PostCommitRebuildFailed"))
+				rebuildError = if rebuildError then (rebuildError .. "; " .. errMsg) else errMsg
+			end
+		end
+
+		local mutationsBlockedUntilRebuild = false
+		if rebuildFailed then
+			if coordinator then
+				coordinator:SetUnknownState(req.userId, req.operationId, "MergePostCommitRebuild", tostring(rebuildError))
+				mutationsBlockedUntilRebuild = true
+			end
+		else
+			if coordinator and type(coordinator.RecordSyncedState) == "function" then
+				coordinator:RecordSyncedState(req.userId, updated.operations.saveRevision, updated.kingdom.generation)
 			end
 		end
 
@@ -983,6 +1111,7 @@ function KingdomMergeService.CommitPersistentMerge(
 			rebuildFailed = rebuildFailed,
 			rebuildError = rebuildError,
 			requiresRebuildFromAuthoritative = rebuildFailed,
+			mutationsBlockedUntilRebuild = mutationsBlockedUntilRebuild,
 			authoritativeRecord = deepCopy(updated),
 		}
 	end

@@ -87,6 +87,51 @@ local NORMAL_RESOURCE_SET: { [string]: boolean } = {
 	Iron = true,
 }
 
+-- R5 Task D: All 6 resources (including Shard) are subject to storage capacity on grant & claim
+local ALL_STORAGE_CAP_RESOURCE_SET: { [string]: boolean } = {
+	Wood = true,
+	Stone = true,
+	Food = true,
+	Gold = true,
+	Iron = true,
+	Shard = true,
+}
+
+local function validateStorageCapsTable(caps: any): (boolean, string?)
+	if type(caps) ~= "table" then
+		return false, "InvalidStorageCaps: tablo olmalı"
+	end
+	for resId, capVal in pairs(caps) do
+		local validCap = type(capVal) == "number" and capVal == capVal and math.abs(capVal) ~= math.huge and capVal >= 0
+		if not ALL_STORAGE_CAP_RESOURCE_SET[resId] or not validCap then
+			return false, "InvalidStorageCapEntry: geçersiz kaynak veya kapasite (" .. tostring(resId) .. ")"
+		end
+	end
+	return true, nil
+end
+
+local function resolveEffectiveStorageCaps(req: { [string]: any }, rec: any): ({ [string]: number }?, string?)
+	if type(req.storageCapResolver) == "function" then
+		local okCall, resolved = pcall(req.storageCapResolver, rec)
+		if not okCall then
+			return nil, "StorageCapResolverFailed: " .. tostring(resolved)
+		end
+		local okCaps, capsErr = validateStorageCapsTable(resolved)
+		if not okCaps then
+			return nil, capsErr
+		end
+		return resolved, nil
+	end
+	if req.storageCaps ~= nil then
+		local okCaps, capsErr = validateStorageCapsTable(req.storageCaps)
+		if not okCaps then
+			return nil, capsErr
+		end
+		return req.storageCaps, nil
+	end
+	return nil, nil
+end
+
 local VALID_DUEL_OUTCOMES: { [string]: boolean } = {
 	Win = true,
 	Loss = true,
@@ -1696,11 +1741,108 @@ function DurableSettlement.CommitDurableReward(adapter: any, req: { [string]: an
 				end
 			end
 
+			-- R5 Task D: Optional atomic storage-cap split (direct grant within free cap + excess into pendingRewards)
+			local grantToApply: any = outcome
+			local effectivePendingSpec: any = outcome.pendingReward
+			local deliveredSummary: { [string]: any }? = nil
+			local overflowSummary: { [string]: any }? = nil
+
+			if req.overflowToPending == true then
+				local effCaps, capsErr = resolveEffectiveStorageCaps(req, rec)
+				if capsErr ~= nil or type(effCaps) ~= "table" then
+					meta.aborted = true
+					meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+					meta.abortReason = capsErr or "MissingStorageCapsForOverflowSplit"
+					return nil
+				end
+
+				local directBag = deepCopy(outcome)
+				directBag.pendingReward = nil
+				local overflowItems: { [string]: any } = {}
+				local hasOverflow = false
+
+				if type(outcome.resources) == "table" then
+					local directRes: { [string]: number } = {}
+					local overRes: { [string]: number } = {}
+					for resId, amt in pairs(outcome.resources) do
+						if isFiniteNumber(amt) and amt > 0 then
+							local cap = effCaps[resId]
+							if cap ~= nil then
+								local curBal = tonumber(rec.kingdom.resources[resId]) or 0
+								local freeSpace = math.max(0, math.floor(cap) - curBal)
+								local accept = math.min(amt, freeSpace)
+								local excess = amt - accept
+								if accept > 0 then
+									directRes[resId] = accept
+								end
+								if excess > 0 then
+									overRes[resId] = excess
+									hasOverflow = true
+								end
+							else
+								directRes[resId] = amt
+							end
+						end
+					end
+					directBag.resources = if next(directRes) ~= nil then directRes else nil
+					if next(overRes) ~= nil then
+						overflowItems.resources = overRes
+					end
+				end
+
+				if isPosInt(outcome.shards) then
+					local shardCap = effCaps.Shard
+					if shardCap ~= nil then
+						local curShards = tonumber(rec.profile.shards) or 0
+						local freeShard = math.max(0, math.floor(shardCap) - curShards)
+						local acceptShard = math.min(outcome.shards, freeShard)
+						local excessShard = outcome.shards - acceptShard
+						directBag.shards = if acceptShard > 0 then acceptShard else nil
+						if excessShard > 0 then
+							overflowItems.shards = excessShard
+							hasOverflow = true
+						end
+					end
+				end
+
+				grantToApply = directBag
+				deliveredSummary = {
+					resources = if type(directBag.resources) == "table" then deepCopy(directBag.resources) else nil,
+					shards = directBag.shards,
+				}
+
+				if hasOverflow then
+					local ovMeta = if type(req.overflowMeta) == "table" then req.overflowMeta else {}
+					local ovCategory = ovMeta.category
+					if type(ovCategory) ~= "string" or ovCategory == "" then
+						local hasOvRes = type(overflowItems.resources) == "table" and next(overflowItems.resources) ~= nil
+						local hasOvShard = isPosInt(overflowItems.shards)
+						if hasOvRes then
+							ovCategory = "NormalResource" -- classifyPendingReward auto-assigns SplitOnMerge if shards/collections also present
+						else
+							ovCategory = "ShardOrCollection"
+						end
+					end
+					effectivePendingSpec = {
+						rewardId = ovMeta.rewardId or ("Overflow:" .. req.operationId),
+						source = ovMeta.source or req.source,
+						rewardType = ovMeta.rewardType or "SpecialRewardOverflow",
+						category = ovCategory,
+						items = overflowItems,
+					}
+					overflowSummary = {
+						rewardId = effectivePendingSpec.rewardId,
+						category = ovCategory,
+						items = deepCopy(overflowItems),
+					}
+				end
+			end
+
 			-- Classify & validate pending reward using SchemaV8 parity rules BEFORE mutating
 			local pendingEntryToInsert: any = nil
 			local pendingChannel: string? = nil
-			if outcome.pendingReward ~= nil then
-				local pr = outcome.pendingReward
+			if effectivePendingSpec ~= nil then
+				local pr = effectivePendingSpec
 				local normalizedItems = deepCopy(pr.items)
 				if normalizedItems.collectionIds ~= nil then
 					normalizedItems.collectionIds = normalizePendingCollectionIds(normalizedItems.collectionIds)
@@ -1749,7 +1891,7 @@ function DurableSettlement.CommitDurableReward(adapter: any, req: { [string]: an
 			end
 
 			-- Apply atomic grants
-			applyGrantBagToRecord(rec, outcome)
+			applyGrantBagToRecord(rec, grantToApply)
 
 			if isPosInt(outcome.kingXP) then
 				rec.profile.kingXP = (tonumber(rec.profile.kingXP) or 0) + outcome.kingXP
@@ -1806,7 +1948,12 @@ function DurableSettlement.CommitDurableReward(adapter: any, req: { [string]: an
 			}
 
 			meta.newRevision = op.saveRevision
-			meta.appliedSummary = { operationId = req.operationId, kind = req.operationKind }
+			meta.appliedSummary = {
+				operationId = req.operationId,
+				kind = req.operationKind,
+				delivered = deliveredSummary,
+				overflowPending = overflowSummary,
+			}
 			return rec
 		end
 		return transform, function()
@@ -2124,13 +2271,9 @@ function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any
 		end
 	end
 	if req.storageCaps ~= nil then
-		if type(req.storageCaps) ~= "table" then
-			return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidStorageCaps: tablo olmalı" }
-		end
-		for resId, capVal in pairs(req.storageCaps) do
-			if not NORMAL_RESOURCE_SET[resId] or not isNonNegNum(capVal) then
-				return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidStorageCapEntry: geçersiz kaynak veya kapasite" }
-			end
+		local okCaps, capsErr = validateStorageCapsTable(req.storageCaps)
+		if not okCaps then
+			return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = capsErr }
 		end
 	end
 
@@ -2198,11 +2341,19 @@ function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any
 				return nil
 			end
 
+			local effectiveCaps, capsErr = resolveEffectiveStorageCaps(req, rec)
+			if capsErr ~= nil then
+				meta.aborted = true
+				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+				meta.abortReason = capsErr
+				return nil
+			end
+
 			local toDeliver = if outcome.deliverItems ~= nil then deepCopy(outcome.deliverItems) else deepCopy(rem)
 			local deliveredBag: { [string]: any } = {}
 			local deliveredAnything = false
 
-			-- Validate & deduct resources (respecting optional req.storageCaps contract)
+			-- Validate & deduct resources (respecting optional storageCaps / storageCapResolver contract)
 			if type(toDeliver.resources) == "table" then
 				local delRes: { [string]: number } = {}
 				for resId, reqAmt in pairs(toDeliver.resources) do
@@ -2215,9 +2366,9 @@ function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any
 							return nil
 						end
 						local actualAmt = reqAmt
-						if type(req.storageCaps) == "table" and req.storageCaps[resId] ~= nil then
+						if type(effectiveCaps) == "table" and effectiveCaps[resId] ~= nil then
 							local curStored = tonumber(rec.kingdom.resources[resId]) or 0
-							local freeSpace = math.max(0, req.storageCaps[resId] - curStored)
+							local freeSpace = math.max(0, math.floor(effectiveCaps[resId]) - curStored)
 							if outcome.deliverItems == nil or req.clampToStorageCap == true then
 								actualAmt = math.min(reqAmt, freeSpace)
 							elseif reqAmt > freeSpace then
@@ -2242,7 +2393,7 @@ function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any
 				end
 			end
 
-			-- Validate & deduct shards
+			-- Validate & deduct shards (R5 Task D: Shard capacity CANNOT be bypassed on claim!)
 			if isPosInt(toDeliver.shards) then
 				local avail = tonumber(rem.shards) or 0
 				if toDeliver.shards > avail then
@@ -2251,12 +2402,27 @@ function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any
 					meta.abortReason = "ClaimExceedsRemaining: shards"
 					return nil
 				end
-				rem.shards = avail - toDeliver.shards
-				if rem.shards <= 0 then
-					rem.shards = nil
+				local actualShards = toDeliver.shards
+				if type(effectiveCaps) == "table" and effectiveCaps.Shard ~= nil then
+					local curShards = tonumber(rec.profile.shards) or 0
+					local freeShardSpace = math.max(0, math.floor(effectiveCaps.Shard) - curShards)
+					if outcome.deliverItems == nil or req.clampToStorageCap == true then
+						actualShards = math.min(toDeliver.shards, freeShardSpace)
+					elseif toDeliver.shards > freeShardSpace then
+						meta.aborted = true
+						meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+						meta.abortReason = string.format("StorageCapExceeded: Shard (%s > boş kapasite %s)", tostring(toDeliver.shards), tostring(freeShardSpace))
+						return nil
+					end
 				end
-				deliveredBag.shards = toDeliver.shards
-				deliveredAnything = true
+				if actualShards > 0 then
+					rem.shards = avail - actualShards
+					if rem.shards <= 0 then
+						rem.shards = nil
+					end
+					deliveredBag.shards = actualShards
+					deliveredAnything = true
+				end
 			end
 
 			-- Validate & deduct collectionIds (supports canonical SchemaV8 string array AND legacy map)

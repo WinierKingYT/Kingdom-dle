@@ -212,3 +212,22 @@
 - **`F05` W6:** Olay tamamlama → ilk dayanıklı DataStore yazımı arasındaki ani sunucu çökmesi penceresi (tek-anahtarlı DataStore mimari sınırı).
 - **`R3.3.1-TD01`:** Uzun vadeli güvenli harici receipt arşivleme çözümü olmadan `CompactReceipts` devre dışıdır.
 - **`U01` Geçici Denge:** `ProgressionConfigV05.luau` içindeki Kale tavanları (`5/10/15/20`), Merge Altın bedelleri (`10k/25k/60k`) ve Kale maliyetleri `PROVISIONAL_UNAPPROVED = true`, `ENABLED_IN_PRODUCTION = false` olarak işaretlidir; kullanıcı onayı olmadan üretimde açılamaz.
+
+---
+
+## R5 Güvenlik Düzeltmeleri (R4 Bulguları G1–G3) & Ekonomi Aktivasyon Engelleri (2026-12-13)
+
+### `R4-G1` — Kale Yükseltme Makbuz Çakışması ve İçerik Doğrulaması (OFFLINE ONARILDI)
+- **Konum:** `src/ServerScriptService/Services/Progression/KingdomMergeService.luau` (`StartKeepUpgrade`, `CompleteKeepUpgradeJob`)
+- **Düzeltme:** 3 makbuz defteri (`rewardReceipts`, `duelReceipts`, `purchaseReceipts`) ve `pendingIntents` çapraz çakışma kontrolü, deterministik içerik parmak izi (`fingerprint`), ortak `EconomyLedgerService.TrySpend` harcaması, duplicate çağrısında yetkili kayıt dönüşü ve belirsiz adaptör hatasında zorunlu `coordinator:SetUnknownState` eklendi (`G1_*` testleri PASS).
+
+### `R4-G2` — Merge Sonrası RAM/Dünya Rebuild Hatasında Erken `RecordSyncedState` (OFFLINE ONARILDI)
+- **Konum:** `src/ServerScriptService/Services/Progression/KingdomMergeService.luau` (`CommitPersistentMerge`)
+- **Düzeltme:** `activeConflictChecker` koordinatör kritik bölgesine taşındı; `RecordSyncedState` yalnız dış dünya adaptörü ve `onPostCommitRebuild` başarıyla bittikten sonra çağrılır. Hata durumunda DataStore geri alınmaz, `coordinator:SetUnknownState` ile çakışabilecek mutasyonlar kilitlenir (`G2_*` testi PASS).
+
+### `R4-G3` — Canlı Kale Yükseltmesi Tamamlama İçin R6 İnşaat Doğrulama Kapısı (OFFLINE ONARILDI)
+- **Konum:** `src/ServerScriptService/Services/Progression/KingdomMergeService.luau` (`CompleteKeepUpgradeJob`)
+- **Düzeltme:** `ENABLED_IN_PRODUCTION == true` iken `job.r6CompletedVerified ~= true` olan çağrılar `R6ConstructionVerificationRequired` ile reddedilir (`G3_*` testi PASS).
+
+### Korunan Üretim Aktivasyon Engelleri (`ProductionActivationBlocked`)
+- **`F05` W6**, **`R3.3.1-TD01`**, **`R3.4-F02`**, **`U01`**, **`U04`** (depo eğrileri, kapasite düşüş politikası, Shard kapasitesi) ve **`U06`** (offline gıda eşiği & R6/R7 entegrasyonu) kullanıcı onayı ve canlı doğrulama tamamlanmadan üretimde açılamaz.

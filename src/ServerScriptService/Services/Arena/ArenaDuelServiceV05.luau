@@ -303,8 +303,14 @@ function ArenaDuelServiceV05.ResolveArenaMatch(
 		return true, { match = match, writesStats = false }
 	end
 
-	-- VoluntaryForfeit awards win to opponent (A52)
+	-- B5: VoluntaryForfeit ONLY allowed by real match participant in Preparing or Active state!
 	if opts and type(opts.forfeitByUserId) == "number" then
+		if opts.forfeitByUserId ~= match.playerA and opts.forfeitByUserId ~= match.playerB then
+			return false, { code = "ForfeitNotParticipant" }
+		end
+		if match.state ~= "Preparing" and match.state ~= "Active" then
+			return false, { code = "InvalidStateForForfeit" }
+		end
 		match.state = "Finalized"
 		match.finalizedAt = now
 		match.outcomeKind = "VoluntaryForfeit"
@@ -318,14 +324,16 @@ function ArenaDuelServiceV05.ResolveArenaMatch(
 		return false, { code = "MatchNotActive" }
 	end
 
-	-- Run deterministic combat simulation via R12 ArmyCombatServiceV05
+	-- B5: Deterministic combat simulation aligned 1:1 with MATCH_DURATION_SECONDS (180s, dt=1.0s)
 	local cState = deps.ArmyCombatServiceV05.CreateCombatState(matchId, deps.CombatConfigV05)
 	local teamA = match.loadouts[match.playerA].units
 	local teamB = match.loadouts[match.playerB].units
 
-	local simTime = now
-	local maxTicks = 180
-	for _ = 1, maxTicks do
+	local durationSec = aState.cfg.MATCH_DURATION_SECONDS or 180
+	local simStart = now
+	local simTime = simStart
+	local timedOut = false
+	for step = 1, durationSec do
 		local aliveA, aliveB = {}, {}
 		for _, u in ipairs(teamA) do
 			if u.alive then table.insert(aliveA, u) end
@@ -346,7 +354,10 @@ function ArenaDuelServiceV05.ResolveArenaMatch(
 				deps.ArmyCombatServiceV05.ExecuteAttack(cState, u, aliveA[1], match.mode, simTime, nil, nil)
 			end
 		end
-		simTime += 2.0
+		simTime = simStart + step
+		if step == durationSec then
+			timedOut = true
+		end
 	end
 
 	local function teamHpRatio(team: { any }): number
@@ -363,7 +374,8 @@ function ArenaDuelServiceV05.ResolveArenaMatch(
 
 	match.state = "Finalized"
 	match.finalizedAt = simTime
-	match.outcomeKind = "Normal"
+	match.simulatedSeconds = simTime - simStart
+	match.outcomeKind = if timedOut then "Timeout" else "Normal"
 	if math.abs(ratioA - ratioB) < 1e-6 then
 		match.isDraw = true
 		match.winnerUserId = nil
@@ -386,7 +398,7 @@ function ArenaDuelServiceV05.ResolveArenaMatch(
 	}
 end
 
--- A53: Durable mode-scoped stats committed ONCE per matchId in operations.duelReceipts
+-- A53 + R20-A B5/B6: Durable mode-scoped stats committed ONCE per matchId in operations.duelReceipts
 function ArenaDuelServiceV05.CommitArenaMatchStats(
 	adapter: any,
 	match: any,
@@ -396,8 +408,10 @@ function ArenaDuelServiceV05.CommitArenaMatchStats(
 		expectedRevision: number,
 		expectedGeneration: number,
 		now: number,
+		epoch: number?,
 	},
-	coordinator: any?
+	coordinator: any?,
+	mutationGuard: any?
 ): { [string]: any }
 	if type(match) ~= "table" or match.state ~= "Finalized" then
 		return { status = "DefinitiveFailure", reason = "MatchNotFinalized" }
@@ -407,6 +421,7 @@ function ArenaDuelServiceV05.CommitArenaMatchStats(
 	end
 
 	local opId = "ArenaMatch:" .. match.matchId .. ":" .. tostring(req.userId)
+	local fp = match.mode .. "|" .. match.matchId .. "|" .. tostring(match.winnerUserId or "Draw")
 	local function execute()
 		local key = "player_" .. tostring(req.userId)
 		local abortReason: string? = nil
@@ -416,22 +431,24 @@ function ArenaDuelServiceV05.CommitArenaMatchStats(
 			return adapter:UpdateAsync(key, function(oldData: any): any?
 				abortReason = nil
 				isDup = false
-				if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then
-					abortReason = "InvalidSchema"
-					return nil
-				end
-				local fence = oldData.operations and oldData.operations.sessionFence
-				if not fence or fence.sessionId ~= req.expectedSessionId then
-					abortReason = "SessionFenceMismatch"
-					return nil
-				end
-				if oldData.operations.duelReceipts and oldData.operations.duelReceipts[opId] then
-					isDup = true
-					return nil
-				end
-				if (oldData.operations.saveRevision or 0) ~= req.expectedRevision then
-					abortReason = "RevisionMismatch"
-					return nil
+				local gReq = {
+					operationId = opId,
+					expectedSessionId = req.expectedSessionId,
+					expectedRevision = req.expectedRevision,
+					expectedGeneration = req.expectedGeneration,
+					now = req.now,
+					epoch = req.epoch,
+				}
+				if mutationGuard then
+					local pre = mutationGuard.ValidatePreconditions(oldData, gReq, "duelReceipts", match.mode, fp)
+					if not pre.ok then abortReason = pre.reason; return nil end
+					if pre.isDuplicate then isDup = true; return nil end
+				else
+					if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then abortReason = "InvalidSchema"; return nil end
+					local fence = oldData.operations and oldData.operations.sessionFence
+					if not fence or fence.sessionId ~= req.expectedSessionId then abortReason = "SessionFenceMismatch"; return nil end
+					if oldData.operations.duelReceipts and oldData.operations.duelReceipts[opId] then isDup = true; return nil end
+					if (oldData.operations.saveRevision or 0) ~= req.expectedRevision then abortReason = "RevisionMismatch"; return nil end
 				end
 
 				local rec = deepCopy(oldData)
@@ -466,7 +483,8 @@ function ArenaDuelServiceV05.CommitArenaMatchStats(
 					kind = match.mode,
 					status = "Committed",
 					source = match.matchId,
-					fingerprint = match.mode .. "|" .. match.matchId .. "|" .. tostring(match.winnerUserId or "Draw"),
+					epoch = req.epoch,
+					fingerprint = fp,
 					committedAt = req.now,
 					revision = rec.operations.saveRevision,
 				}
@@ -481,6 +499,9 @@ function ArenaDuelServiceV05.CommitArenaMatchStats(
 			return { status = "DefinitiveFailure", reason = abortReason }
 		end
 		if not ok or type(updated) ~= "table" then
+			if coordinator then
+				coordinator:SetUnknownState(req.userId, opId, "DuelResult", tostring(updated))
+			end
 			return { status = "Unknown", reason = tostring(updated) }
 		end
 		return {
@@ -496,6 +517,35 @@ function ArenaDuelServiceV05.CommitArenaMatchStats(
 		return coordinator:Run(req.userId, "DuelResult", opId, execute)
 	end
 	return execute()
+end
+
+-- B5: Recoverable two-player match stats commit (partial failure retries only the pending player!)
+function ArenaDuelServiceV05.CommitBothPlayersMatchStats(
+	adapterA: any,
+	adapterB: any,
+	match: any,
+	reqA: any,
+	reqB: any,
+	coordinator: any?,
+	mutationGuard: any?
+): { [string]: any }
+	if type(match) ~= "table" or match.state ~= "Finalized" then
+		return { allCommitted = false, reason = "MatchNotFinalized" }
+	end
+	if match.outcomeKind == "TechnicalCancel" then
+		return { allCommitted = true, skipped = true, reason = "TechnicalCancelWritesNoStats" }
+	end
+	match.statCommitStatus = match.statCommitStatus or {}
+	local resA = ArenaDuelServiceV05.CommitArenaMatchStats(adapterA, match, reqA, coordinator, mutationGuard)
+	local resB = ArenaDuelServiceV05.CommitArenaMatchStats(adapterB, match, reqB, coordinator, mutationGuard)
+	match.statCommitStatus[reqA.userId] = if resA.status == "Committed" then "Committed" else "PendingRetry"
+	match.statCommitStatus[reqB.userId] = if resB.status == "Committed" then "Committed" else "PendingRetry"
+	return {
+		allCommitted = (resA.status == "Committed" and resB.status == "Committed"),
+		playerA = resA,
+		playerB = resB,
+		statCommitStatus = deepCopy(match.statCommitStatus),
+	}
 end
 
 function ArenaDuelServiceV05.BuildArenaHudSnapshot(aState: any, record: any, userId: number): { [string]: any }

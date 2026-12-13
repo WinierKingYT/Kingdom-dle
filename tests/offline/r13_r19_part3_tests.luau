@@ -68,6 +68,7 @@ end
 local SchemaV8 = loadModule("src/ServerScriptService/Services/Persistence/SchemaV8.luau")
 local DurableSettlement = loadModule("src/ServerScriptService/Services/Persistence/DurableSettlement.luau")
 local SessionFenceRejoin = loadModule("src/ServerScriptService/Services/Persistence/SessionFenceRejoin.luau")
+local MutationGuardV05 = loadModule("src/ServerScriptService/Services/Persistence/MutationGuardV05.luau")
 
 local ProgressionConfigV05 = loadModule("src/ReplicatedStorage/Shared/ProgressionConfigV05.luau")
 local ProgressionResolver = loadModule("src/ServerScriptService/Services/Progression/ProgressionResolver.luau")
@@ -181,6 +182,7 @@ local deps = {
 	SchemaV8 = SchemaV8,
 	DurableSettlement = DurableSettlement,
 	SessionFenceRejoin = SessionFenceRejoin,
+	MutationGuardV05 = MutationGuardV05,
 	ProgressionConfigV05 = ProgressionConfigV05,
 	ProgressionResolver = ProgressionResolver,
 	KingdomMergeService = KingdomMergeService,
@@ -450,16 +452,29 @@ do
 	local okSkipFloor = DungeonService.StartDungeonRun(dngState, p1, { userId = 1001, floor = 5, now = now + 7000 })
 	check("R16_A41_sequential_floor_lock", not okSkipFloor)
 
-	local okRun, run = DungeonService.StartDungeonRun(dngState, p1, { userId = 1001, floor = 3, now = now + 7000 })
+	local okRun, run = DungeonService.StartDungeonRun(dngState, p1, { userId = 1001, floor = 3, now = now + 7000 }, deps)
 	check("R16_A42_isolated_run_locks_real_soldiers_and_creates_copies",
 		okRun and DungeonService.HasActiveDungeonRun(dngState, 1001) and DungeonService.IsSoldierLockedInDungeon(dngState, 1001, trainedSoldierId)
 		and #run.temporaryArmy == 1 and run.temporaryArmy[1].isTemporaryCopy == true
 	)
+	-- B2: Forged early completion BEFORE defeating floor enemies MUST be rejected!
+	local forgedComp = DungeonService.CompleteDungeonRun(adapter, dngState, {
+		runId = run.runId, userId = 1001, expectedSessionId = "sess_1001", expectedRevision = rev1,
+		expectedGeneration = 1, now = now + 7010,
+	}, deps)
+	check("R20A_B2_forged_dungeon_complete_rejected", forgedComp.status == "DefinitiveFailure" and forgedComp.reason == "DungeonEnemiesNotDefeated")
+
+	-- Execute real authoritative combat inside the isolated dungeon combatState
+	local simT = now + 7015
+	while run.enemies[1].alive do
+		ArmyCombatServiceV05.ExecuteAttack(run.combatState, run.temporaryArmy[1], run.enemies[1], "Encounter", simT, { battleId = run.battleId }, deps)
+		simT += 2
+	end
 	local comp = DungeonService.CompleteDungeonRun(adapter, dngState, {
 		runId = run.runId, userId = 1001, expectedSessionId = "sess_1001", expectedRevision = rev1,
-		expectedGeneration = 1, clearDurationSeconds = 45, weekId = "2026-W50", now = now + 7050,
+		expectedGeneration = 1, weekId = "2026-W50", now = now + 7050,
 	}, deps)
-	check("R16_A43_first_clear_committed_atomically", comp.status == "Committed" and comp.wasFirstClear == true and comp.highestFloor == 3)
+	check("R16_A43_first_clear_committed_atomically", comp.status == "Committed" and comp.wasFirstClear == true and comp.highestFloor == 3 and comp.serverDurationSeconds == 50)
 	rev1 = comp.newRevision
 
 	-- Sweep on completed floor 3 succeeds; Sweep on uncompleted floor 4 rejected!
@@ -509,8 +524,14 @@ do
 		operationId = "place_spec_1", userId = 1001, expectedSessionId = "sess_1001", expectedRevision = rev1, expectedGeneration = 1,
 		now = now + 8020, blueprintId = "Special_AutoSawmill", gx = 4, gz = 0,
 	}, deps)
-	check("R17_A46_special_building_placed_workerless", placeSpec.status == "Committed" and placeSpec.workerlessRatePerMin == 24)
+	check("R17_A46_B4_special_building_timed_job_started", placeSpec.status == "Committed" and placeSpec.job ~= nil)
 	rev1 = placeSpec.newRevision
+	local doneSpec = MarketWheelBuffService.CompleteSpecialBuildingConstruction(adapter, {
+		operationId = "place_spec_done_1", jobId = placeSpec.job.jobId, userId = 1001, expectedSessionId = "sess_1001",
+		expectedRevision = rev1, expectedGeneration = 1, now = now + 8060,
+	}, deps)
+	check("R17_A46_B4_special_building_completed_workerless", doneSpec.status == "Committed" and doneSpec.workerlessRatePerMin == 24)
+	rev1 = doneSpec.newRevision
 
 	-- Gold Wheel odds sum to 10000 bps, retry returns stored result (zero re-roll!)
 	local gOdds = MarketWheelBuffService.GetEffectiveWheelOdds("GoldWheel", 0, MarketWheelConfigV05)
@@ -525,9 +546,9 @@ do
 	rev1 = spin1.newRevision
 	local spin1Retry = MarketWheelBuffService.SpinWheel(adapter, {
 		operationId = "spin_g_1", userId = 1001, expectedSessionId = "sess_1001", expectedRevision = rev1, expectedGeneration = 1,
-		now = now + 8031, wheelType = "GoldWheel", serverRollBps = 9999,
+		now = now + 8031, wheelType = "GoldWheel", serverRollBps = 100,
 	}, deps)
-	check("R17_A47_wheel_retry_idempotent_zero_reroll", spin1Retry.status == "Committed" and spin1Retry.isDuplicate == true)
+	check("R17_A47_wheel_retry_idempotent_zero_reroll", spin1Retry.status == "Committed" and spin1Retry.isDuplicate == true and spin1Retry.outcome ~= nil)
 
 	-- Use Potion -> 600s online timer, feeds R9, zero offline effect!
 	local usePot = MarketWheelBuffService.UsePotion(adapter, {

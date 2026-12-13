@@ -273,7 +273,9 @@ function MarketWheelBuffService.PurchaseRngShopItem(
 	return execute()
 end
 
--- A46: Place owned Special Production Building blueprint (workerless, Keep+Skill cap, Merge-preserved)
+-- A46 + R20-A B4: Start timed Special Production Building construction via R6 rules
+-- (blueprint ownership, plot bounds/overlap/main-road, BOTH special & total building caps,
+-- construction slot cap, atomic spend; ZERO production until CompleteSpecialBuildingConstruction!)
 function MarketWheelBuffService.PlaceSpecialBuilding(
 	adapter: any,
 	req: {
@@ -287,7 +289,16 @@ function MarketWheelBuffService.PlaceSpecialBuilding(
 		gx: number,
 		gz: number,
 	},
-	deps: { MarketWheelConfigV05: any, EconomyLedgerService: any, EconomyConfigV05: any },
+	deps: {
+		MarketWheelConfigV05: any,
+		EconomyLedgerService: any,
+		EconomyConfigV05: any,
+		ProgressionResolver: any?,
+		ProgressionConfigV05: any?,
+		ConstructionService: any?,
+		ConstructionConfigV05: any?,
+		MutationGuardV05: any?,
+	},
 	coordinator: any?
 ): { [string]: any }
 	local spec = deps.MarketWheelConfigV05.SPECIAL_BUILDINGS[req.blueprintId]
@@ -295,31 +306,34 @@ function MarketWheelBuffService.PlaceSpecialBuilding(
 		return { status = "DefinitiveFailure", reason = "UnknownSpecialBuilding" }
 	end
 
+	local fp = "PlaceSpecStart|" .. req.blueprintId .. "|" .. tostring(req.gx) .. "|" .. tostring(req.gz)
 	local function execute()
 		local key = "player_" .. tostring(req.userId)
 		local abortReason: string? = nil
 		local isDup = false
+		local createdJob: any = nil
 
 		local ok, updated = pcall(function()
 			return adapter:UpdateAsync(key, function(oldData: any): any?
 				abortReason = nil
 				isDup = false
-				if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then
-					abortReason = "InvalidSchema"
-					return nil
-				end
-				local fence = oldData.operations and oldData.operations.sessionFence
-				if not fence or fence.sessionId ~= req.expectedSessionId then
-					abortReason = "SessionFenceMismatch"
-					return nil
-				end
-				if oldData.operations.rewardReceipts and oldData.operations.rewardReceipts[req.operationId] then
-					isDup = true
-					return nil
-				end
-				if (oldData.operations.saveRevision or 0) ~= req.expectedRevision then
-					abortReason = "RevisionMismatch"
-					return nil
+				createdJob = nil
+				if deps.MutationGuardV05 then
+					local pre = deps.MutationGuardV05.ValidatePreconditions(oldData, req, "rewardReceipts", "PlaceSpecialBuildingStart", fp)
+					if not pre.ok then
+						abortReason = pre.reason
+						return nil
+					end
+					if pre.isDuplicate then
+						isDup = true
+						return nil
+					end
+				else
+					if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then abortReason = "InvalidSchema"; return nil end
+					local fence = oldData.operations and oldData.operations.sessionFence
+					if not fence or fence.sessionId ~= req.expectedSessionId then abortReason = "SessionFenceMismatch"; return nil end
+					if oldData.operations.rewardReceipts and oldData.operations.rewardReceipts[req.operationId] then isDup = true; return nil end
+					if (oldData.operations.saveRevision or 0) ~= req.expectedRevision then abortReason = "RevisionMismatch"; return nil end
 				end
 
 				local rec = deepCopy(oldData)
@@ -328,16 +342,74 @@ function MarketWheelBuffService.PlaceSpecialBuilding(
 					return nil
 				end
 
-				local cap = deps.MarketWheelConfigV05.GetSpecialBuildingCap(rec.kingdom.keepLevel, rec.kingdom.skillTree)
-				local currentSpecials = 0
+				-- Plot bounds & protected center/main road check
+				local plotSize = tonumber(rec.kingdom.plotSize) or 12
+				local half = math.floor(plotSize / 2)
+				if type(req.gx) ~= "number" or type(req.gz) ~= "number" or math.abs(req.gx) > half or math.abs(req.gz) > half then
+					abortReason = "OutOfPlotBounds"
+					return nil
+				end
+				if req.gx == 0 and req.gz == 0 then
+					abortReason = "KeepTileProtected"
+					return nil
+				end
+
+				-- Overlap check against existing buildings AND active construction jobs (canonical gx/gz + localX/localZ)
+				for _, b in ipairs(rec.kingdom.buildings or {}) do
+					local bx = b.gx or b.localX
+					local bz = b.gz or b.localZ
+					if bx == req.gx and bz == req.gz then
+						abortReason = "TileOccupiedByBuilding"
+						return nil
+					end
+				end
+				local activeJobsCount = 0
+				local activeSpecialJobs = 0
+				for _, j in ipairs(rec.kingdom.constructionJobs or {}) do
+					if j.status == "Building" or j.status == "Queued" then
+						activeJobsCount += 1
+						if j.isSpecialBuilding == true then
+							activeSpecialJobs += 1
+						end
+						local jx = j.gx or j.localX
+						local jz = j.gz or j.localZ
+						if jx == req.gx and jz == req.gz then
+							abortReason = "TileReservedByConstructionJob"
+							return nil
+						end
+					end
+				end
+
+				-- Construction slot cap check (R6)
+				if deps.ConstructionService and deps.ConstructionConfigV05 then
+					local slotCap = deps.ConstructionService.GetConstructionSlotCap(rec, deps)
+					if activeJobsCount >= slotCap then
+						abortReason = "ConstructionSlotCapReached"
+						return nil
+					end
+				end
+
+				-- Special building cap check (Keep + SkillTree)
+				local specialCap = deps.MarketWheelConfigV05.GetSpecialBuildingCap(rec.kingdom.keepLevel, rec.kingdom.skillTree)
+				local currentSpecials = activeSpecialJobs
 				for _, b in ipairs(rec.kingdom.buildings or {}) do
 					if b.isSpecialBuilding == true then
 						currentSpecials += 1
 					end
 				end
-				if currentSpecials >= cap then
+				if currentSpecials >= specialCap then
 					abortReason = "SpecialBuildingCapReached"
 					return nil
+				end
+
+				-- Total building cap check (R4 ProgressionResolver)
+				if deps.ProgressionResolver and deps.ProgressionConfigV05 then
+					local caps = deps.ProgressionResolver.ResolveCapacities(rec, deps.ProgressionConfigV05)
+					local totalUsed = #(rec.kingdom.buildings or {}) + activeJobsCount
+					if caps and caps.totalBuildingsCap and totalUsed >= caps.totalBuildingsCap then
+						abortReason = "TotalBuildingCapReached"
+						return nil
+					end
 				end
 
 				local okSpend, errSpend = deps.EconomyLedgerService.TrySpend(rec, spec.placeCost, deps.EconomyConfigV05, { operationId = req.operationId })
@@ -346,28 +418,37 @@ function MarketWheelBuffService.PlaceSpecialBuilding(
 					return nil
 				end
 
-				rec.kingdom.buildings = rec.kingdom.buildings or {}
-				table.insert(rec.kingdom.buildings, {
+				local dur = spec.buildDurationSeconds or 30
+				createdJob = {
+					jobId = "specjob_" .. tostring(req.operationId),
 					buildingId = "spec_" .. tostring(req.operationId),
+					jobType = "SpecialBuildingBuild",
 					definitionId = spec.definitionId,
 					blueprintId = req.blueprintId,
 					isSpecialBuilding = true,
-					workerlessRatePerMin = spec.workerlessRatePerMin,
-					resource = spec.resource,
-					level = 1,
+					targetLevel = 1,
 					gx = req.gx,
 					gz = req.gz,
 					localX = req.gx,
 					localZ = req.gz,
-				})
+					totalWork = dur,
+					remainingWork = dur,
+					startedAt = req.now,
+					completesAt = req.now + dur,
+					lastProgressAt = req.now,
+					status = "Building",
+					paidCost = spec.placeCost,
+				}
+				rec.kingdom.constructionJobs = rec.kingdom.constructionJobs or {}
+				table.insert(rec.kingdom.constructionJobs, createdJob)
 
 				rec.operations.saveRevision = (tonumber(rec.operations.saveRevision) or 0) + 1
 				rec.operations.rewardReceipts[req.operationId] = {
 					operationId = req.operationId,
-					kind = "PlaceSpecialBuilding",
+					kind = "PlaceSpecialBuildingStart",
 					status = "Committed",
 					source = "SpecialBuilding",
-					fingerprint = "PlaceSpec|" .. req.blueprintId,
+					fingerprint = fp,
 					committedAt = req.now,
 					revision = rec.operations.saveRevision,
 				}
@@ -382,12 +463,15 @@ function MarketWheelBuffService.PlaceSpecialBuilding(
 			return { status = "DefinitiveFailure", reason = abortReason }
 		end
 		if not ok or type(updated) ~= "table" then
+			if coordinator then
+				coordinator:SetUnknownState(req.userId, req.operationId, "SavePlayer", tostring(updated))
+			end
 			return { status = "Unknown", reason = tostring(updated) }
 		end
 		return {
 			status = "Committed",
 			isDuplicate = false,
-			workerlessRatePerMin = spec.workerlessRatePerMin,
+			job = createdJob,
 			newRevision = updated.operations.saveRevision,
 			authoritativeRecord = deepCopy(updated),
 		}
@@ -397,6 +481,163 @@ function MarketWheelBuffService.PlaceSpecialBuilding(
 		return coordinator:Run(req.userId, "SavePlayer", req.operationId, execute)
 	end
 	return execute()
+end
+
+function MarketWheelBuffService.CompleteSpecialBuildingConstruction(
+	adapter: any,
+	req: {
+		operationId: string,
+		jobId: string,
+		userId: number,
+		expectedSessionId: string,
+		expectedRevision: number,
+		expectedGeneration: number,
+		now: number,
+	},
+	deps: { MarketWheelConfigV05: any, MutationGuardV05: any? },
+	coordinator: any?
+): { [string]: any }
+	local fp = "PlaceSpecComplete|" .. tostring(req.jobId)
+	local function execute()
+		local key = "player_" .. tostring(req.userId)
+		local abortReason: string? = nil
+		local isDup = false
+		local rateOut = 0
+
+		local ok, updated = pcall(function()
+			return adapter:UpdateAsync(key, function(oldData: any): any?
+				abortReason = nil
+				isDup = false
+				rateOut = 0
+				if deps.MutationGuardV05 then
+					local pre = deps.MutationGuardV05.ValidatePreconditions(oldData, req, "rewardReceipts", "PlaceSpecialBuildingComplete", fp)
+					if not pre.ok then abortReason = pre.reason; return nil end
+					if pre.isDuplicate then isDup = true; return nil end
+				else
+					if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then abortReason = "InvalidSchema"; return nil end
+					local fence = oldData.operations and oldData.operations.sessionFence
+					if not fence or fence.sessionId ~= req.expectedSessionId then abortReason = "SessionFenceMismatch"; return nil end
+					if oldData.operations.rewardReceipts and oldData.operations.rewardReceipts[req.operationId] then isDup = true; return nil end
+					if (oldData.operations.saveRevision or 0) ~= req.expectedRevision then abortReason = "RevisionMismatch"; return nil end
+				end
+
+				local rec = deepCopy(oldData)
+				local jobIdx, job = nil, nil
+				for i, j in ipairs(rec.kingdom.constructionJobs or {}) do
+					if j.jobId == req.jobId and j.jobType == "SpecialBuildingBuild" and j.status == "Building" then
+						jobIdx = i
+						job = j
+						break
+					end
+				end
+				if not job then
+					abortReason = "SpecialBuildingJobNotFound"
+					return nil
+				end
+				if (req.now or 0) < (job.completesAt or 0) then
+					abortReason = "SpecialBuildingNotFinished"
+					return nil
+				end
+
+				local spec = deps.MarketWheelConfigV05.SPECIAL_BUILDINGS[job.blueprintId]
+				rateOut = (spec and spec.workerlessRatePerMin) or 0
+				rec.kingdom.buildings = rec.kingdom.buildings or {}
+				table.insert(rec.kingdom.buildings, {
+					buildingId = job.buildingId,
+					definitionId = job.definitionId,
+					blueprintId = job.blueprintId,
+					isSpecialBuilding = true,
+					workerlessRatePerMin = rateOut,
+					resource = spec and spec.resource or "Wood",
+					level = 1,
+					gx = job.gx,
+					gz = job.gz,
+					localX = job.gx,
+					localZ = job.gz,
+				})
+				table.remove(rec.kingdom.constructionJobs, jobIdx)
+
+				rec.operations.saveRevision = (tonumber(rec.operations.saveRevision) or 0) + 1
+				rec.operations.rewardReceipts[req.operationId] = {
+					operationId = req.operationId,
+					kind = "PlaceSpecialBuildingComplete",
+					status = "Committed",
+					source = "SpecialBuilding",
+					fingerprint = fp,
+					committedAt = req.now,
+					revision = rec.operations.saveRevision,
+				}
+				return rec
+			end)
+		end)
+
+		if isDup then
+			return { status = "Committed", isDuplicate = true, authoritativeRecord = updated }
+		end
+		if abortReason ~= nil then
+			return { status = "DefinitiveFailure", reason = abortReason }
+		end
+		if not ok or type(updated) ~= "table" then
+			if coordinator then
+				coordinator:SetUnknownState(req.userId, req.operationId, "SavePlayer", tostring(updated))
+			end
+			return { status = "Unknown", reason = tostring(updated) }
+		end
+		return {
+			status = "Committed",
+			isDuplicate = false,
+			workerlessRatePerMin = rateOut,
+			newRevision = updated.operations.saveRevision,
+			authoritativeRecord = deepCopy(updated),
+		}
+	end
+
+	if coordinator then
+		return coordinator:Run(req.userId, "SavePlayer", req.operationId, execute)
+	end
+	return execute()
+end
+
+-- B4: Produces ONLY from completed special buildings (zero output while in constructionJobs),
+-- applying R9 ModifierServiceV05 (VillageEconomy) + R5 EconomyLedgerService.GrantProduction!
+function MarketWheelBuffService.CollectWorkerlessSpecialProduction(
+	record: any,
+	dtSeconds: number,
+	deps: {
+		EconomyLedgerService: any,
+		EconomyConfigV05: any,
+		ProgressionResolver: any?,
+		ProgressionConfigV05: any?,
+		ModifierServiceV05: any?,
+		ModifierConfigV05: any?,
+		CollectionService: any?,
+		CollectionCatalogV05: any?,
+	}
+): { [string]: number }
+	local granted: { [string]: number } = {}
+	if type(record) ~= "table" or type(record.kingdom) ~= "table" or dtSeconds <= 0 then
+		return granted
+	end
+	for _, b in ipairs(record.kingdom.buildings or {}) do
+		if b.isSpecialBuilding == true and (tonumber(b.workerlessRatePerMin) or 0) > 0 and type(b.resource) == "string" then
+			local baseAmt = (b.workerlessRatePerMin / 60) * dtSeconds
+			local effectiveAmt = baseAmt
+			if deps.ModifierServiceV05 and deps.ModifierConfigV05 then
+				local ev = deps.ModifierServiceV05.EvaluateStat(baseAmt, "productionRate", record, "VillageEconomy", nil, deps)
+				if type(ev) == "table" and type(ev.finalValue) == "number" then
+					effectiveAmt = ev.finalValue
+				end
+			end
+			local amt = math.floor(effectiveAmt)
+			if amt > 0 then
+				local res = deps.EconomyLedgerService.GrantProduction(record, b.resource, amt, deps)
+				if res.ok and (res.accepted or 0) > 0 then
+					granted[b.resource] = (granted[b.resource] or 0) + res.accepted
+				end
+			end
+		end
+	end
+	return granted
 end
 
 -- ============================================================================
@@ -455,6 +696,7 @@ function MarketWheelBuffService.SpinWheel(
 		now: number,
 		wheelType: string, -- "GoldWheel" | "RoyalWheel"
 		serverRollBps: number?, -- 0..9999 server-side roll (client NEVER sets)
+		epoch: number?,
 	},
 	deps: {
 		MarketWheelConfigV05: any,
@@ -463,6 +705,7 @@ function MarketWheelBuffService.SpinWheel(
 		CollectionCatalogV05: any,
 		CollectionService: any,
 		SchemaV8: any?,
+		MutationGuardV05: any?,
 	},
 	coordinator: any?
 ): { [string]: any }
@@ -470,39 +713,53 @@ function MarketWheelBuffService.SpinWheel(
 		return { status = "DefinitiveFailure", reason = "InvalidWheelType" }
 	end
 
+	-- B1: Compute deterministic roll ONCE BEFORE UpdateAsync so callback retries NEVER re-roll!
+	local opHash = 0
+	for i = 1, #req.operationId do
+		opHash = (opHash * 31 + string.byte(req.operationId, i)) % 2147483647
+	end
+	local fixedRollBps = math.floor(tonumber(req.serverRollBps) or (detHash(opHash + req.userId * 13 + req.now) * 10000)) % 10000
+	local reqFp = "WheelSpin|" .. req.wheelType .. "|" .. tostring(fixedRollBps)
+
 	local function execute()
 		local key = "player_" .. tostring(req.userId)
 		local abortReason: string? = nil
 		local isDup = false
-		local dupResult: any = nil
+		local dupOutcome: any = nil
 		local spinOutcome: any = nil
 
 		local ok, updated = pcall(function()
 			return adapter:UpdateAsync(key, function(oldData: any): any?
 				abortReason = nil
 				isDup = false
-				dupResult = nil
+				dupOutcome = nil
 				spinOutcome = nil
-				if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then
-					abortReason = "InvalidSchema"
-					return nil
-				end
-				local fence = oldData.operations and oldData.operations.sessionFence
-				if not fence or fence.sessionId ~= req.expectedSessionId then
-					abortReason = "SessionFenceMismatch"
-					return nil
-				end
-
-				-- Retry returns exact stored outcome (ZERO re-roll!)
-				if oldData.operations.rewardReceipts and oldData.operations.rewardReceipts[req.operationId] then
-					local existing = oldData.operations.rewardReceipts[req.operationId]
-					isDup = true
-					dupResult = existing.fingerprint
-					return nil
-				end
-				if (oldData.operations.saveRevision or 0) ~= req.expectedRevision then
-					abortReason = "RevisionMismatch"
-					return nil
+				if deps.MutationGuardV05 then
+					local pre = deps.MutationGuardV05.ValidatePreconditions(oldData, req, "rewardReceipts", "WheelSpin", reqFp)
+					if not pre.ok then
+						abortReason = pre.reason
+						return nil
+					end
+					if pre.isDuplicate then
+						isDup = true
+						dupOutcome = pre.existingReceipt and pre.existingReceipt.outcome
+						return nil
+					end
+				else
+					if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then abortReason = "InvalidSchema"; return nil end
+					local fence = oldData.operations and oldData.operations.sessionFence
+					if not fence or fence.sessionId ~= req.expectedSessionId then abortReason = "SessionFenceMismatch"; return nil end
+					if oldData.operations.rewardReceipts and oldData.operations.rewardReceipts[req.operationId] then
+						local existing = oldData.operations.rewardReceipts[req.operationId]
+						if existing.kind ~= "WheelSpin" or existing.fingerprint ~= reqFp then
+							abortReason = "OperationContentMismatch"
+							return nil
+						end
+						isDup = true
+						dupOutcome = existing.outcome
+						return nil
+					end
+					if (oldData.operations.saveRevision or 0) ~= req.expectedRevision then abortReason = "RevisionMismatch"; return nil end
 				end
 
 				local rec = deepCopy(oldData)
@@ -519,7 +776,7 @@ function MarketWheelBuffService.SpinWheel(
 					return nil
 				end
 
-				-- Charge wheel cost / entitlement
+				-- Charge wheel cost / entitlement (B1: closed premium policy blocks paid spins!)
 				if req.wheelType == "GoldWheel" then
 					local okSpend, errSpend = deps.EconomyLedgerService.TrySpend(
 						rec,
@@ -539,6 +796,10 @@ function MarketWheelBuffService.SpinWheel(
 					elseif (ent.earned or 0) > 0 then
 						ent.earned -= 1
 					elseif (ent.paid or 0) > 0 then
+						if deps.MarketWheelConfigV05.ENABLED_IN_PRODUCTION ~= true then
+							abortReason = "ClosedPremiumPaidSpinDisabled"
+							return nil
+						end
 						ent.paid -= 1
 					else
 						abortReason = "NoRoyalSpinEntitlement"
@@ -555,32 +816,60 @@ function MarketWheelBuffService.SpinWheel(
 					return nil
 				end
 
-				local rollBps = math.floor(tonumber(req.serverRollBps) or (detHash(req.now * 97 + req.userId * 13 + curPity) * 10000)) % 10000
 				local chosen = odds.entries[#odds.entries].reward
 				local acc = 0
 				for _, entry in ipairs(odds.entries) do
 					acc += entry.effectiveBps
-					if rollBps < acc then
+					if fixedRollBps < acc then
 						chosen = entry.reward
 						break
 					end
 				end
 
-				-- Update pity counter (reset on pity target hit, else +1)
+				-- Update pity counter
 				if chosen.isPityTarget then
 					rec.profile.pity[pityKey] = 0
 				else
 					rec.profile.pity[pityKey] = curPity + 1
 				end
 
-				-- Deliver reward (using R8 collection/stage/Shard rules for Collection rewards!)
+				-- B1: Deliver via R5 special-reward overflow (NEVER truncates existing high balances!)
 				local deliverySummary = chosen.kind
+				local overflowQueued = false
+				local function deliverGrant(grantMap: { resources: { [string]: number }?, shards: number? }): boolean
+					if deps.MutationGuardV05 then
+						local dOk, dInfo = deps.MutationGuardV05.DeliverSpecialRewardWithOverflow(
+							rec, "Wheel:" .. req.operationId, req.wheelType, grantMap, req.now, deps
+						)
+						if not dOk then
+							abortReason = dInfo.reason or "OverflowDeliveryFailed"
+							return false
+						end
+						overflowQueued = dInfo.queuedPending
+						return true
+					end
+					-- Fallback preserving existing high balance if MutationGuardV05 not supplied
+					if grantMap.resources then
+						for rName, rAmt in pairs(grantMap.resources) do
+							local cur = tonumber(rec.kingdom.resources[rName]) or 0
+							local cap = deps.EconomyLedgerService.GetCapacity(rec, rName, deps)
+							local free = math.max(0, cap - cur)
+							rec.kingdom.resources[rName] = cur + math.min(rAmt, free)
+						end
+					end
+					if grantMap.shards and grantMap.shards > 0 then
+						local curS = tonumber(rec.profile.shards) or 0
+						local capS = deps.EconomyLedgerService.GetCapacity(rec, "Shard", deps)
+						local freeS = math.max(0, capS - curS)
+						rec.profile.shards = curS + math.min(grantMap.shards, freeS)
+					end
+					return true
+				end
+
 				if chosen.kind == "Resource" then
-					local cap = deps.EconomyLedgerService.GetCapacity(rec, chosen.resource, deps)
-					rec.kingdom.resources[chosen.resource] = math.min(cap, (tonumber(rec.kingdom.resources[chosen.resource]) or 0) + chosen.amount)
+					if not deliverGrant({ resources = { [chosen.resource] = chosen.amount } }) then return nil end
 				elseif chosen.kind == "Shards" then
-					local cap = deps.EconomyLedgerService.GetCapacity(rec, "Shard", deps)
-					rec.profile.shards = math.min(cap, (tonumber(rec.profile.shards) or 0) + chosen.amount)
+					if not deliverGrant({ shards = chosen.amount }) then return nil end
 				elseif chosen.kind == "Potion" then
 					rec.kingdom.buffInventory = rec.kingdom.buffInventory or {}
 					rec.kingdom.buffInventory[chosen.itemId] = (tonumber(rec.kingdom.buffInventory[chosen.itemId]) or 0) + 1
@@ -597,8 +886,7 @@ function MarketWheelBuffService.SpinWheel(
 						deliverySummary = "Collection:RaceStageUp"
 					else
 						local dupeVal = (def and def.duplicateShardValue) or 25
-						local cap = deps.EconomyLedgerService.GetCapacity(rec, "Shard", deps)
-						rec.profile.shards = math.min(cap, (tonumber(rec.profile.shards) or 0) + dupeVal)
+						if not deliverGrant({ shards = dupeVal }) then return nil end
 						deliverySummary = "Collection:DuplicateToShards"
 					end
 				end
@@ -608,6 +896,7 @@ function MarketWheelBuffService.SpinWheel(
 					rewardId = chosen.rewardId,
 					rarity = chosen.rarity,
 					deliverySummary = deliverySummary,
+					overflowQueued = overflowQueued,
 					pityAfter = rec.profile.pity[pityKey],
 					pityTriggered = odds.pityTriggered,
 				}
@@ -618,7 +907,9 @@ function MarketWheelBuffService.SpinWheel(
 					kind = "WheelSpin",
 					status = "Committed",
 					source = req.wheelType,
-					fingerprint = req.wheelType .. "|" .. chosen.rewardId .. "|" .. deliverySummary,
+					epoch = req.epoch,
+					fingerprint = reqFp,
+					outcome = deepCopy(spinOutcome),
 					committedAt = req.now,
 					revision = rec.operations.saveRevision,
 				}
@@ -627,12 +918,15 @@ function MarketWheelBuffService.SpinWheel(
 		end)
 
 		if isDup then
-			return { status = "Committed", isDuplicate = true, storedFingerprint = dupResult, authoritativeRecord = updated }
+			return { status = "Committed", isDuplicate = true, outcome = dupOutcome, authoritativeRecord = updated }
 		end
 		if abortReason ~= nil then
 			return { status = "DefinitiveFailure", reason = abortReason }
 		end
 		if not ok or type(updated) ~= "table" then
+			if coordinator then
+				coordinator:SetUnknownState(req.userId, req.operationId, "DurableReward", tostring(updated))
+			end
 			return { status = "Unknown", reason = tostring(updated) }
 		end
 		return {

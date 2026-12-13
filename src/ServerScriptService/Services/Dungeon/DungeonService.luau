@@ -75,7 +75,8 @@ function DungeonService.StartDungeonRun(
 		floor: number,
 		usedTempBuffs: boolean?,
 		now: number,
-	}
+	},
+	deps: { ArmyCombatServiceV05: any?, CombatConfigV05: any? }?
 ): (boolean, any)
 	if DungeonService.HasActiveDungeonRun(dState, req.userId) then
 		return false, { code = "DungeonRunAlreadyActive" }
@@ -92,7 +93,6 @@ function DungeonService.StartDungeonRun(
 	local runId = "dng_" .. tostring(req.userId) .. "_" .. tostring(dState.nextRunSeq)
 	dState.nextRunSeq += 1
 
-	-- Create temporary encounter copies from real army snapshot; lock real soldiers from world tasks
 	local tempCopies = {}
 	local lockedMap: { [string]: string } = {}
 	for _, s in ipairs((record and record.kingdom and record.kingdom.soldiers) or {}) do
@@ -104,17 +104,52 @@ function DungeonService.StartDungeonRun(
 				sourceSoldierId = sid,
 				class = s.unitClass or s.class or "Infantry",
 				ownerUserId = req.userId,
+				faction = "P" .. tostring(req.userId),
 				isTemporaryCopy = true,
 				alive = true,
 				hp = s.hp or 120,
+				attack = 25,
+				defense = 10,
+				x = 0,
+				z = 0,
+				worldRunId = runId,
 			})
 		end
 	end
 
+	-- B2: Create deterministic floor enemy & authoritative battle record in isolated combat state!
+	local enemyUnit = {
+		unitId = "dng_enemy_" .. runId .. "_1",
+		class = "Infantry",
+		faction = "DungeonEnemies",
+		alive = true,
+		hp = math.max(20, math.floor((floorDef.difficultyPower or 120) * 0.2)),
+		defense = 5,
+		x = 3,
+		z = 0,
+		worldRunId = runId,
+	}
+	local battleId = "dng_battle_" .. runId
+	local runCombatState = nil
+	if deps and deps.ArmyCombatServiceV05 and deps.CombatConfigV05 then
+		runCombatState = deps.ArmyCombatServiceV05.CreateCombatState(runId, deps.CombatConfigV05)
+		deps.ArmyCombatServiceV05.StartAuthoritativeBattle(runCombatState, {
+			battleId = battleId,
+			contextName = "Encounter",
+			enemyUnitIds = { enemyUnit.unitId },
+			now = req.now,
+		})
+	end
+
 	local run = {
 		runId = runId,
+		battleId = battleId,
+		combatState = runCombatState,
+		enemies = { enemyUnit },
 		userId = req.userId,
 		floor = req.floor,
+		kingdomGeneration = (record and record.kingdom and record.kingdom.generation) or 1,
+		kingAlive = true,
 		encounterType = floorDef.encounterType,
 		state = dState.cfg.RUN_STATES.Preparing,
 		startedAt = req.now,
@@ -126,7 +161,6 @@ function DungeonService.StartDungeonRun(
 	dState.activeRunsByUserId[req.userId] = run
 	dState.lockedSoldierIdsByUserId[req.userId] = lockedMap
 
-	-- Transition immediately to Active
 	run.state = dState.cfg.RUN_STATES.Active
 	return true, run
 end
@@ -141,6 +175,7 @@ function DungeonService.HandleDungeonKingDeath(dState: any, runId: string): (boo
 	if not run or run.state ~= "Active" then
 		return false, { code = "RunNotActive" }
 	end
+	run.kingAlive = false
 	run.state = dState.cfg.RUN_STATES.Failed
 	releaseRunLocks(dState, run)
 	return true, {
@@ -168,7 +203,8 @@ function DungeonService.CancelDungeonRun(dState: any, runId: string, reason: str
 	}
 end
 
--- A43: Atomic firstClear + floor + bestTime + reward commit (idempotent via runId)
+-- A43 + R20-A B2: Atomic firstClear + floor + server-authoritative bestTime + R5 overflow reward
+-- REQUIRES real authoritative battle completion (zero forged completions!)
 function DungeonService.CompleteDungeonRun(
 	adapter: any,
 	dState: any,
@@ -178,23 +214,46 @@ function DungeonService.CompleteDungeonRun(
 		expectedSessionId: string,
 		expectedRevision: number,
 		expectedGeneration: number,
-		clearDurationSeconds: number,
+		clearDurationSeconds: number?, -- Ignored; server computes now - run.startedAt!
 		weekId: string?,
 		now: number,
 	},
-	deps: { DungeonConfigV05: any, EconomyLedgerService: any, EconomyConfigV05: any },
+	deps: {
+		DungeonConfigV05: any,
+		EconomyLedgerService: any,
+		EconomyConfigV05: any,
+		ArmyCombatServiceV05: any?,
+		MutationGuardV05: any?,
+	},
 	coordinator: any?
 ): { [string]: any }
 	local run = dState.runs[req.runId]
 	if not run or run.userId ~= req.userId then
 		return { status = "DefinitiveFailure", reason = "RunNotFound" }
 	end
-	if run.state == "Cancelled" or run.state == "Failed" then
-		return { status = "DefinitiveFailure", reason = "RunAlreadyTerminated:" .. run.state }
+	if run.state ~= "Active" and run.state ~= "RewardPending" then
+		return { status = "DefinitiveFailure", reason = "RunNotActive:" .. tostring(run.state) }
+	end
+	if run.kingAlive ~= true then
+		return { status = "DefinitiveFailure", reason = "KingDiedInDungeon" }
+	end
+	if req.expectedGeneration ~= nil and run.kingdomGeneration ~= req.expectedGeneration then
+		return { status = "DefinitiveFailure", reason = "RunGenerationMismatch" }
+	end
+
+	-- B2: Verify real authoritative combat completion (all floor enemies defeated!)
+	if not deps.ArmyCombatServiceV05 or not run.combatState then
+		return { status = "DefinitiveFailure", reason = "MissingAuthoritativeDungeonCombat" }
+	end
+	local battle = deps.ArmyCombatServiceV05.GetAuthoritativeBattleRecord(run.combatState, run.battleId)
+	if not battle or battle.completed ~= true then
+		return { status = "DefinitiveFailure", reason = "DungeonEnemiesNotDefeated" }
 	end
 
 	local floorDef = deps.DungeonConfigV05.FLOORS[run.floor]
 	local opId = "DungeonRun:" .. req.runId
+	local serverDuration = math.max(1, math.floor((req.now or run.startedAt) - (run.startedAt or 0)))
+	local fp = "Dungeon|" .. tostring(run.floor) .. "|" .. req.runId
 	run.state = deps.DungeonConfigV05.RUN_STATES.RewardPending
 
 	local function execute()
@@ -210,22 +269,23 @@ function DungeonService.CompleteDungeonRun(
 				isDup = false
 				wasFirstClear = false
 				rewardApplied = nil
-				if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then
-					abortReason = "InvalidSchema"
-					return nil
-				end
-				local fence = oldData.operations and oldData.operations.sessionFence
-				if not fence or fence.sessionId ~= req.expectedSessionId then
-					abortReason = "SessionFenceMismatch"
-					return nil
-				end
-				if oldData.operations.rewardReceipts and oldData.operations.rewardReceipts[opId] then
-					isDup = true
-					return nil
-				end
-				if (oldData.operations.saveRevision or 0) ~= req.expectedRevision then
-					abortReason = "RevisionMismatch"
-					return nil
+				local guardReq = {
+					operationId = opId,
+					expectedSessionId = req.expectedSessionId,
+					expectedRevision = req.expectedRevision,
+					expectedGeneration = req.expectedGeneration,
+					now = req.now,
+				}
+				if deps.MutationGuardV05 then
+					local pre = deps.MutationGuardV05.ValidatePreconditions(oldData, guardReq, "rewardReceipts", "DungeonComplete", fp)
+					if not pre.ok then abortReason = pre.reason; return nil end
+					if pre.isDuplicate then isDup = true; return nil end
+				else
+					if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then abortReason = "InvalidSchema"; return nil end
+					local fence = oldData.operations and oldData.operations.sessionFence
+					if not fence or fence.sessionId ~= req.expectedSessionId then abortReason = "SessionFenceMismatch"; return nil end
+					if oldData.operations.rewardReceipts and oldData.operations.rewardReceipts[opId] then isDup = true; return nil end
+					if (oldData.operations.saveRevision or 0) ~= req.expectedRevision then abortReason = "RevisionMismatch"; return nil end
 				end
 
 				local rec = deepCopy(oldData)
@@ -239,13 +299,11 @@ function DungeonService.CompleteDungeonRun(
 				if run.floor > (rec.profile.dungeon.highestFloor or 0) then
 					rec.profile.dungeon.highestFloor = run.floor
 				end
-				local dur = math.max(1, math.floor(tonumber(req.clearDurationSeconds) or 1))
 				local prevBest = tonumber(rec.profile.dungeon.bestTimes[fKey])
-				if prevBest == nil or dur < prevBest then
-					rec.profile.dungeon.bestTimes[fKey] = dur
+				if prevBest == nil or serverDuration < prevBest then
+					rec.profile.dungeon.bestTimes[fKey] = serverDuration
 				end
 
-				-- Record weekly performance & buff-used flag in canonical profile.rankingCounters
 				rec.profile.rankingCounters = rec.profile.rankingCounters or {}
 				if type(req.weekId) == "string" and req.weekId ~= "" then
 					local wkKey = "dungeonClears_" .. req.weekId
@@ -257,13 +315,24 @@ function DungeonService.CompleteDungeonRun(
 
 				local rew = if wasFirstClear then floorDef.firstClear else floorDef.repeatReward
 				rewardApplied = rew
-				local goldCap = deps.EconomyLedgerService.GetCapacity(rec, "Gold", deps)
-				local curGold = tonumber(rec.kingdom.resources.Gold) or 0
-				rec.kingdom.resources.Gold = math.min(goldCap, curGold + (rew.Gold or 0))
-
-				local shardCap = deps.EconomyLedgerService.GetCapacity(rec, "Shard", deps)
-				local curShards = tonumber(rec.profile.shards) or 0
-				rec.profile.shards = math.min(shardCap, curShards + (rew.Shards or 0))
+				if deps.MutationGuardV05 then
+					local dOk, dInfo = deps.MutationGuardV05.DeliverSpecialRewardWithOverflow(
+						rec, opId, "DungeonFloor:" .. fKey,
+						{ resources = { Gold = rew.Gold or 0 }, shards = rew.Shards or 0 },
+						req.now, deps
+					)
+					if not dOk then
+						abortReason = dInfo.reason or "DungeonRewardOverflowFailed"
+						return nil
+					end
+				else
+					local goldCap = deps.EconomyLedgerService.GetCapacity(rec, "Gold", deps)
+					local curG = tonumber(rec.kingdom.resources.Gold) or 0
+					rec.kingdom.resources.Gold = curG + math.min(rew.Gold or 0, math.max(0, goldCap - curG))
+					local shardCap = deps.EconomyLedgerService.GetCapacity(rec, "Shard", deps)
+					local curS = tonumber(rec.profile.shards) or 0
+					rec.profile.shards = curS + math.min(rew.Shards or 0, math.max(0, shardCap - curS))
+				end
 
 				if (rew.RoyalSpins or 0) > 0 then
 					rec.profile.royalSpinEntitlements = rec.profile.royalSpinEntitlements or { freeDaily = 0, earned = 0, paid = 0 }
@@ -276,7 +345,7 @@ function DungeonService.CompleteDungeonRun(
 					kind = "DungeonComplete",
 					status = "Committed",
 					source = "DungeonFloor:" .. fKey,
-					fingerprint = "Dungeon|" .. fKey .. "|" .. (wasFirstClear and "First" or "Repeat"),
+					fingerprint = fp,
 					committedAt = req.now,
 					revision = rec.operations.saveRevision,
 				}
@@ -293,6 +362,9 @@ function DungeonService.CompleteDungeonRun(
 			return { status = "DefinitiveFailure", reason = abortReason }
 		end
 		if not ok or type(updated) ~= "table" then
+			if coordinator then
+				coordinator:SetUnknownState(req.userId, opId, "DurableReward", tostring(updated))
+			end
 			return { status = "Unknown", reason = tostring(updated) }
 		end
 
@@ -302,6 +374,7 @@ function DungeonService.CompleteDungeonRun(
 			status = "Committed",
 			isDuplicate = false,
 			wasFirstClear = wasFirstClear,
+			serverDurationSeconds = serverDuration,
 			reward = rewardApplied,
 			highestFloor = updated.profile.dungeon.highestFloor,
 			newRevision = updated.operations.saveRevision,

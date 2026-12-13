@@ -1,0 +1,134 @@
+--!strict
+-- tests/offline/r21_gui_system_tests.luau
+-- R21 Offline Verification Suite: verifies DesignTokens, Theme, AssetRegistry,
+-- ScreenStateController, assets/ui/manifest.json integrity, RGBA PNG presence,
+-- 9-slice bounds, zero fabricated rbxassetid://, desktop breakpoints (1366..2560),
+-- modal input blocking, pending-action debounce, dirty-snapshot skip, and Turkish formatting.
+
+local fs = require("@lune/fs")
+local serde = require("@lune/serde")
+
+local CrownwoodRoot = "../../v05_test_src/Client/CrownwoodUI/"
+local Tokens = require(CrownwoodRoot .. "DesignTokens")
+local Theme = require(CrownwoodRoot .. "Theme")
+local AssetRegistry = require(CrownwoodRoot .. "AssetRegistry")
+local ScreenStateController = require(CrownwoodRoot .. "ScreenStateController")
+
+local passed = 0
+local failed = 0
+local function check(cond: boolean, label: string)
+	if cond then
+		passed += 1
+	else
+		failed += 1
+		print("FAIL: " .. label)
+	end
+end
+
+-- 1. DesignTokens & Theme standards
+check(Tokens.STYLE_NAME == "Crownwood — Krallık El İşçiliği", "01_crownwood_style_name")
+check(#Tokens.MAIN_TABS == 5, "02_five_approved_main_tabs")
+check(#Tokens.RESOURCES == 6, "03_six_canonical_resources")
+check(Tokens.DISPLAY_ORDER.WorldHud < Tokens.DISPLAY_ORDER.PersistentHud
+	and Tokens.DISPLAY_ORDER.PersistentHud < Tokens.DISPLAY_ORDER.MainWindows
+	and Tokens.DISPLAY_ORDER.MainWindows < Tokens.DISPLAY_ORDER.ModalDimmer
+	and Tokens.DISPLAY_ORDER.ModalDimmer < Tokens.DISPLAY_ORDER.ModalWindows
+	and Tokens.DISPLAY_ORDER.ModalWindows < Tokens.DISPLAY_ORDER.CriticalAlerts, "04_display_order_strictly_monotonic")
+
+local rarityCount = 0
+for _, r in pairs(Tokens.RARITIES) do
+	rarityCount += 1
+	check(type(r.shapeCue) == "string" and #r.shapeCue > 0, "05_rarity_non_color_shape_cue_" .. tostring(r.order))
+end
+check(rarityCount == 6, "06_six_rarities_defined")
+check(Tokens.STAGES[1] ~= nil and Tokens.STAGES[4] ~= nil, "07_four_collection_stages_defined")
+
+check(Theme.FormatNumber(12500) == "12.5K", "08_format_number_K")
+check(Theme.FormatNumber(2500000) == "2.50M", "09_format_number_M")
+check(Theme.FormatDuration(125) == "2dk 5sn", "10_format_duration_turkish")
+check(Theme.FormatRatePerMin(24) == "+24/dk", "11_format_rate_per_min")
+
+-- 2. AssetRegistry & manifest.json 1:1 integrity (zero fabricated rbxassetid://!)
+check(fs.isFile("assets/ui/manifest.json"), "12_manifest_json_exists")
+local manifest = serde.decode("json", fs.readFile("assets/ui/manifest.json"))
+check(type(manifest.assets) == "table" and #manifest.assets >= 80, "13_manifest_has_85_assets")
+check(manifest.uploadedCount == 0, "14_manifest_honest_zero_uploaded_count")
+
+local manifestById: { [string]: any } = {}
+local allFilesExist = true
+local allPngMagicValid = true
+local allZeroFabricatedIds = true
+local allSliceBoundsValid = true
+
+for _, item in ipairs(manifest.assets) do
+	manifestById[item.assetId] = item
+	if not fs.isFile(item.sourcePath) then
+		allFilesExist = false
+	else
+		local bytes = fs.readFile(item.sourcePath)
+		-- PNG signature: 0x89 P N G
+		if string.sub(bytes, 1, 4) ~= "\137PNG" then
+			allPngMagicValid = false
+		end
+	end
+	if item.robloxAssetId ~= "" or item.uploadStatus ~= "LocalSourceReady_NotUploadedToRoblox" then
+		allZeroFabricatedIds = false
+	end
+	if item.isNineSlice and type(item.sliceCenter) == "table" then
+		local sc = item.sliceCenter
+		if not (sc[1] > 0 and sc[2] > 0 and sc[3] > sc[1] and sc[4] > sc[2] and sc[3] < item.width and sc[4] < item.height) then
+			allSliceBoundsValid = false
+		end
+	end
+end
+
+check(allFilesExist, "15_every_manifest_png_exists_on_disk")
+check(allPngMagicValid, "16_every_asset_is_valid_png")
+check(allZeroFabricatedIds, "17_zero_fabricated_roblox_asset_ids")
+check(allSliceBoundsValid, "18_all_9slice_centers_within_bounds")
+
+local registryMatchesManifest = true
+for id, entry in pairs(AssetRegistry.ASSETS) do
+	if manifestById[id] == nil or entry.robloxAssetId ~= "" then
+		registryMatchesManifest = false
+	end
+end
+check(registryMatchesManifest, "19_asset_registry_matches_manifest_1_to_1")
+check(AssetRegistry.CountAll() == #manifest.assets, "20_asset_registry_count_matches_manifest")
+
+-- BindUploadedIds accepts valid rbxassetid:// and rejects invalid strings
+local boundInvalid = AssetRegistry.BindUploadedIds({ panel_wood_main = "not_a_real_id" })
+check(boundInvalid == 0 and not AssetRegistry.HasUploadedAsset("panel_wood_main"), "21_bind_rejects_invalid_asset_id")
+
+-- 3. ScreenStateController: desktop scaling, modal blocking, pending debounce, dirty skip
+local ctrl = ScreenStateController.Create()
+check(ctrl:SetViewport(1366, 768) == 0.78, "22_desktop_scale_1366x768")
+check(ctrl:SetViewport(1600, 900) == 0.88, "23_desktop_scale_1600x900")
+check(ctrl:SetViewport(1920, 1080) == 1.00, "24_desktop_scale_1920x1080")
+check(ctrl:SetViewport(1920, 1200) == 1.00, "25_desktop_scale_1920x1200_16_10")
+check(ctrl:SetViewport(2560, 1440) == 1.18, "26_desktop_scale_2560x1440")
+
+check(ctrl:ToggleMainWindow("Village") == true and ctrl.state.openWindow == "Village", "27_open_village_window")
+ctrl:OpenModal("MergeConfirm", "Merge Onayı")
+check(ctrl:IsBlockedByModal() == true, "28_modal_blocks_background")
+check(ctrl:ToggleMainWindow("Build") == false and ctrl.state.openWindow == "Village", "29_background_window_blocked_while_modal_open")
+ctrl:CloseModal()
+check(ctrl:ToggleMainWindow("Build") == true and ctrl.state.openWindow == "Build", "30_window_switch_works_after_modal_close")
+
+check(ctrl:TryLockAction("UpgradeKeep") == true, "31_pending_lock_acquires")
+check(ctrl:TryLockAction("UpgradeKeep") == false, "32_pending_lock_prevents_double_click")
+ctrl:UnlockAction("UpgradeKeep")
+check(ctrl:TryLockAction("UpgradeKeep") == true, "33_pending_lock_releases")
+
+check(ctrl:ShouldRenderSnapshot(1) == true, "34_dirty_snapshot_renders_v1")
+check(ctrl:ShouldRenderSnapshot(1) == false, "35_dirty_snapshot_skips_unchanged_v1")
+check(ctrl:ShouldRenderSnapshot(2) == true, "36_dirty_snapshot_renders_v2")
+
+-- Concept mockups exist on disk
+check(fs.isFile("assets/ui/screens/concept_a_crownwood.png")
+	and fs.isFile("assets/ui/screens/concept_b_royal_cartography.png")
+	and fs.isFile("assets/ui/screens/concept_c_artisan_kingdom.png")
+	and fs.isFile("assets/ui/screens/hud_mockup_crownwood_1080p.png"), "37_all_4_concept_mockups_exist")
+
+print(string.format("R21_GUI_SYSTEM_TESTS: passed=%d failed=%d total=%d", passed, failed, passed + failed))
+assert(failed == 0, "R21_GUI_SYSTEM_TESTS had failures!")

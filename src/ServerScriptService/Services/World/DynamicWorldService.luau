@@ -342,7 +342,7 @@ function DynamicWorldService.AllocatePlayerVillage(world: any, userId: number, n
 	if registry and type(registry.ReservePlot) == "function" then
 		local worldOriginX = chosenAnchor.cx * world.cfg.CHUNK_SIZE_STUDS
 		local worldOriginZ = chosenAnchor.cz * world.cfg.CHUNK_SIZE_STUDS
-		local rOk, rRes = registry.ReservePlot(userId, worldOriginX, worldOriginZ, world.cfg.VILLAGE_RESERVE_SIZE)
+		local rOk, rRes = registry:ReservePlot(userId, worldOriginX, worldOriginZ)
 		if not rOk then
 			return false, { code = "PlotReservationFailed", detail = rRes }
 		end
@@ -390,7 +390,7 @@ function DynamicWorldService.ReleasePlayerVillage(world: any, userId: number): (
 	end
 	local registry = world.deps and world.deps.plotReservationRegistry
 	if registry and type(registry.ReleasePlot) == "function" then
-		registry.ReleasePlot(userId)
+		registry:ReleasePlot(userId)
 	end
 	world.usedAnchors[pState.anchorId] = nil
 	world.players[userId] = nil

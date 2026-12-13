@@ -55,10 +55,13 @@ lune run tests/offline/r6_construction_tests.luau
 # 14. R7 Village Expansion (12x12->20x20), NPC/Class Capacity, Overcap, Timed Training, Persistent Templates, G9.3 Move/Demolish/Dismiss, R6 J1-J3 Fixes & R4-R7 Tycoon Sim (32 assertions)
 lune run tests/offline/r7_village_npc_tests.luau
 
-# 15. Offline v1–v7 -> v8 dry-run migration tool over all 13 synthetic fixtures (zero DataStore, zero mutation)
+# 15. PART 2 (R8–R12) Races/Collection, Modifiers, Dynamic World/A*/Fog, Territory Conquest/Rejoin, Army/Combat/AutoReplenish, P2-F01..F03 & 20-Step R4-R12 E2E + Offline Lua VM Bench (114 assertions)
+lune run tests/offline/r8_r12_part2_tests.luau
+
+# 16. Offline v1–v7 -> v8 dry-run migration tool over all 13 synthetic fixtures (zero DataStore, zero mutation)
 lune run tools/migrate_v8_dryrun.luau
 
-# 16. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD/Persistence/Schema v8+Migration+DurableSettlement+R4+R5+R6+R7 isolation checks)
+# 17. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD/Persistence/Schema v8+Migration+DurableSettlement+R4-R12 isolation checks)
 python tools/static_audit.py
 ```
 

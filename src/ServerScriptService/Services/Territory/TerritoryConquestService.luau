@@ -251,11 +251,10 @@ function TerritoryConquestService.BuildExternalStructure(
 		end
 		-- Enforce Merge class unlock if ProgressionResolver provided
 		if deps and deps.ProgressionResolver and record then
-			local mergeCount = (record.profile and record.profile.mergeCount) or 0
-			if type(deps.ProgressionResolver.IsSoldierClassUnlocked) == "function" then
-				local unlocked = deps.ProgressionResolver.IsSoldierClassUnlocked(mergeCount, soldierClass)
-				if not unlocked then
-					return false, { code = "SoldierClassLockedByMerge", soldierClass = soldierClass }
+			if type(deps.ProgressionResolver.EvaluateAccess) == "function" and deps.ProgressionConfigV05 then
+				local access = deps.ProgressionResolver.EvaluateAccess(record, soldierClass, deps.ProgressionConfigV05)
+				if not access or access.allowed ~= true then
+					return false, { code = "SoldierClassLockedByMerge", soldierClass = soldierClass, reason = access and access.lockReason }
 				end
 			end
 		end
@@ -266,8 +265,8 @@ function TerritoryConquestService.BuildExternalStructure(
 		local spendOk, spendRes = deps.EconomyLedgerService.TrySpend(
 			record,
 			def.cost,
-			operationId,
-			deps.EconomyConfig
+			deps.EconomyConfigV05 or deps.EconomyConfig,
+			{ operationId = operationId }
 		)
 		if not spendOk then
 			return false, { code = "InsufficientResources", detail = spendRes }

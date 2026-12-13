@@ -267,4 +267,18 @@
 - **Düzeltme:** Geçersiz, askıda, başka dünyaya ait veya slotu dolu şablonlar artık `assignedTemplateId` olarak geri yazılmaz; işçi güvenli `Idle` durumuna geçer (`J3_invalid_template_not_restored_worker_idle` PASS).
 
 ### Korunan Üretim Aktivasyon Engelleri (`ProductionActivationBlocked`)
-- **`F05` W6**, **`R3.3.1-TD01`** (ekonomi + inşaat + köy/eğitim `rewardReceipts` büyüme baskısı dahil), **`R3.4-F02`**, **`U01`**, **`U04`**, **`U06`**, **`U07`**, **`U08`**, **`U14`** ve canlı Studio/DataStore doğrulamaları.
+- **`F05` W6**, **`R3.3.1-TD01`** (ekonomi + inşaat + köy/eğitim + R8 koleksiyon `rewardReceipts` büyüme baskısı dahil), **`R3.4-F02`**, **`U01`–`U15`** (tümü `PROVISIONAL_UNAPPROVED = true`, `ENABLED_IN_PRODUCTION = false`) ve canlı Studio/DataStore doğrulamaları.
+
+---
+
+## PART 2 (R8–R12) Teknik Bulguları ve Kapanışlar (`development/v0.5`, 2026-12-13)
+
+### Kapatılan R7 Güvenlik Bulguları (`OfflineVerified`)
+- **`P2-F01` (Kanonik `gx/gz` Çakışma Uyumu):** `ConstructionService.luau` ve `VillageNpcService.luau` çakışma kontrolleri kanonik `gx`/`gz` alanlarını okuyacak, yazımlar ise `gx/gz` + `localX/localZ` aynalamasını birlikte güncelleyecek şekilde düzeltildi (`r8_r12_part2_tests` ile `OfflineVerified`).
+- **`P2-F02` (Zorunlu `loadId` Dedup ve Dünya Bağlamı):** `VillageNpcService.DeliverWorkerLoad` zorunlu boş-olmayan `loadId`, zorunlu tekilleştirme, `maxCarryCapacity` ve R10/R11 `worldContext` (`worldRunId`, `chunkGeneration`, `territoryOwnerUserId`) doğrulamasıyla güçlendirildi (`OfflineVerified`).
+- **`P2-F03` (Çoklu Şablon `slotCap` & Dış Hedef Koruması):** `VillageNpcService.ValidateAssignmentTemplate` ve `KingdomMergeService` aynı `targetBuildingId` hedefli tüm şablonların işçi toplamını `slotCap`'e karşı denetler; doğrulanmamış `isExternalTarget` şablonlarını reddeder (`OfflineVerified`).
+
+### Açık Riskler ve Ertelenen Canlı Doğrulamalar (`RuntimeVerificationPending` / `ProductionActivationBlocked`)
+- **`P2-R01` (Çok Oyunculu Toprak/Rejoin Yarı-Commit ve Stale-Session Riski):** R11 toprak sahipliği ve 300 sn rejoin köprüsü tek sunucu içi atomik bellek durumu olarak doğrulanmıştır; canlı Roblox sunucular arası hızlı sunucu geçişi + eş zamanlı DataStore kesintisi altında yarı-commit/bayat oturum yarışları canlı ortamda henüz doğrulanmamıştır (`RuntimeVerificationPending`).
+- **`P2-R02` (R10–R12 Canlı Roblox Fizik, Replikasyon ve FPS):** Offline Lune VM mikro-ölçümleri (`world81`, `astar50`, `mod1000`, `combat500`) yalnızca Lua mantık maliyetini ölçer; canlı Roblox `workspace:Raycast`, `Humanoid` hareketi, 8 oyunculu istemci replikasyonu ve mobil FPS garantisi **değildir**.
+- **Üretim Aktivasyonu Engelli (`ProductionActivationBlocked`):** `SchemaMigrations.SCHEMA_VERSION = 7` ve `9/9` güvenlik bayrağı `false` olarak korunur; `F05 W6`, `R3.3.1-TD01`, `R3.4-F02` ve onaylanmamış `U01–U15` kapanmadan v8 aktivasyonu yapılamaz.

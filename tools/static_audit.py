@@ -718,6 +718,18 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     r7_cfg_rel = "src/ReplicatedStorage/Shared/VillageConfigV05.luau"
     r7_vil_rel = "src/ServerScriptService/Services/Village/VillageNpcService.luau"
     r7_hud_rel = "src/StarterPlayer/StarterPlayerScripts/HUD/VillageV05PanelHelper.luau"
+    r8_cat_rel = "src/ReplicatedStorage/Shared/CollectionCatalogV05.luau"
+    r8_col_rel = "src/ServerScriptService/Services/Collection/CollectionService.luau"
+    r8_hud_rel = "src/StarterPlayer/StarterPlayerScripts/HUD/CollectionV05PanelHelper.luau"
+    r9_cfg_rel = "src/ReplicatedStorage/Shared/ModifierConfigV05.luau"
+    r9_mod_rel = "src/ServerScriptService/Services/Modifiers/ModifierServiceV05.luau"
+    r10_cfg_rel = "src/ReplicatedStorage/Shared/WorldConfigV05.luau"
+    r10_wld_rel = "src/ServerScriptService/Services/World/DynamicWorldService.luau"
+    r11_cfg_rel = "src/ReplicatedStorage/Shared/TerritoryConfigV05.luau"
+    r11_ter_rel = "src/ServerScriptService/Services/Territory/TerritoryConquestService.luau"
+    r12_cfg_rel = "src/ReplicatedStorage/Shared/CombatConfigV05.luau"
+    r12_cmb_rel = "src/ServerScriptService/Services/Combat/ArmyCombatServiceV05.luau"
+    r12_hud_rel = "src/StarterPlayer/StarterPlayerScripts/HUD/WorldArmyV05PanelHelper.luau"
     ps_rel = "src/ServerScriptService/Services/Persistence/ProfileSanitizer.luau"
     studio_test_files = {
         "src/ServerScriptService/Services/StudioTestSuite.luau",
@@ -742,6 +754,16 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     r6_con_lines = files.get(r6_con_rel, [])
     r7_cfg_text = "\n".join(files.get(r7_cfg_rel, []))
     r7_vil_lines = files.get(r7_vil_rel, [])
+    r8_cat_text = "\n".join(files.get(r8_cat_rel, []))
+    r8_col_lines = files.get(r8_col_rel, [])
+    r9_cfg_text = "\n".join(files.get(r9_cfg_rel, []))
+    r9_mod_lines = files.get(r9_mod_rel, [])
+    r10_cfg_text = "\n".join(files.get(r10_cfg_rel, []))
+    r10_wld_lines = files.get(r10_wld_rel, [])
+    r11_cfg_text = "\n".join(files.get(r11_cfg_rel, []))
+    r11_ter_lines = files.get(r11_ter_rel, [])
+    r12_cfg_text = "\n".join(files.get(r12_cfg_rel, []))
+    r12_cmb_lines = files.get(r12_cmb_rel, [])
     ps_text = "\n".join(files.get(ps_rel, []))
 
     active_v7 = "SchemaMigrations.SCHEMA_VERSION = 7" in sm_text
@@ -783,6 +805,30 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         and "PROVISIONAL_UNAPPROVED = true" in r7_cfg_text
         and "ENABLED_IN_PRODUCTION = false" in r7_cfg_text
     )
+    r8_r12_defined = (
+        r8_cat_rel in files
+        and r8_col_rel in files
+        and r8_hud_rel in files
+        and r9_cfg_rel in files
+        and r9_mod_rel in files
+        and r10_cfg_rel in files
+        and r10_wld_rel in files
+        and r11_cfg_rel in files
+        and r11_ter_rel in files
+        and r12_cfg_rel in files
+        and r12_cmb_rel in files
+        and r12_hud_rel in files
+        and "PROVISIONAL_UNAPPROVED = true" in r8_cat_text
+        and "ENABLED_IN_PRODUCTION = false" in r8_cat_text
+        and "PROVISIONAL_UNAPPROVED = true" in r9_cfg_text
+        and "ENABLED_IN_PRODUCTION = false" in r9_cfg_text
+        and "PROVISIONAL_UNAPPROVED = true" in r10_cfg_text
+        and "ENABLED_IN_PRODUCTION = false" in r10_cfg_text
+        and "PROVISIONAL_UNAPPROVED = true" in r11_cfg_text
+        and "ENABLED_IN_PRODUCTION = false" in r11_cfg_text
+        and "PROVISIONAL_UNAPPROVED = true" in r12_cfg_text
+        and "ENABLED_IN_PRODUCTION = false" in r12_cfg_text
+    )
 
     runtime_importers = []
     studio_test_importers = []
@@ -792,6 +838,11 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         r5_cfg_rel, r5_eco_rel, r5_hud_rel,
         r6_cfg_rel, r6_con_rel, r6_hud_rel,
         r7_cfg_rel, r7_vil_rel, r7_hud_rel,
+        r8_cat_rel, r8_col_rel, r8_hud_rel,
+        r9_cfg_rel, r9_mod_rel,
+        r10_cfg_rel, r10_wld_rel,
+        r11_cfg_rel, r11_ter_rel,
+        r12_cfg_rel, r12_cmb_rel, r12_hud_rel,
     }
     v8_tokens = (
         "SchemaV8",
@@ -811,6 +862,18 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         "VillageConfigV05",
         "VillageNpcService",
         "VillageV05PanelHelper",
+        "CollectionCatalogV05",
+        "CollectionService",
+        "CollectionV05PanelHelper",
+        "ModifierConfigV05",
+        "ModifierServiceV05",
+        "WorldConfigV05",
+        "DynamicWorldService",
+        "TerritoryConfigV05",
+        "TerritoryConquestService",
+        "CombatConfigV05",
+        "ArmyCombatServiceV05",
+        "WorldArmyV05PanelHelper",
     )
     for rel, lines in sorted(files.items()):
         if rel in isolated_v8_all:
@@ -843,7 +906,20 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
 
     ds_update_async_count = 0
     ds_forbidden_bindings = []
-    for rel, lines in ((ds_rel, ds_lines), (sfr_rel, sfr_lines), (r4_res_rel, r4_res_lines), (r4_mrg_rel, r4_mrg_lines), (r5_eco_rel, r5_eco_lines), (r6_con_rel, r6_con_lines), (r7_vil_rel, r7_vil_lines)):
+    for rel, lines in (
+        (ds_rel, ds_lines),
+        (sfr_rel, sfr_lines),
+        (r4_res_rel, r4_res_lines),
+        (r4_mrg_rel, r4_mrg_lines),
+        (r5_eco_rel, r5_eco_lines),
+        (r6_con_rel, r6_con_lines),
+        (r7_vil_rel, r7_vil_lines),
+        (r8_col_rel, r8_col_lines),
+        (r9_mod_rel, r9_mod_lines),
+        (r10_wld_rel, r10_wld_lines),
+        (r11_ter_rel, r11_ter_lines),
+        (r12_cmb_rel, r12_cmb_lines),
+    ):
         for idx, line in enumerate(lines, 1):
             s = line.strip()
             if s.startswith("--"):
@@ -868,6 +944,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         and r5_defined
         and r6_defined
         and r7_defined
+        and r8_r12_defined
         and not runtime_importers
         and not datastore_calls
         and not ds_forbidden_bindings
@@ -885,6 +962,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         "r5_defined": r5_defined,
         "r6_defined": r6_defined,
         "r7_defined": r7_defined,
+        "r8_r12_defined": r8_r12_defined,
         "ds_update_async_count": ds_update_async_count,
         "ds_forbidden_bindings": ds_forbidden_bindings,
         "runtime_importers": runtime_importers,
@@ -1133,6 +1211,7 @@ def main() -> int:
     print(
         f"Schema v8 isolation: active_v7={v8i['active_v7']}, v8_defined={v8i['v8_defined']}, "
         f"mig_defined={v8i['mig_defined']}, ds_defined={v8i['ds_defined']}, sfr_defined={v8i['sfr_defined']}, "
+        f"r8_r12_defined={v8i['r8_r12_defined']}, "
         f"ds_update_async={v8i['ds_update_async_count']}, ds_forbidden={len(v8i['ds_forbidden_bindings'])}, "
         f"runtime_importers={len(v8i['runtime_importers'])}, studio_test_importers={len(v8i['studio_test_importers'])}, "
         f"datastore_calls={len(v8i['datastore_calls'])}, hardcoded_starters={len(v8i['hardcoded_starters'])}, "

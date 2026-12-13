@@ -281,15 +281,16 @@ function ArmyCombatServiceV05.ExecuteAttack(
 	-- Evaluate effective attack and defense via R9 ModifierServiceV05 when available
 	local baseAtk = attacker.attack or atkClass.attack
 	local effectiveAtk = baseAtk
-	if deps and deps.ModifierServiceV05 and deps.ModifierConfigV05 and opts and opts.attackerModifierContext then
-		local okEval, evalRes = deps.ModifierServiceV05.EvaluateStat(
-			contextName,
-			"AttackDamage",
+	if deps and deps.ModifierServiceV05 and deps.ModifierConfigV05 and opts and opts.attackerRecord then
+		local evalRes = deps.ModifierServiceV05.EvaluateStat(
 			baseAtk,
-			opts.attackerModifierContext,
-			deps.ModifierConfigV05
+			"soldierDamage",
+			opts.attackerRecord,
+			contextName,
+			opts.attackerRuntimeInputs,
+			deps
 		)
-		if okEval then
+		if type(evalRes) == "table" and isFiniteNumber(evalRes.finalValue) then
 			effectiveAtk = evalRes.finalValue
 		end
 	end
@@ -297,15 +298,16 @@ function ArmyCombatServiceV05.ExecuteAttack(
 	local defClass = cState.cfg.CLASSES[target.class]
 	local baseDef = target.defense or (defClass and defClass.defense) or 0
 	local effectiveDef = baseDef
-	if deps and deps.ModifierServiceV05 and deps.ModifierConfigV05 and opts and opts.defenderModifierContext then
-		local okEval, evalRes = deps.ModifierServiceV05.EvaluateStat(
-			contextName,
-			"Defense",
+	if deps and deps.ModifierServiceV05 and deps.ModifierConfigV05 and opts and opts.defenderRecord then
+		local evalRes = deps.ModifierServiceV05.EvaluateStat(
 			baseDef,
-			opts.defenderModifierContext,
-			deps.ModifierConfigV05
+			"soldierDefense",
+			opts.defenderRecord,
+			contextName,
+			opts.defenderRuntimeInputs,
+			deps
 		)
-		if okEval then
+		if type(evalRes) == "table" and isFiniteNumber(evalRes.finalValue) then
 			effectiveDef = evalRes.finalValue
 		end
 	end

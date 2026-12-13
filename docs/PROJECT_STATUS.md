@@ -1006,3 +1006,22 @@
   - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r7_defined=True`, `runtime_importers=0`, `isolated=True`, `Baseline comparison diffs=0`.
   - **A16–A19 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`**.
 - **Sıradaki Aşama:** Kullanıcı onayıyla **R8** (6 Nadirlik, 4 Çağ Koleksiyon, Irk Birleştirmesi ve Shard Yükseltmeleri). R8 henüz başlatılmadı.
+
+---
+
+## 50. V0.5 PART 2 — R8–R12 Birleşik Mekanik Paketi (`development/v0.5`, 2026-12-13)
+
+- **Aktif Şema & Güvenlik İzolasyonu:** `SchemaMigrations.SCHEMA_VERSION = 7` **aktif kayıt formatı olarak korundu**; aktif v7 servisleri veya HUD modülleri değiştirilmedi (`runtime_importers = 0`, `9/9` güvenlik bayrağı `false`). Tüm U09–U15 yapılandırmaları `PROVISIONAL_UNAPPROVED = true`, `ENABLED_IN_PRODUCTION = false` olarak işaretlendi.
+- **Aşama Commitleri (`development/v0.5`):**
+  - **R8 + R7 Güvenlik Onarımları (`P2-F01..F03`):** `e015606` — `CollectionCatalogV05.luau`, `CollectionService.luau`, `CollectionV05PanelHelper.luau` + `ConstructionService`/`VillageNpcService`/`KingdomMergeService` onarımları.
+  - **R9 Merkezi Bonus Sistemi:** `466eae5` — `ModifierConfigV05.luau`, `ModifierServiceV05.luau`.
+  - **R10 Dinamik Dünya & Navigasyon:** `e53fb06` — `WorldConfigV05.luau`, `DynamicWorldService.luau`.
+  - **R11 Toprak Fetihleri & Dış Yapılar:** `4c9496a` — `TerritoryConfigV05.luau`, `TerritoryConquestService.luau`.
+  - **R12 Ordu, Formasyon & Savaş:** `0b331fe` — `CombatConfigV05.luau`, `ArmyCombatServiceV05.luau`, `WorldArmyV05PanelHelper.luau`.
+  - **Entegrasyon, Testler & Dokümantasyon:** [PART2_R8_R12_SPEC.md](v0.5/PART2_R8_R12_SPEC.md), [r8_r12_part2_tests.luau](../tests/offline/r8_r12_part2_tests.luau), `tools/static_audit.py`.
+- **PART 2 Doğrulama Sonuçları (Offline / Statik — Canlı Studio/DataStore Değildir):**
+  - **Luau Bayt-Kod Derlemesi (`lune 0.10.5`):** `src/` **`84/84`**, `tests/` **`15/15`**, `tools/` **`2/2`** PASS.
+  - **Kalıcı Offline Lune Testleri (`1197/1197` PASS):** Önceki **`1083/1083`** korundu + yeni [r8_r12_part2_tests.luau](../tests/offline/r8_r12_part2_tests.luau) (**`114/114` PASS** — `P2-F01..F03`, `A20–A32`, 20 adımlı bütünleşik R4–R12 E2E senaryosu, offline Lua VM mikro-ölçümleri).
+  - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r8_r12_defined=True`, `runtime_importers=0`, `ds_forbidden=0`, `isolated=True`, `Baseline comparison diffs=0`.
+  - **A20–A32 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`**.
+- **Sıradaki Aşama:** Kullanıcı onayıyla **R13** (Surlar, Kapılar ve Köy Savunması). R13 başlatılmadı; `main` (`7212bc7`) ve `v0.3-mechanics-baseline` (`24797e1`) korundu.

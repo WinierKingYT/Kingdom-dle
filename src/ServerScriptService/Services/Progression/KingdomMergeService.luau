@@ -179,7 +179,15 @@ function KingdomMergeService.AssignWorkersToSavedTemplates(
 		if type(tpl) == "table" and (tpl.role == nil or tpl.role == "Worker") then
 			tpl.assignedWorkerIds = {}
 			local isActive = (tpl.resolutionState == nil or tpl.resolutionState == "Active")
-			local targetOk = if type(validTargetChecker) == "function" then (validTargetChecker(tpl) == true) else true
+			-- P2-F03: External templates MUST NEVER be assigned without an explicit validTargetChecker confirming target validity!
+			local targetOk: boolean
+			if type(validTargetChecker) == "function" then
+				targetOk = (validTargetChecker(tpl) == true)
+			elseif tpl.isExternalTarget == true then
+				targetOk = false
+			else
+				targetOk = true
+			end
 			local desired = tonumber(tpl.desiredCount) or 1
 			if isActive and targetOk and desired >= 1 then
 				table.insert(candidates, {
@@ -258,7 +266,15 @@ function KingdomMergeService.AssignNewlyTrainedNpc(
 	for idx, tpl in ipairs(templates) do
 		if type(tpl) == "table" and (tpl.role == nil or tpl.role == "Worker") then
 			local isActive = (tpl.resolutionState == nil or tpl.resolutionState == "Active")
-			local targetOk = if type(validTargetChecker) == "function" then (validTargetChecker(tpl) == true) else true
+			-- P2-F03: External templates MUST NEVER be assigned without an explicit validTargetChecker confirming target validity!
+			local targetOk: boolean
+			if type(validTargetChecker) == "function" then
+				targetOk = (validTargetChecker(tpl) == true)
+			elseif tpl.isExternalTarget == true then
+				targetOk = false
+			else
+				targetOk = true
+			end
 			local desired = tonumber(tpl.desiredCount) or 1
 			local assigned = if type(tpl.assignedWorkerIds) == "table" then tpl.assignedWorkerIds else {}
 			if isActive and targetOk and #assigned < desired then

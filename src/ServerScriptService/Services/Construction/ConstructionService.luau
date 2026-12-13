@@ -141,15 +141,19 @@ local function buildOccupiedCellMap(record: any, cCfg: any, excludeBuildingId: s
 	local occ: { [string]: string } = {}
 	local kingdom = if type(record) == "table" and type(record.kingdom) == "table" then record.kingdom else {}
 
-	-- Existing village buildings
+	-- Existing village buildings (P2-F01: reads canonical SchemaV8 gx/gz OR localX/localZ!)
 	if type(kingdom.buildings) == "table" then
 		for _, b in ipairs(kingdom.buildings) do
-			if type(b) == "table" and b.buildingId ~= excludeBuildingId and isInt(b.localX) and isInt(b.localZ) then
-				local def = cCfg.BUILDINGS and cCfg.BUILDINGS[b.definitionId]
-				local w = if def then (def.footprintW or 2) else 2
-				local h = if def then (def.footprintH or 2) else 2
-				for _, c in ipairs(footprintCells(b.localX, b.localZ, w, h)) do
-					occ[cellKey(c.x, c.z)] = "Building:" .. tostring(b.buildingId or b.definitionId)
+			if type(b) == "table" and b.buildingId ~= excludeBuildingId then
+				local bx = if isInt(b.gx) then b.gx elseif isInt(b.localX) then b.localX else nil
+				local bz = if isInt(b.gz) then b.gz elseif isInt(b.localZ) then b.localZ else nil
+				if bx ~= nil and bz ~= nil then
+					local def = cCfg.BUILDINGS and cCfg.BUILDINGS[b.definitionId]
+					local w = if def then (def.footprintW or 2) else 2
+					local h = if def then (def.footprintH or 2) else 2
+					for _, c in ipairs(footprintCells(bx, bz, w, h)) do
+						occ[cellKey(c.x, c.z)] = "Building:" .. tostring(b.buildingId or b.definitionId)
+					end
 				end
 			end
 		end
@@ -933,6 +937,8 @@ local function applyCompletedJobToRecord(rec: any, jobIdx: number, job: any): {
 			buildingId = job.buildingId,
 			definitionId = job.definitionId,
 			level = 1,
+			gx = job.localX,
+			gz = job.localZ,
 			localX = job.localX,
 			localZ = job.localZ,
 		})

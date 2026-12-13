@@ -997,12 +997,24 @@ function VillageNpcService.ValidateAssignmentTemplate(
 		end
 		local pStats = VillageNpcService.ResolveProductionBuildingStats(foundB, deps)
 		if pStats ~= nil then
-			local curAssigned = if type(tpl.assignedWorkerIds) == "table" then #tpl.assignedWorkerIds else 0
+			-- P2-F03: Aggregate ALL active templates + living workers targeting this same building!
+			local totalAssignedOnBuilding = 0
+			local seenWorkers: { [string]: boolean } = {}
+			for _, otherTpl in ipairs((record.kingdom and record.kingdom.assignmentTemplates) or {}) do
+				if type(otherTpl) == "table" and otherTpl.targetBuildingId == tpl.targetBuildingId and (otherTpl.resolutionState == nil or otherTpl.resolutionState == "Active") then
+					for _, wid in ipairs(otherTpl.assignedWorkerIds or {}) do
+						if not seenWorkers[wid] then
+							seenWorkers[wid] = true
+							totalAssignedOnBuilding += 1
+						end
+					end
+				end
+			end
 			local desired = tonumber(tpl.desiredCount) or 1
 			if desired > pStats.slotCap then
 				return false, "DesiredExceedsProductionSlotCap"
 			end
-			if curAssigned >= pStats.slotCap then
+			if totalAssignedOnBuilding >= pStats.slotCap then
 				return false, "ProductionBuildingSlotsFull"
 			end
 		end
@@ -1134,13 +1146,56 @@ function VillageNpcService.DeliverWorkerLoad(
 	resourceId: string,
 	rawAmount: number,
 	deps: { EconomyLedgerService: any, EconomyConfigV05: any, ProgressionResolver: any, ProgressionConfigV05: any },
-	opts: { deliveredLoadIds: { [string]: boolean }? }?
+	opts: {
+		deliveredLoadIds: { [string]: boolean }?,
+		maxCarryCapacity: number?,
+		worldContext: {
+			worldRunId: string?,
+			expectedWorldRunId: string?,
+			chunkGeneration: number?,
+			expectedChunkGeneration: number?,
+			territoryOwnerUserId: number?,
+			playerUserId: number?,
+		}?,
+	}?
 ): { ok: boolean, reason: string?, accepted: number, overflowLost: number, isDuplicate: boolean }
 	if type(record) ~= "table" or type(record.kingdom) ~= "table" then
 		return { ok = false, reason = "InvalidRecord", accepted = 0, overflowLost = 0, isDuplicate = false }
 	end
-	if type(opts) == "table" and type(opts.deliveredLoadIds) == "table" and opts.deliveredLoadIds[loadId] == true then
+	-- P2-F02: Mandatory loadId & mandatory dedup (NEVER bypass dedup when opts is omitted!)
+	if type(loadId) ~= "string" or loadId == "" then
+		return { ok = false, reason = "MissingLoadId", accepted = 0, overflowLost = 0, isDuplicate = false }
+	end
+	local dedupMap: { [string]: boolean }
+	if type(opts) == "table" and type(opts.deliveredLoadIds) == "table" then
+		dedupMap = opts.deliveredLoadIds
+	else
+		if type(record._deliveredLoadIds) ~= "table" then
+			record._deliveredLoadIds = {}
+		end
+		dedupMap = record._deliveredLoadIds
+	end
+	if dedupMap[loadId] == true then
 		return { ok = true, reason = nil, accepted = 0, overflowLost = 0, isDuplicate = true }
+	end
+
+	-- P2-F02: Carry capacity & R10/R11 world/chunk/territory ownership validation
+	if type(opts) == "table" then
+		if isFiniteNumber(opts.maxCarryCapacity) and rawAmount > opts.maxCarryCapacity then
+			return { ok = false, reason = "LoadExceedsCarryCapacity", accepted = 0, overflowLost = 0, isDuplicate = false }
+		end
+		local wc = opts.worldContext
+		if type(wc) == "table" then
+			if wc.expectedWorldRunId ~= nil and wc.worldRunId ~= wc.expectedWorldRunId then
+				return { ok = false, reason = "WorldRunIdMismatch", accepted = 0, overflowLost = 0, isDuplicate = false }
+			end
+			if wc.expectedChunkGeneration ~= nil and wc.chunkGeneration ~= wc.expectedChunkGeneration then
+				return { ok = false, reason = "StaleChunkGenerationLoadRejected", accepted = 0, overflowLost = 0, isDuplicate = false }
+			end
+			if wc.territoryOwnerUserId ~= nil and wc.playerUserId ~= nil and wc.territoryOwnerUserId ~= wc.playerUserId then
+				return { ok = false, reason = "ForeignTerritoryHarvestForbidden", accepted = 0, overflowLost = 0, isDuplicate = false }
+			end
+		end
 	end
 
 	local worker: any = nil
@@ -1165,9 +1220,7 @@ function VillageNpcService.DeliverWorkerLoad(
 		return { ok = false, reason = grant.reason, accepted = 0, overflowLost = 0, isDuplicate = false }
 	end
 
-	if type(opts) == "table" and type(opts.deliveredLoadIds) == "table" then
-		opts.deliveredLoadIds[loadId] = true
-	end
+	dedupMap[loadId] = true
 	return { ok = true, reason = nil, accepted = grant.accepted, overflowLost = grant.overflowLost, isDuplicate = false }
 end
 
@@ -1277,13 +1330,17 @@ function VillageNpcService.MoveBuilding(
 				local half = math.floor(plotSize / 2)
 				local roadCells = cCfg.GetProtectedRoadCells(plotSize)
 
-				-- Build occupied cell map excluding targetB itself
+				-- Build occupied cell map excluding targetB itself (P2-F01: supports gx/gz AND localX/localZ!)
 				local occ: { [string]: boolean } = {}
 				for _, b in ipairs(rec.kingdom.buildings or {}) do
-					if type(b) == "table" and b.buildingId ~= req.buildingId and isInt(b.localX) and isInt(b.localZ) then
-						local oDef = cCfg.BUILDINGS and cCfg.BUILDINGS[b.definitionId]
-						for _, c in ipairs(footprintCells(b.localX, b.localZ, oDef and oDef.footprintW or 2, oDef and oDef.footprintH or 2)) do
-							occ[cellKey(c.x, c.z)] = true
+					if type(b) == "table" and b.buildingId ~= req.buildingId then
+						local bx = if isInt(b.gx) then b.gx elseif isInt(b.localX) then b.localX else nil
+						local bz = if isInt(b.gz) then b.gz elseif isInt(b.localZ) then b.localZ else nil
+						if bx ~= nil and bz ~= nil then
+							local oDef = cCfg.BUILDINGS and cCfg.BUILDINGS[b.definitionId]
+							for _, c in ipairs(footprintCells(bx, bz, oDef and oDef.footprintW or 2, oDef and oDef.footprintH or 2)) do
+								occ[cellKey(c.x, c.z)] = true
+							end
 						end
 					end
 				end
@@ -1310,6 +1367,8 @@ function VillageNpcService.MoveBuilding(
 					end
 				end
 
+				targetB.gx = req.newLocalX
+				targetB.gz = req.newLocalZ
 				targetB.localX = req.newLocalX
 				targetB.localZ = req.newLocalZ
 				op.saveRevision = (tonumber(op.saveRevision) or 0) + 1

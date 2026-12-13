@@ -300,8 +300,12 @@ do
 	-- Premature completion rejected; completes after duration!
 	local okEarly = TerritoryConquestService.CompleteExternalConstruction(world, tState, extStart.jobId, now + 225)
 	check("E2E_P3G0_external_build_blocks_early_complete", not okEarly)
-	local okExtDone = TerritoryConquestService.CompleteExternalConstruction(world, tState, extStart.jobId, now + 300)
+	local okExtDone, extDone = TerritoryConquestService.CompleteExternalConstruction(world, tState, extStart.jobId, now + 300, {
+		adapter = adapter, userId = 1001, expectedSessionId = "sess_1001", expectedRevision = rev1, expectedGeneration = 1,
+	})
 	check("E2E_P3G0_external_build_completed", okExtDone and TerritoryConquestService.GetExternalSoldierCapBonus(tState, 1001, "Infantry") == 4)
+	rev1 = extDone.newRevision
+	p1 = extDone.authoritativeRecord
 
 	-- (C) R13 Walls, Gates & NPC Raid (A33-A35)
 	local syncRes = DefenseRaidService.SyncWallWithPlot(p1, deps)

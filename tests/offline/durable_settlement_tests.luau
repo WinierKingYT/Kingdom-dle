@@ -1711,7 +1711,8 @@ do
 		operationKind = "DurableReward",
 	}, coord)
 	check("41_complete_ram_without_proof_rejected", coord:CompleteRamReconciliation(uid, "RamGate:Op:1", true, nil) == false and coord:IsUnknownBlocked(uid) == true)
-	check("41_complete_ram_with_valid_proof_unlocks", type(rFreshProof.proofToken) == "string" and coord:CompleteRamReconciliation(uid, "RamGate:Op:1", true, rFreshProof.proofToken) == true and coord:IsUnknownBlocked(uid) == false)
+	check("41_r34f02_complete_ram_without_expectedContext_rejected", coord:CompleteRamReconciliation(uid, "RamGate:Op:1", true, rFreshProof.proofToken, nil) == false and coord:IsUnknownBlocked(uid) == true)
+	check("41_complete_ram_with_valid_proof_and_context_unlocks", type(rFreshProof.proofToken) == "string" and coord:CompleteRamReconciliation(uid, "RamGate:Op:1", true, rFreshProof.proofToken, { sessionId = "S7I", generation = 1, revision = rFreshProof.newRevision }) == true and coord:IsUnknownBlocked(uid) == false)
 end
 
 -- [42] R3.4-A1: ClaimPendingReward receipt MUST NOT starve an already-reserved pendingIntent, AND claim opId cannot collide with pendingIntent

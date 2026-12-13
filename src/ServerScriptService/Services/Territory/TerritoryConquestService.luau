@@ -340,29 +340,87 @@ function TerritoryConquestService.StartExternalConstruction(
 		end
 	end
 
-	-- Spend resources atomically via R5 EconomyLedgerService (CommitAtomicSpend when adapter provided, else TrySpend)
+	-- Spend resources atomically via R5 EconomyLedgerService + P2-R01 persistent ExternalConstructionIntent!
 	local newRevision = request.expectedRevision
 	local authRecord = record
 	if deps and deps.EconomyLedgerService and record then
 		if deps.adapter and request.expectedSessionId then
-			local spendRes = deps.EconomyLedgerService.CommitAtomicSpend(deps.adapter, {
-				operationId = operationId,
-				spendKind = "ExternalConstruction:" .. structureType,
-				userId = userId,
-				expectedSessionId = request.expectedSessionId,
-				expectedRevision = request.expectedRevision,
-				expectedGeneration = request.expectedGeneration or record.kingdom.generation or 1,
-				now = now,
-				cost = def.cost,
-			}, deps, deps.coordinator)
-			if spendRes.status ~= "Committed" then
-				return false, { code = "AtomicSpendFailed", detail = spendRes }
+			local key = "player_" .. tostring(userId)
+			local abortReason: string? = nil
+			local isDupSpend = false
+			local fp = "ExtBuildIntent|" .. chunkId .. "|" .. structureType .. "|" .. tostring(ownInfo.ownershipGeneration)
+			local okUpd, updated = pcall(function()
+				return deps.adapter:UpdateAsync(key, function(oldData: any): any?
+					abortReason = nil
+					isDupSpend = false
+					if deps.MutationGuardV05 then
+						local pre = deps.MutationGuardV05.ValidatePreconditions(oldData, {
+							operationId = operationId,
+							expectedSessionId = request.expectedSessionId,
+							expectedRevision = request.expectedRevision,
+							expectedGeneration = request.expectedGeneration or record.kingdom.generation or 1,
+							now = now,
+						}, "rewardReceipts", "ExternalConstructionStart", fp)
+						if not pre.ok then abortReason = pre.reason; return nil end
+						if pre.isDuplicate then isDupSpend = true; return nil end
+					else
+						if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then abortReason = "InvalidSchema"; return nil end
+						local fence = oldData.operations and oldData.operations.sessionFence
+						if not fence or fence.sessionId ~= request.expectedSessionId then abortReason = "SessionFenceMismatch"; return nil end
+						if oldData.operations.rewardReceipts and oldData.operations.rewardReceipts[operationId] then isDupSpend = true; return nil end
+						if (oldData.operations.saveRevision or 0) ~= request.expectedRevision then abortReason = "RevisionMismatch"; return nil end
+					end
+					local nextRec = {}
+					for k, v in pairs(oldData) do nextRec[k] = v end
+					-- Deep clone mutated subtables cleanly
+					local function dc(val: any): any
+						if type(val) ~= "table" then return val end
+						local o = {}
+						for k2, v2 in pairs(val) do o[dc(k2)] = dc(v2) end
+						return o
+					end
+					nextRec = dc(oldData)
+					local okSpend, errSpend = deps.EconomyLedgerService.TrySpend(
+						nextRec, def.cost, deps.EconomyConfigV05 or (deps :: any).EconomyConfig, { operationId = operationId }
+					)
+					if not okSpend then
+						abortReason = "InsufficientResources:" .. tostring(errSpend)
+						return nil
+					end
+					nextRec.operations.saveRevision = (tonumber(nextRec.operations.saveRevision) or 0) + 1
+					-- P2-R01: Persist ExternalConstructionIntent in SAME UpdateAsync as spend!
+					nextRec.operations.pendingIntents = nextRec.operations.pendingIntents or {}
+					nextRec.operations.pendingIntents[operationId] = {
+						operationId = operationId,
+						operationKind = "ExternalConstructionIntent",
+						kind = "ExternalConstructionIntent",
+						status = "Pending",
+						fingerprint = fp,
+						worldRunId = world.worldRunId,
+						chunkId = chunkId,
+						ownershipGeneration = ownInfo.ownershipGeneration,
+						structureType = structureType,
+						paidCost = dc(def.cost),
+						createdAt = now,
+						epoch = request.epoch,
+					}
+					return nextRec
+				end)
+			end)
+			if abortReason ~= nil then
+				return false, { code = "AtomicSpendFailed", reason = abortReason }
 			end
-			newRevision = spendRes.newRevision
-			authRecord = spendRes.authoritativeRecord
-			if authRecord and record.kingdom then
-				record.kingdom.resources = authRecord.kingdom.resources
-				record.operations.saveRevision = authRecord.operations.saveRevision
+			if not okUpd or type(updated) ~= "table" then
+				return false, { code = "AtomicSpendUnknown", detail = tostring(updated) }
+			end
+			if not isDupSpend then
+				newRevision = updated.operations.saveRevision
+				authRecord = updated
+				if authRecord and record.kingdom then
+					record.kingdom.resources = authRecord.kingdom.resources
+					record.operations.saveRevision = authRecord.operations.saveRevision
+					record.operations.pendingIntents = authRecord.operations.pendingIntents
+				end
 			end
 		else
 			local spendOk, spendErr = deps.EconomyLedgerService.TrySpend(
@@ -412,7 +470,14 @@ function TerritoryConquestService.CompleteExternalConstruction(
 	world: any,
 	tState: any,
 	jobId: string,
-	now: number
+	now: number,
+	persistOpts: {
+		adapter: any?,
+		userId: number?,
+		expectedSessionId: string?,
+		expectedRevision: number?,
+		expectedGeneration: number?,
+	}?
 ): (boolean, any)
 	local job = tState.externalConstructionJobs[jobId]
 	if not job then
@@ -434,6 +499,44 @@ function TerritoryConquestService.CompleteExternalConstruction(
 	if not chunk or not ownInfo or chunk.ownerUserId ~= job.ownerUserId or ownInfo.ownershipGeneration ~= job.ownershipGeneration then
 		job.status = "CancelledOwnershipLost"
 		return false, { code = "OwnershipLostDuringConstruction" }
+	end
+
+	-- If adapter provided, atomically finalize & clear the P2-R01 pendingIntent!
+	local newRevision = persistOpts and persistOpts.expectedRevision or nil
+	local authRecord = nil
+	if persistOpts and persistOpts.adapter and persistOpts.userId and persistOpts.expectedSessionId then
+		local key = "player_" .. tostring(persistOpts.userId)
+		local okUpd, updated = pcall(function()
+			return persistOpts.adapter:UpdateAsync(key, function(oldData: any): any?
+				if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then return nil end
+				local function dc(val: any): any
+					if type(val) ~= "table" then return val end
+					local o = {}
+					for k2, v2 in pairs(val) do o[dc(k2)] = dc(v2) end
+					return o
+				end
+				local nextRec = dc(oldData)
+				if nextRec.operations and nextRec.operations.pendingIntents then
+					nextRec.operations.pendingIntents[job.operationId] = nil
+				end
+				nextRec.operations.saveRevision = (tonumber(nextRec.operations.saveRevision) or 0) + 1
+				nextRec.operations.rewardReceipts = nextRec.operations.rewardReceipts or {}
+				nextRec.operations.rewardReceipts[job.operationId] = {
+					operationId = job.operationId,
+					kind = "ExternalConstructionComplete",
+					status = "Committed",
+					source = job.structureType,
+					fingerprint = "ExtDone|" .. job.chunkId .. "|" .. job.structureType,
+					committedAt = now,
+					revision = nextRec.operations.saveRevision,
+				}
+				return nextRec
+			end)
+		end)
+		if okUpd and type(updated) == "table" then
+			newRevision = updated.operations.saveRevision
+			authRecord = updated
+		end
 	end
 
 	local def = tState.cfg.EXTERNAL_BUILDINGS[job.structureType]
@@ -466,7 +569,133 @@ function TerritoryConquestService.CompleteExternalConstruction(
 		idempotent = false,
 		structure = structure,
 		offlineEligible = false,
+		newRevision = newRevision,
+		authoritativeRecord = authRecord,
 	}
+end
+
+-- R20-A B3 / P2-R01: Crash/world-loss recovery for persisted ExternalConstructionIntent!
+-- If the world or chunk ownership no longer exists, safely refunds paidCost ONCE via
+-- R5 overflow delivery and clears the pending intent (zero double-charge, zero double-refund).
+function TerritoryConquestService.RecoverExternalConstructionIntent(
+	adapter: any,
+	req: {
+		intentOperationId: string,
+		userId: number,
+		expectedSessionId: string,
+		expectedRevision: number,
+		expectedGeneration: number,
+		now: number,
+	},
+	worldValidityChecker: (string, string, number) -> boolean,
+	deps: { EconomyLedgerService: any, EconomyConfigV05: any, MutationGuardV05: any? },
+	coordinator: any?
+): { [string]: any }
+	local refundOpId = "ExtRefund:" .. tostring(req.intentOperationId)
+	local function execute()
+		local key = "player_" .. tostring(req.userId)
+		local abortReason: string? = nil
+		local isDup = false
+		local actionTaken = "None"
+
+		local ok, updated = pcall(function()
+			return adapter:UpdateAsync(key, function(oldData: any): any?
+				abortReason = nil
+				isDup = false
+				actionTaken = "None"
+				if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then
+					abortReason = "InvalidSchema"
+					return nil
+				end
+				local fence = oldData.operations and oldData.operations.sessionFence
+				if not fence or fence.sessionId ~= req.expectedSessionId then
+					abortReason = "SessionFenceMismatch"
+					return nil
+				end
+				if oldData.operations.rewardReceipts and oldData.operations.rewardReceipts[refundOpId] then
+					isDup = true
+					return nil
+				end
+				if (oldData.operations.saveRevision or 0) ~= req.expectedRevision then
+					abortReason = "RevisionMismatch"
+					return nil
+				end
+
+				local intent = oldData.operations.pendingIntents and oldData.operations.pendingIntents[req.intentOperationId]
+				if type(intent) ~= "table" or intent.kind ~= "ExternalConstructionIntent" then
+					abortReason = "ExternalIntentNotFound"
+					return nil
+				end
+
+				local stillValid = worldValidityChecker(intent.worldRunId, intent.chunkId, intent.ownershipGeneration)
+				if stillValid then
+					actionTaken = "StillValidKeepIntent"
+					return nil
+				end
+
+				local function dc(val: any): any
+					if type(val) ~= "table" then return val end
+					local o = {}
+					for k2, v2 in pairs(val) do o[dc(k2)] = dc(v2) end
+					return o
+				end
+				local rec = dc(oldData)
+				if deps.MutationGuardV05 then
+					local dOk, dInfo = deps.MutationGuardV05.DeliverSpecialRewardWithOverflow(
+						rec, refundOpId, "ExternalConstructionCrashRefund",
+						{ resources = intent.paidCost }, req.now, deps
+					)
+					if not dOk then
+						abortReason = dInfo.reason or "RefundOverflowFailed"
+						return nil
+					end
+				else
+					for rName, rAmt in pairs(intent.paidCost or {}) do
+						rec.kingdom.resources[rName] = (tonumber(rec.kingdom.resources[rName]) or 0) + (tonumber(rAmt) or 0)
+					end
+				end
+
+				rec.operations.pendingIntents[req.intentOperationId] = nil
+				rec.operations.saveRevision = (tonumber(rec.operations.saveRevision) or 0) + 1
+				rec.operations.rewardReceipts[refundOpId] = {
+					operationId = refundOpId,
+					kind = "ExternalConstructionRefund",
+					status = "Committed",
+					source = "P2-R01-Recovery",
+					fingerprint = "ExtRefund|" .. req.intentOperationId,
+					committedAt = req.now,
+					revision = rec.operations.saveRevision,
+				}
+				actionTaken = "RefundedAndCleared"
+				return rec
+			end)
+		end)
+
+		if isDup then
+			return { status = "Committed", isDuplicate = true, action = "AlreadyRefunded", authoritativeRecord = updated }
+		end
+		if actionTaken == "StillValidKeepIntent" then
+			return { status = "Skipped", action = actionTaken }
+		end
+		if abortReason ~= nil then
+			return { status = "DefinitiveFailure", reason = abortReason }
+		end
+		if not ok or type(updated) ~= "table" then
+			return { status = "Unknown", reason = tostring(updated) }
+		end
+		return {
+			status = "Committed",
+			isDuplicate = false,
+			action = actionTaken,
+			newRevision = updated.operations.saveRevision,
+			authoritativeRecord = updated,
+		}
+	end
+
+	if coordinator then
+		return coordinator:Run(req.userId, "DurableReward", refundOpId, execute)
+	end
+	return execute()
 end
 
 -- Backwards-compatible helper delegating to StartExternalConstruction + CompleteExternalConstruction

@@ -461,16 +461,22 @@ function DurableSettlement.CreateCoordinator()
 		if proof.userId ~= userId or proof.operationId ~= opId then
 			return false
 		end
-		if type(expectedContext) == "table" then
-			if expectedContext.sessionId ~= nil and proof.sessionId ~= expectedContext.sessionId then
-				return false
-			end
-			if expectedContext.generation ~= nil and proof.generation ~= expectedContext.generation then
-				return false
-			end
-			if expectedContext.revision ~= nil and proof.revision ~= expectedContext.revision then
-				return false
-			end
+		-- R3.4-F02: expectedContext is MANDATORY (sessionId + generation + revision must match proof!)
+		if
+			type(expectedContext) ~= "table"
+			or type(expectedContext.sessionId) ~= "string"
+			or expectedContext.sessionId == ""
+			or type(expectedContext.generation) ~= "number"
+			or type(expectedContext.revision) ~= "number"
+		then
+			return false
+		end
+		if
+			proof.sessionId ~= expectedContext.sessionId
+			or proof.generation ~= expectedContext.generation
+			or proof.revision ~= expectedContext.revision
+		then
+			return false
 		end
 		-- Always consume proof token so old verification proofs can NEVER be replayed!
 		proof.consumed = true
@@ -2725,19 +2731,24 @@ function DurableSettlement.ReconcileOperation(adapter: any, req: { [string]: any
 		local ramSynced = false
 		local proofToken: string? = nil
 		if coordinator then
-			proofToken = coordinator:RecordAuthoritativeProof(req.userId, {
-				operationId = req.operationId,
-				operationKind = kind,
+			local authCtx = {
 				sessionId = type(op.sessionFence) == "table" and op.sessionFence.sessionId or nil,
 				generation = tonumber(rec.kingdom and rec.kingdom.generation) or 1,
 				revision = curRev,
+			}
+			proofToken = coordinator:RecordAuthoritativeProof(req.userId, {
+				operationId = req.operationId,
+				operationKind = kind,
+				sessionId = authCtx.sessionId,
+				generation = authCtx.generation,
+				revision = authCtx.revision,
 				authoritativeStatus = resolvedStatus,
 			})
 			if type(req.applyRamSync) == "function" then
 				local syncCallOk, syncResult, syncErr = pcall(req.applyRamSync, deepCopy(authCopy), resolvedStatus)
 				if not syncCallOk or syncResult ~= true then
 					-- RAM sync failed -> invalidate proof & KEEP Unknown gate LOCKED!
-					coordinator:CompleteRamReconciliation(req.userId, req.operationId, false, proofToken)
+					coordinator:CompleteRamReconciliation(req.userId, req.operationId, false, proofToken, authCtx)
 					return {
 						status = DurableSettlement.STATUS.Unknown,
 						reason = "RamSyncFailed: " .. tostring(if not syncCallOk then syncResult else (syncErr or "RAM uzlaştırması false döndü")),
@@ -2748,7 +2759,7 @@ function DurableSettlement.ReconcileOperation(adapter: any, req: { [string]: any
 						newRevision = curRev,
 					}
 				end
-				ramSynced = coordinator:CompleteRamReconciliation(req.userId, req.operationId, true, proofToken)
+				ramSynced = coordinator:CompleteRamReconciliation(req.userId, req.operationId, true, proofToken, authCtx)
 				if not ramSynced then
 					return {
 						status = DurableSettlement.STATUS.Unknown,
@@ -2921,6 +2932,154 @@ function DurableSettlement.CompactReceipts(_adapter: any, req: { [string]: any }
 		status = DurableSettlement.STATUS.DefinitiveFailure,
 		reason = "ReceiptCompactionDisabled: güvenli harici arşiv altyapısı olmadan receipt sıkıştırması kapalıdır; hiçbir makbuz silinmez ve archivedEpoch ilerletilmez",
 	}
+end
+
+-- R20-A TD01: Receipt retention diagnostics (counts, pending intents, warning state, rollover eligibility)
+function DurableSettlement.EvaluateReceiptRetentionStatus(record: any): {
+	rewardCount: number,
+	duelCount: number,
+	purchaseCount: number,
+	pendingIntentCount: number,
+	archivedRewardEpoch: number,
+	archivedDuelEpoch: number,
+	rewardNearCap: boolean,
+	duelNearCap: boolean,
+}
+	local op = (type(record) == "table" and type(record.operations) == "table") and record.operations or {}
+	local ret = ensureReceiptRetention(op)
+	local rCnt = countMapEntries(op.rewardReceipts)
+	local dCnt = countMapEntries(op.duelReceipts)
+	local pCnt = countMapEntries(op.purchaseReceipts)
+	local iCnt = countMapEntries(op.pendingIntents)
+	local rCap = tonumber(ret.rewardReceiptCap) or DurableSettlement.DEFAULT_REWARD_RECEIPT_CAP
+	local dCap = tonumber(ret.duelReceiptCap) or DurableSettlement.DEFAULT_DUEL_RECEIPT_CAP
+	return {
+		rewardCount = rCnt,
+		duelCount = dCnt,
+		purchaseCount = pCnt,
+		pendingIntentCount = iCnt,
+		archivedRewardEpoch = tonumber(ret.archivedRewardEpoch) or 0,
+		archivedDuelEpoch = tonumber(ret.archivedDuelEpoch) or 0,
+		rewardNearCap = rCnt >= math.floor(rCap * 0.8),
+		duelNearCap = dCnt >= math.floor(dCap * 0.8),
+	}
+end
+
+-- R20-A TD01: Safe monotonic epoch-floor rollover (NEVER deletes purchaseReceipts,
+-- NEVER deletes receipts while an unresolved pendingIntent exists in <= targetArchiveEpoch,
+-- ONLY rolls over receipts with explicit numeric epoch <= targetArchiveEpoch, and advances
+-- archivedRewardEpoch/archivedDuelEpoch so old retries are permanently rejected via StaleArchivedEpoch!)
+function DurableSettlement.RolloverArchivedEpoch(
+	adapter: any,
+	req: {
+		userId: number,
+		ledger: string, -- "rewardReceipts" | "duelReceipts" (NEVER "purchaseReceipts"!)
+		targetArchiveEpoch: number,
+		expectedSessionId: string,
+		expectedRevision: number,
+		expectedGeneration: number,
+		now: number,
+	},
+	coordinator: any?
+): { [string]: any }
+	if type(req) ~= "table" or (req.ledger ~= "rewardReceipts" and req.ledger ~= "duelReceipts") then
+		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidRolloverLedger: purchaseReceipts asla arşivlenip silinemez" }
+	end
+	if type(req.targetArchiveEpoch) ~= "number" or req.targetArchiveEpoch < 1 or math.floor(req.targetArchiveEpoch) ~= req.targetArchiveEpoch then
+		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidTargetArchiveEpoch" }
+	end
+
+	local function execute()
+		local key = getPlayerKey(req.userId)
+		local abortReason: string? = nil
+		local archivedNow = 0
+
+		local ok, updated = pcall(function()
+			return adapter:UpdateAsync(key, function(oldData: any): any?
+				abortReason = nil
+				archivedNow = 0
+				if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then
+					abortReason = "InvalidSchema"
+					return nil
+				end
+				local fence = oldData.operations and oldData.operations.sessionFence
+				if not fence or fence.sessionId ~= req.expectedSessionId then
+					abortReason = "SessionFenceMismatch"
+					return nil
+				end
+				if (oldData.kingdom.generation or 0) ~= req.expectedGeneration then
+					abortReason = "GenerationMismatch"
+					return nil
+				end
+				if (oldData.operations.saveRevision or 0) ~= req.expectedRevision then
+					abortReason = "RevisionMismatch"
+					return nil
+				end
+
+				local rec = deepCopy(oldData)
+				local op = rec.operations
+				local ret = ensureReceiptRetention(op)
+				local epochField = if req.ledger == "duelReceipts" then "archivedDuelEpoch" else "archivedRewardEpoch"
+				local countField = if req.ledger == "duelReceipts" then "duel" else "reward"
+				local curFloor = tonumber(ret[epochField]) or 0
+				if req.targetArchiveEpoch <= curFloor then
+					abortReason = "NonMonotonicArchiveEpoch"
+					return nil
+				end
+
+				-- Block rollover if ANY unresolved pendingIntent belongs to <= targetArchiveEpoch!
+				if type(op.pendingIntents) == "table" then
+					for _, intent in pairs(op.pendingIntents) do
+						if type(intent) == "table" then
+							local iEpoch = tonumber(intent.epoch)
+							if iEpoch == nil or iEpoch <= req.targetArchiveEpoch then
+								abortReason = "UnresolvedPendingIntentBlocksRollover"
+								return nil
+							end
+						end
+					end
+				end
+
+				local map = op[req.ledger]
+				if type(map) == "table" then
+					local toArchive = {}
+					for opId, entry in pairs(map) do
+						if type(entry) == "table" and type(entry.epoch) == "number" and entry.epoch <= req.targetArchiveEpoch then
+							table.insert(toArchive, opId)
+						end
+					end
+					for _, opId in ipairs(toArchive) do
+						map[opId] = nil
+						archivedNow += 1
+					end
+				end
+
+				ret[epochField] = req.targetArchiveEpoch
+				ret.archivedCounts[countField] = (tonumber(ret.archivedCounts[countField]) or 0) + archivedNow
+				op.saveRevision = (tonumber(op.saveRevision) or 0) + 1
+				return rec
+			end)
+		end)
+
+		if abortReason ~= nil then
+			return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = abortReason }
+		end
+		if not ok or type(updated) ~= "table" then
+			return { status = DurableSettlement.STATUS.Unknown, reason = tostring(updated) }
+		end
+		return {
+			status = DurableSettlement.STATUS.Committed,
+			archivedCount = archivedNow,
+			newArchivedEpoch = req.targetArchiveEpoch,
+			newRevision = updated.operations.saveRevision,
+			authoritativeRecord = deepCopy(updated),
+		}
+	end
+
+	if coordinator then
+		return coordinator:Run(req.userId, "SavePlayer", "Rollover:" .. req.ledger .. ":" .. tostring(req.targetArchiveEpoch), execute)
+	end
+	return execute()
 end
 
 -- ============================================================================

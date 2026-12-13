@@ -467,6 +467,227 @@ local fakeLossManifest = SchemaV8Migration.BuildMigrationManifest({
 })
 check("09_unaccountedLossCount_is_real_not_hardcoded", fakeLossManifest.unaccountedLossCount == 1 and fakeLossManifest.unaccountedPaths[1] == "root.forgottenField")
 
+-- ============================================================================
+-- 10. R3.2.1 Targeted Reliability Regression Tests (R3.2-F01 .. R3.2-F04)
+-- ============================================================================
+
+-- 10.1 R3.2-F02: autoEnabled = false / true and worker targetResourceId preservation
+local autoRec = {
+	schemaVersion = 7,
+	persistentProfile = { mergeCount = 1, playerLevel = 4, playerXP = 80, rng = { collection = { Standard = true }, shards = 5 } },
+	activeCivilization = {
+		age = 2,
+		resources = { Wood = 50, Stone = 40, Food = 30, Gold = 20, IronOre = 0, Iron = 0 },
+		workers = {
+			{ workerVariantId = "StandardWorker", assignedResourceType = "Wood", targetResourceId = "Node_Wood_3" },
+		},
+		combat = {
+			campConquered = false,
+			soldiers = {
+				{ id = "S_AutoOff", unitType = "Infantry", soldierVariantId = "StandardInfantry", squadId = 1, assignedGuardCampId = "Camp_1", autoEnabled = false },
+				{ id = "S_AutoOn", unitType = "Archer", soldierVariantId = "StandardArcher", squadId = 1, autoEnabled = true },
+			},
+		},
+	},
+}
+local v8Auto, manAuto, errAuto = SchemaV8Migration.MigrateToV8(autoRec, makeCtx(8001))
+check("10_F02_autoEnabled_migrates_ok", v8Auto ~= nil and errAuto == nil, tostring(errAuto))
+if v8Auto then
+	check("10_F02_soldier_autoEnabled_false_and_true_preserved", v8Auto.kingdom.soldiers[1].autoEnabled == false and v8Auto.kingdom.soldiers[2].autoEnabled == true)
+	check("10_F02_worker_targetResourceId_preserved", v8Auto.kingdom.assignmentTemplates[1].targetResourceId == "Node_Wood_3")
+end
+
+-- 10.2 R3.2-F01 & R3.2-F02: Unknown subfields in building/worker/soldier quarantined losslessly; invalid building/soldier defs rejected
+local subUnkRec = {
+	schemaVersion = 7,
+	persistentProfile = { mergeCount = 0, playerLevel = 2, playerXP = 10, rng = { collection = { Standard = true }, shards = 0 } },
+	activeCivilization = {
+		age = 1,
+		resources = { Wood = 10, Stone = 10, Food = 10, Gold = 10, IronOre = 0, Iron = 0 },
+		buildings = {
+			{ id = "H1", definitionId = "House", level = 1, gx = 2, gz = 2, customBuildNote = "keep_b" },
+		},
+		workers = {
+			{ workerVariantId = "StandardWorker", assignedResourceType = "Food", customWorkNote = "keep_w" },
+		},
+		combat = {
+			campConquered = false,
+			soldiers = {
+				{ id = "Sol1", unitType = "Infantry", autoEnabled = true, customSolNote = "keep_s" },
+			},
+		},
+	},
+}
+local v8SubUnk, manSubUnk, errSubUnk = SchemaV8Migration.MigrateToV8(subUnkRec, makeCtx(8002))
+check("10_F01_entity_subfields_migrated_ok", v8SubUnk ~= nil and errSubUnk == nil and manSubUnk.unaccountedLossCount == 0, tostring(errSubUnk))
+if v8SubUnk then
+	local u = v8SubUnk.legacyMeta.unmappedFields
+	local foundB, foundW, foundS = false, false, false
+	for _, val in pairs(u) do
+		if val == "keep_b" then foundB = true end
+		if val == "keep_w" then foundW = true end
+		if val == "keep_s" then foundS = true end
+	end
+	check("10_F01_entity_unknown_subfields_quarantined", foundB and foundW and foundS)
+end
+
+local badDefBuilding = {
+	schemaVersion = 7,
+	persistentProfile = { mergeCount = 0, playerLevel = 1, playerXP = 0, rng = { collection = { Standard = true }, shards = 0 } },
+	activeCivilization = {
+		age = 1,
+		resources = { Wood = 10, Stone = 10, Food = 10, Gold = 10, IronOre = 0, Iron = 0 },
+		buildings = { { id = "X1", definitionId = "NotARealBuilding", level = 1, gx = 2, gz = 2 } },
+	},
+}
+local badBOut = SchemaV8Migration.MigrateToV8(badDefBuilding, makeCtx(8003))
+check("10_F02_invalid_building_def_rejected_not_House", badBOut == nil)
+
+local badDefSoldier = {
+	schemaVersion = 7,
+	persistentProfile = { mergeCount = 0, playerLevel = 1, playerXP = 0, rng = { collection = { Standard = true }, shards = 0 } },
+	activeCivilization = {
+		age = 1,
+		resources = { Wood = 10, Stone = 10, Food = 10, Gold = 10, IronOre = 0, Iron = 0 },
+		combat = { campConquered = false, soldiers = { { id = "S_Bad", unitType = "SpaceMarine" } } },
+	},
+}
+local badSOut = SchemaV8Migration.MigrateToV8(badDefSoldier, makeCtx(8004))
+check("10_F02_invalid_soldier_type_rejected_not_Infantry", badSOut == nil)
+
+-- 10.3 R3.2-F04: Independent verification catches tampered target EVEN AFTER recomputing outputChecksum!
+local tamperCtx = makeCtx(3001)
+local tamperRaw = allFixtures.v7_g94_arena_full_collection
+local tamperV8, tamperMan = SchemaV8Migration.MigrateToV8(tamperRaw, tamperCtx)
+if tamperV8 then
+	local t1 = SchemaV8.CloneRecord(tamperV8)
+	t1.profile.shards = 1 -- tampered from 420 -> 1
+	local m1 = SchemaV8.CloneRecord(tamperMan)
+	m1.outputChecksum = SchemaV8Migration.ComputeCanonicalChecksum(t1)
+	local okT1 = SchemaV8Migration.ValidateMigrationResult(tamperRaw, t1, m1, tamperCtx)
+	check("10_F04_tampered_shards_caught_despite_checksum", not okT1)
+
+	local t2 = SchemaV8.CloneRecord(tamperV8)
+	t2.kingdom.resources.Iron = 28 -- tampered (dropped IronOre->Iron conversion)
+	local m2 = SchemaV8.CloneRecord(tamperMan)
+	m2.outputChecksum = SchemaV8Migration.ComputeCanonicalChecksum(t2)
+	local okT2 = SchemaV8Migration.ValidateMigrationResult(tamperRaw, t2, m2, tamperCtx)
+	check("10_F04_tampered_iron_conversion_caught_despite_checksum", not okT2)
+
+	local t3 = SchemaV8.CloneRecord(tamperV8)
+	t3.kingdom.pendingRewards.normal[1].items.resources.Stone = 10 -- tampered skill refund
+	t3.kingdom.pendingRewards.normal[1].remaining.resources.Stone = 10
+	local m3 = SchemaV8.CloneRecord(tamperMan)
+	m3.outputChecksum = SchemaV8Migration.ComputeCanonicalChecksum(t3)
+	local okT3 = SchemaV8Migration.ValidateMigrationResult(tamperRaw, t3, m3, tamperCtx)
+	check("10_F04_tampered_skill_refund_caught_despite_checksum", not okT3)
+end
+
+-- 10.4 R3.2-F02: Sparse / corrupt arrays MUST be rejected (never silently skipped by ipairs)
+local sparseB = {
+	schemaVersion = 7,
+	persistentProfile = { mergeCount = 0, playerLevel = 1, playerXP = 0, rng = { collection = { Standard = true }, shards = 0 } },
+	activeCivilization = {
+		age = 1,
+		resources = { Wood = 10, Stone = 10, Food = 10, Gold = 10, IronOre = 0, Iron = 0 },
+		buildings = { [1] = { id = "H1", definitionId = "House", level = 1, gx = 2, gz = 2 }, [3] = { id = "H2", definitionId = "House", level = 1, gx = 5, gz = 2 } },
+	},
+}
+check("10_F02_sparse_buildings_rejected", SchemaV8Migration.MigrateToV8(sparseB, makeCtx(8005)) == nil)
+
+local mixedArr = {
+	schemaVersion = 7,
+	persistentProfile = { mergeCount = 0, playerLevel = 1, playerXP = 0, rng = { collection = { Standard = true }, shards = 0 } },
+	activeCivilization = {
+		age = 1,
+		resources = { Wood = 10, Stone = 10, Food = 10, Gold = 10, IronOre = 0, Iron = 0 },
+		workers = { [1] = { workerVariantId = "StandardWorker" }, stray = "oops" } :: any,
+	},
+}
+check("10_F02_mixed_key_array_rejected", SchemaV8Migration.MigrateToV8(mixedArr, makeCtx(8006)) == nil)
+
+-- 10.5 R3.2-F03: Valid v7 profile-only record vs corrupt/incomplete v7 records
+local validProfileOnlyV7 = {
+	schemaVersion = 7,
+	sessionId = nil,
+	sessionLockExpiresAt = 0,
+	saveRevision = 1,
+	lastSavedAt = Fixtures.FIXED_NOW - 10,
+	recentTransitionIds = {},
+	persistentProfile = {
+		mergeCount = 0,
+		playerLevel = 1,
+		playerXP = 0,
+		rng = { collection = { Standard = true }, activeVariant = "Standard", activeKing = "VillageKing", equipped = { Weapon = "WoodenSword", Armor = "LeatherArmor" }, shards = 0 },
+	},
+	-- activeCivilization intentionally nil (matches SessionLockStore.LoadPlayer NewPlayer record)
+}
+local v8ProfOnly, manProfOnly, errProfOnly = SchemaV8Migration.MigrateToV8(validProfileOnlyV7, makeCtx(8007))
+check("10_F03_valid_profile_only_v7_migrates", v8ProfOnly ~= nil and errProfOnly == nil and manProfOnly.recordKind == "ProfileOnlyV7" and manProfOnly.unaccountedLossCount == 0, tostring(errProfOnly))
+
+local missingResV7 = {
+	schemaVersion = 7,
+	persistentProfile = { mergeCount = 1, playerLevel = 3, playerXP = 10, rng = { collection = { Standard = true }, shards = 5 } },
+	activeCivilization = { age = 2, resources = { Wood = 50, Stone = 20, Food = 10 } }, -- missing Gold on existing v7 civ!
+}
+check("10_F03_v7_civ_missing_gold_rejected", SchemaV8Migration.MigrateToV8(missingResV7, makeCtx(8008)) == nil)
+
+local missingProfV7 = {
+	schemaVersion = 7,
+	activeCivilization = { age = 1, resources = { Wood = 10, Stone = 10, Food = 10, Gold = 10, IronOre = 0, Iron = 0 } },
+}
+check("10_F03_v7_missing_profile_rejected", SchemaV8Migration.MigrateToV8(missingProfV7, makeCtx(8009)) == nil)
+
+local emptyProfOnlyV7 = {
+	schemaVersion = 7,
+	persistentProfile = {},
+}
+check("10_F03_v7_empty_profile_only_rejected", SchemaV8Migration.MigrateToV8(emptyProfOnlyV7, makeCtx(8010)) == nil)
+
+-- 10.6 R3.2-F03: Unknown / ambiguous production jobs MUST block migration (never lose earned rights)
+local function makeProdTest(jobs: any)
+	return {
+		schemaVersion = 7,
+		persistentProfile = { mergeCount = 1, playerLevel = 5, playerXP = 0, rng = { collection = { Standard = true }, shards = 0 } },
+		activeCivilization = {
+			age = 3,
+			resources = { Wood = 50, Stone = 50, Food = 50, Gold = 50, IronOre = 0, Iron = 0 },
+			productionJobs = jobs,
+		},
+	}
+end
+check("10_F03_unknown_recipe_blocks", SchemaV8Migration.MigrateToV8(makeProdTest({ { buildingId = "S1", recipeId = "UnknownRecipe_99", state = "Processing", inputsConsumed = true, jobId = "J1", jobSeq = 1 } }), makeCtx(8011)) == nil)
+check("10_F03_ambiguous_paused_without_inputsConsumed_blocks", SchemaV8Migration.MigrateToV8(makeProdTest({ { buildingId = "S1", recipeId = "SmeltIron", state = "Paused", jobId = "J1", jobSeq = 1 } }), makeCtx(8012)) == nil)
+check("10_F03_contradictory_completed_and_outputPending_blocks", SchemaV8Migration.MigrateToV8(makeProdTest({ { buildingId = "S1", recipeId = "SmeltIron", state = "Completed", outputPending = true, jobId = "J1", jobSeq = 1 } }), makeCtx(8013)) == nil)
+check("10_F03_conflicting_duplicate_job_cycle_blocks", SchemaV8Migration.MigrateToV8(makeProdTest({
+	{ buildingId = "S1", recipeId = "SmeltIron", state = "Processing", inputsConsumed = true, jobId = "J_DUP", jobSeq = 2, lastDeliveredJobSeq = 1 },
+	{ buildingId = "S1", recipeId = "SmeltIron", state = "OutputPending", outputPending = true, jobId = "J_DUP", jobSeq = 2, lastDeliveredJobSeq = 1 },
+}), makeCtx(8014)) == nil)
+check("10_F03_corrupt_prod_format_blocks", SchemaV8Migration.MigrateToV8(makeProdTest({ weird = 123 }), makeCtx(8015)) == nil)
+
+-- 10.7 R3.2-F01: Collision-free path escaping & nested entity quarantine overflow fail-closed
+local colPathRec = {
+	schemaVersion = 7,
+	persistentProfile = {
+		mergeCount = 0,
+		playerLevel = 1,
+		playerXP = 0,
+		rng = { collection = { Standard = true }, shards = 10 },
+		["rng.shards"] = 99, -- would collide with persistentProfile.rng.shards if unescaped!
+	},
+	activeCivilization = {
+		age = 1,
+		resources = { Wood = 10, Stone = 10, Food = 10, Gold = 10, IronOre = 0, Iron = 0 },
+	},
+}
+local v8ColPath, manColPath, errColPath = SchemaV8Migration.MigrateToV8(colPathRec, makeCtx(8016))
+check("10_F01_escaped_paths_no_collision", v8ColPath ~= nil and errColPath == nil and manColPath.unaccountedLossCount == 0 and v8ColPath.profile.shards == 10, tostring(errColPath))
+
+local nestedQOv = SchemaV8.CloneRecord(subUnkRec)
+nestedQOv.activeCivilization.buildings[1].hugeBuildingBlob = string.rep("B", 2000)
+local ovOut, ovMan, ovErr = SchemaV8Migration.MigrateToV8(nestedQOv, makeCtx(8017, { quarantineSoftByteLimit = 256 }))
+check("10_F01_nested_entity_quarantine_overflow_blocks", ovOut == nil and ovMan.status == "Rejected" and type(ovErr) == "string" and string.find(ovErr, "QuarantineLimitExceeded", 1, true) ~= nil, tostring(ovErr))
+
 print(string.format("LUNE_SCHEMA_V8_MIGRATION_TESTS: passed=%d failed=%d", passed, failed))
 if failed > 0 then
 	process.exit(1)

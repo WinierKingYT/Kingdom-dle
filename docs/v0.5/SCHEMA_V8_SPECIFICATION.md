@@ -80,7 +80,7 @@ Aşağıdaki tablo yalnızca tasarım belgelerinden değil, doğrudan `src/Serve
 - `kingdomId` (Merge'de değişmez; `NormalizeRecord` gizli rastgele ID üretmez), `generation` (`>= 1` pozitif tam sayı, eski komut/işlemleri geçersiz kılar; sunucu `serverWorldRunId`'den ayrıdır).
 - `keepLevel`, `plotSize`, `buildings` (kararlı `buildingId`, `definitionId`, yerel `gx, gz`, `level`, `variantId`, opsiyonel `constructionJobId` — dünya koordinatı kullanılmaz), `wall`, `skillTree`.
 - `resources: { Wood, Stone, Food, Gold, Iron }` (**yalnız 5 normal kaynak**; `IronOre` ve `Shard` bu tabloda yasaktır).
-- `workers`, `soldiers`, `assignmentTemplates` (`Active | SuspendedExternal | Unresolved`, fiziksel NPC olmadan da korunur), `armyGroups`.
+- `workers`, `soldiers` (`autoEnabled` boolean korunur — R3.2-F02), `assignmentTemplates` (`Active | SuspendedExternal | Unresolved`, `targetResourceId` ve `autoEnabled` korunur, fiziksel NPC olmadan da saklanır), `armyGroups`.
 - `constructionJobs`, `trainingJobs` (`jobId`, `jobType`, hedef kimliği, zamanlama, `paidCost`, `status`, `completionId`).
 - `monuments`, `buffInventory`, `activeBuffs` (`remainingOnlineSeconds` — çevrimdışı duvar saati süreyi kendiliğinden azaltmaz).
 - `offlineSnapshot`, `lastAccountedAt`, `pendingRewards: { normal, paid }`, `marketQuota`, `mergeProtectionUntil`.

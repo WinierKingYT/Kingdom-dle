@@ -82,8 +82,8 @@ R3.2 migrasyon motoru her dönüştürülen fixture/kayıt için aşağıdaki sa
 
 ## 5. R3.2 Uygulanan Migrasyon Test Matrisi & R3.3 Bağımlılıkları
 
-- **Offline Dry-Run (`lune run tools/migrate_v8_dryrun.luau`):** `total=13`, `migrated_ok=10` (tüm v1–v7 geçerli fixture'larda `unaccountedLossCount = 0`, `idem = PASS`), `expected_rejected=3` (`corrupt_non_table`, `v7_corrupt_and_missing_fields`, `v99_unsupported_future`), `unexpected_failures=0`.
-- **Offline Migrasyon Test Paketi (`lune run tests/offline/schema_v8_migration_tests.luau`):** `114/114 PASS` — gerçek `SkillService.GetCost` çapraz doğrulaması (`SmeltingEfficiency Lv.5 = 750S+75I+600G`, `SmelterCapacity Lv.2 = 300W+300S+30I`), tüm üretim durumları + aynı `jobId` farklı `jobSeq`, karantina taşma reddi, gerçek `unaccountedLossCount` negatif testi.
+- **Offline Dry-Run (`lune run tools/migrate_v8_dryrun.luau`):** `total=13`, `migrated_ok=10` (tüm v1–v7 geçerli fixture'larda özyinelemeli yaprak muhasebesiyle `unaccountedLossCount = 0`, `idem = PASS`), `expected_rejected=3` (`corrupt_non_table`, `v7_corrupt_and_missing_fields`, `v99_unsupported_future`), `unexpected_failures=0`.
+- **Offline Migrasyon Test Paketi (`lune run tests/offline/schema_v8_migration_tests.luau`):** `137/137 PASS` — R3.2.1 (`R3.2-F01..F04`) dahil: özyinelemeli yaprak muhasebesi, kaçışlı çakışmasız yollar, `autoEnabled`/`targetResourceId` korunumu, seyrek dizi & geçersiz tanım reddi, geçerli `ProfileOnlyV7` vs eksik/bozuk v7 ayrımı, bilinmeyen/belirsiz üretim işi blokajı, gerçek `SkillService.GetCost` çapraz doğrulaması ve checksum yeniden hesaplansa bile sahte hedef değerleri yakalayan bağımsız `ValidateMigrationResult` (`ComputeCanonicalChecksum` kriptografik garanti değil, deterministik eşitlik parmak izidir).
 - **R3.3 Ödül & Makbuz Defteri Bağımlılıkları (`F05` için):**
   1. Tek oyuncu mutasyon sıralayıcısı (`SavePlayer` / `CommitTransition` / `CommitDurableReward` / `CommitArenaResult` / `CommitPurchaseReceipt`).
   2. `operations.rewardReceipts` / `duelReceipts` / `purchaseReceipts` büyüme bütçesi, arşivleme/sıkıştırma ve `UpdateAsync` atomik yazım sınırları.

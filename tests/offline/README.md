@@ -34,7 +34,7 @@ lune run tests/offline/schema_v1_v7_fixture_tests.luau
 # 7. Schema v8 isolated data contract, R3.1-F01..F04 security & v7 isolation tests (165 assertions; v8 not active in runtime)
 lune run tests/offline/schema_v8_contract_tests.luau
 
-# 8. Schema v1–v7 -> v8 deterministic migration, manifest & SkillService cross-check tests (114 assertions)
+# 8. Schema v1–v7 -> v8 deterministic migration, R3.2-F01..F04 reliability, manifest & SkillService cross-check tests (137 assertions)
 lune run tests/offline/schema_v8_migration_tests.luau
 
 # 9. Offline v1–v7 -> v8 dry-run migration tool over all 13 synthetic fixtures (zero DataStore, zero mutation)

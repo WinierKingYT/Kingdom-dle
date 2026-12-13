@@ -1317,6 +1317,14 @@ function SchemaV8.ValidateRecord(
 		end
 	end
 
+	if type(k.soldiers) == "table" then
+		for idx, s in ipairs(k.soldiers) do
+			if type(s) == "table" and s.autoEnabled ~= nil and type(s.autoEnabled) ~= "boolean" then
+				addIssue(errors, "INVALID_TYPE", "kingdom.soldiers[" .. tostring(idx) .. "].autoEnabled", "autoEnabled boolean veya nil olmalı")
+			end
+		end
+	end
+
 	if type(k.buildings) == "table" then
 		for idx, b in ipairs(k.buildings) do
 			local bp = "kingdom.buildings[" .. tostring(idx) .. "]"

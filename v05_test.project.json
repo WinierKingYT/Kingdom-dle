@@ -1,0 +1,32 @@
+{
+  "name": "IdleKingdoms_V05_IsolatedTest",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/ReplicatedStorage/Shared"
+      }
+    },
+    "ServerScriptService": {
+      "Services": {
+        "$path": "src/ServerScriptService/Services"
+      },
+      "V05Runtime": {
+        "$path": "src/ServerScriptService/V05Runtime"
+      },
+      "V05TestServer": {
+        "$path": "v05_test_src/Server"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "HUD": {
+          "$path": "src/StarterPlayer/StarterPlayerScripts/HUD"
+        },
+        "V05TestClient": {
+          "$path": "v05_test_src/Client"
+        }
+      }
+    }
+  }
+}

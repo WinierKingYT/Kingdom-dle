@@ -715,6 +715,9 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     r6_cfg_rel = "src/ReplicatedStorage/Shared/ConstructionConfigV05.luau"
     r6_con_rel = "src/ServerScriptService/Services/Construction/ConstructionService.luau"
     r6_hud_rel = "src/StarterPlayer/StarterPlayerScripts/HUD/ConstructionV05PanelHelper.luau"
+    r7_cfg_rel = "src/ReplicatedStorage/Shared/VillageConfigV05.luau"
+    r7_vil_rel = "src/ServerScriptService/Services/Village/VillageNpcService.luau"
+    r7_hud_rel = "src/StarterPlayer/StarterPlayerScripts/HUD/VillageV05PanelHelper.luau"
     ps_rel = "src/ServerScriptService/Services/Persistence/ProfileSanitizer.luau"
     studio_test_files = {
         "src/ServerScriptService/Services/StudioTestSuite.luau",
@@ -737,6 +740,8 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     r5_eco_lines = files.get(r5_eco_rel, [])
     r6_cfg_text = "\n".join(files.get(r6_cfg_rel, []))
     r6_con_lines = files.get(r6_con_rel, [])
+    r7_cfg_text = "\n".join(files.get(r7_cfg_rel, []))
+    r7_vil_lines = files.get(r7_vil_rel, [])
     ps_text = "\n".join(files.get(ps_rel, []))
 
     active_v7 = "SchemaMigrations.SCHEMA_VERSION = 7" in sm_text
@@ -771,6 +776,13 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         and "PROVISIONAL_UNAPPROVED = true" in r6_cfg_text
         and "ENABLED_IN_PRODUCTION = false" in r6_cfg_text
     )
+    r7_defined = (
+        r7_cfg_rel in files
+        and r7_vil_rel in files
+        and r7_hud_rel in files
+        and "PROVISIONAL_UNAPPROVED = true" in r7_cfg_text
+        and "ENABLED_IN_PRODUCTION = false" in r7_cfg_text
+    )
 
     runtime_importers = []
     studio_test_importers = []
@@ -779,6 +791,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         r4_cfg_rel, r4_res_rel, r4_mrg_rel, r4_hud_rel,
         r5_cfg_rel, r5_eco_rel, r5_hud_rel,
         r6_cfg_rel, r6_con_rel, r6_hud_rel,
+        r7_cfg_rel, r7_vil_rel, r7_hud_rel,
     }
     v8_tokens = (
         "SchemaV8",
@@ -795,6 +808,9 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         "ConstructionConfigV05",
         "ConstructionService",
         "ConstructionV05PanelHelper",
+        "VillageConfigV05",
+        "VillageNpcService",
+        "VillageV05PanelHelper",
     )
     for rel, lines in sorted(files.items()):
         if rel in isolated_v8_all:
@@ -827,7 +843,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
 
     ds_update_async_count = 0
     ds_forbidden_bindings = []
-    for rel, lines in ((ds_rel, ds_lines), (sfr_rel, sfr_lines), (r4_res_rel, r4_res_lines), (r4_mrg_rel, r4_mrg_lines), (r5_eco_rel, r5_eco_lines), (r6_con_rel, r6_con_lines)):
+    for rel, lines in ((ds_rel, ds_lines), (sfr_rel, sfr_lines), (r4_res_rel, r4_res_lines), (r4_mrg_rel, r4_mrg_lines), (r5_eco_rel, r5_eco_lines), (r6_con_rel, r6_con_lines), (r7_vil_rel, r7_vil_lines)):
         for idx, line in enumerate(lines, 1):
             s = line.strip()
             if s.startswith("--"):
@@ -851,6 +867,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         and r4_defined
         and r5_defined
         and r6_defined
+        and r7_defined
         and not runtime_importers
         and not datastore_calls
         and not ds_forbidden_bindings
@@ -867,6 +884,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         "r4_defined": r4_defined,
         "r5_defined": r5_defined,
         "r6_defined": r6_defined,
+        "r7_defined": r7_defined,
         "ds_update_async_count": ds_update_async_count,
         "ds_forbidden_bindings": ds_forbidden_bindings,
         "runtime_importers": runtime_importers,

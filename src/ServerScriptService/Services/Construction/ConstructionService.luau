@@ -376,7 +376,8 @@ function ConstructionService.AdvanceJobProgress(
 	local workDone = elapsed * prevSpeed
 	local curRem = tonumber(job.remainingWork) or 0
 	job.remainingWork = math.max(0, curRem - workDone)
-	job.lastProgressAt = now
+	-- R7 J1: Monotonic timestamp — now < lastProgressAt MUST NEVER move lastProgressAt backward!
+	job.lastProgressAt = math.max(lastAt, now)
 	if job.remainingWork > 0 and prevSpeed > 0 and job.status == "Queued" then
 		job.status = "Building"
 	end
@@ -466,6 +467,31 @@ function ConstructionService.AssignWorkersToJob(
 	return true, nil
 end
 
+-- R7 J3: Validates whether a worker's suspended production template is still valid & has open capacity before restoring!
+local function canRestoreSuspendedTemplate(
+	record: any,
+	tplId: string,
+	worker: any,
+	templateValidator: ((any, string, any) -> boolean)?
+): boolean
+	if type(templateValidator) == "function" then
+		local okCall, valid = pcall(templateValidator, record, tplId, worker)
+		return okCall and valid == true
+	end
+	local templates = if type(record) == "table" and type(record.kingdom) == "table" and type(record.kingdom.assignmentTemplates) == "table"
+		then record.kingdom.assignmentTemplates
+		else {}
+	for _, tpl in ipairs(templates) do
+		if type(tpl) == "table" and tpl.templateId == tplId then
+			local isActive = (tpl.resolutionState == nil or tpl.resolutionState == "Active")
+			local desired = tonumber(tpl.desiredCount) or 1
+			local assigned = if type(tpl.assignedWorkerIds) == "table" then #tpl.assignedWorkerIds else 0
+			return isActive and assigned < desired
+		end
+	end
+	return false
+end
+
 function ConstructionService.UnassignWorkerFromJob(
 	record: any,
 	jobId: string,
@@ -473,7 +499,8 @@ function ConstructionService.UnassignWorkerFromJob(
 	now: number,
 	deps: { ConstructionConfigV05: any, EconomyLedgerService: any?, EconomyConfigV05: any? },
 	context: { [string]: any }?,
-	modifierHook: ((any, string, number) -> number)?
+	modifierHook: ((any, string, number) -> number)?,
+	templateValidator: ((any, string, any) -> boolean)?
 ): (boolean, string?)
 	if type(record) ~= "table" or type(record.kingdom) ~= "table" then
 		return false, "InvalidRecord"
@@ -508,11 +535,13 @@ function ConstructionService.UnassignWorkerFromJob(
 	for _, w in ipairs(record.kingdom.workers or {}) do
 		if type(w) == "table" and w.workerId == workerId then
 			w.assignedConstructionJobId = nil
-			if w.suspendedProductionTemplateId ~= nil then
-				w.assignedTemplateId = w.suspendedProductionTemplateId
-				w.suspendedProductionTemplateId = nil
+			local suspendedId = w.suspendedProductionTemplateId
+			w.suspendedProductionTemplateId = nil
+			if type(suspendedId) == "string" and canRestoreSuspendedTemplate(record, suspendedId, w, templateValidator) then
+				w.assignedTemplateId = suspendedId
 				w.state = "Assigned"
 			else
+				w.assignedTemplateId = nil
 				w.state = "Idle"
 			end
 			break
@@ -523,7 +552,11 @@ function ConstructionService.UnassignWorkerFromJob(
 	return true, nil
 end
 
-function ConstructionService.ReleaseWorkersFromJob(record: any, job: any): { { workerId: string, restoredTemplateId: string? } }
+function ConstructionService.ReleaseWorkersFromJob(
+	record: any,
+	job: any,
+	templateValidator: ((any, string, any) -> boolean)?
+): { { workerId: string, restoredTemplateId: string? } }
 	local released = {}
 	if type(record) ~= "table" or type(record.kingdom) ~= "table" or type(job) ~= "table" then
 		return released
@@ -537,12 +570,15 @@ function ConstructionService.ReleaseWorkersFromJob(record: any, job: any): { { w
 	for _, w in ipairs(record.kingdom.workers or {}) do
 		if type(w) == "table" and (assignedSet[w.workerId] or w.assignedConstructionJobId == job.jobId) then
 			w.assignedConstructionJobId = nil
-			local restoredTpl = w.suspendedProductionTemplateId
-			if restoredTpl ~= nil then
-				w.assignedTemplateId = restoredTpl
-				w.suspendedProductionTemplateId = nil
+			local suspendedId = w.suspendedProductionTemplateId
+			w.suspendedProductionTemplateId = nil
+			local restoredTpl: string? = nil
+			if type(suspendedId) == "string" and canRestoreSuspendedTemplate(record, suspendedId, w, templateValidator) then
+				w.assignedTemplateId = suspendedId
 				w.state = "Assigned"
+				restoredTpl = suspendedId
 			else
+				w.assignedTemplateId = nil
 				w.state = "Idle"
 			end
 			table.insert(released, { workerId = w.workerId, restoredTemplateId = restoredTpl })
@@ -1146,13 +1182,86 @@ function ConstructionService.BuildOfflineConstructionSnapshot(
 	return out
 end
 
+-- R7 J2: Shared completion validation used identically by online CompleteConstruction AND offline SimulateOfflineConstruction!
+local function validateJobForCompletion(rec: any, job: any, deps: any): (boolean, string?)
+	if type(job) ~= "table" or type(job.jobId) ~= "string" or job.jobId == "" then
+		return false, "CorruptConstructionJob: eksik jobId"
+	end
+	if type(job.completionId) ~= "string" or job.completionId == "" then
+		return false, "CorruptConstructionJob: eksik completionId"
+	end
+	if job.kingdomId ~= nil and job.kingdomId ~= rec.kingdom.kingdomId then
+		return false, "KingdomIdMismatch: farklı krallığa ait inşaat işi tamamlanamaz"
+	end
+	if job.generation ~= nil and job.generation ~= rec.kingdom.generation then
+		return false, "StaleJobGeneration: eski nesil inşaat işi tamamlanamaz"
+	end
+	if not isFiniteNumber(job.remainingWork) or job.remainingWork < 0 then
+		return false, "CorruptRemainingWork: geçersiz remainingWork"
+	end
+	if job.remainingWork > 0 then
+		return false, string.format("ConstructionNotFinished: kalan iş %.2f > 0", job.remainingWork)
+	end
+
+	local cCfg = deps and deps.ConstructionConfigV05
+	local Resolver = deps and deps.ProgressionResolver
+	local pCfg = deps and deps.ProgressionConfigV05
+
+	if job.jobType == "KeepUpgrade" then
+		local curKeep = tonumber(rec.kingdom.keepLevel) or 1
+		local keepCap = if Resolver and pCfg then Resolver.GetKeepLevelCap(rec.profile.mergeCount, pCfg) else 20
+		if not isPosInt(job.targetLevel) or job.targetLevel ~= curKeep + 1 or job.targetLevel > keepCap then
+			return false, "InvalidKeepUpgradeTargetLevel"
+		end
+	elseif job.jobType == "BuildingUpgrade" then
+		local found = false
+		for _, b in ipairs(rec.kingdom.buildings or {}) do
+			if type(b) == "table" and b.buildingId == job.buildingId then
+				found = true
+				break
+			end
+		end
+		if not found then
+			return false, "TargetBuildingNotFoundForUpgrade"
+		end
+		if Resolver then
+			local okLv, lvErr = Resolver.ValidateBuildingLevelAgainstKeep(job.targetLevel, rec.kingdom.keepLevel)
+			if not okLv then
+				return false, lvErr
+			end
+		end
+	elseif job.jobType == "NewBuilding" then
+		if type(job.definitionId) ~= "string" or (cCfg and cCfg.BUILDINGS and cCfg.BUILDINGS[job.definitionId] == nil) then
+			return false, "UnknownBuildingDefinition"
+		end
+		if not isInt(job.localX) or not isInt(job.localZ) then
+			return false, "InvalidNewBuildingCoordinates"
+		end
+		-- Check non-overlap against existing buildings
+		if cCfg then
+			local occ = buildOccupiedCellMap(rec, cCfg, job.buildingId)
+			local bDef = cCfg.BUILDINGS[job.definitionId]
+			for _, c in ipairs(footprintCells(job.localX, job.localZ, bDef.footprintW or 2, bDef.footprintH or 2)) do
+				local existing = occ[cellKey(c.x, c.z)]
+				if existing ~= nil and string.sub(existing, 1, 9) == "Building:" then
+					return false, "CompletionCellOverlap: hedef alan dolu (" .. existing .. ")"
+				end
+			end
+		end
+	else
+		return false, "UnsupportedJobTypeForCompletion"
+	end
+
+	return true, nil
+end
+
 -- Pure function operating on a deep copy; NEVER mutates caller record!
 -- Active timed potion remainingOnlineSeconds is NEVER decremented!
 function ConstructionService.SimulateOfflineConstruction(
 	recordInput: any,
 	elapsedSeconds: number,
 	now: number,
-	deps: { ConstructionConfigV05: any, EconomyLedgerService: any?, EconomyConfigV05: any? },
+	deps: { ConstructionConfigV05: any, EconomyLedgerService: any?, EconomyConfigV05: any?, ProgressionResolver: any?, ProgressionConfigV05: any? },
 	context: { [string]: any }?,
 	modifierHook: ((any, string, number) -> number)?
 ): {
@@ -1179,23 +1288,38 @@ function ConstructionService.SimulateOfflineConstruction(
 	-- Iterate backwards so completing & removing jobs keeps indices valid
 	local jobs = rec.kingdom.constructionJobs or {}
 	local completedIds: { [string]: boolean } = {}
+	local templateValidator = context and context.templateValidator
 
 	for idx = #jobs, 1, -1 do
 		local job = jobs[idx]
 		if isJobActive(job) then
+			if not isFiniteNumber(job.remainingWork) or job.remainingWork < 0 then
+				return { ok = false, error = "CorruptOfflineConstructionJob: geçersiz remainingWork", nextRecord = nil, completedJobs = {}, progressedJobs = 0 }
+			end
+			local lastAt = tonumber(job.lastProgressAt) or tonumber(job.createdAt) or now
 			local speed = if isNonNegNum(job.currentSpeed)
 				then job.currentSpeed
 				else ConstructionService.ComputeEffectiveSpeed(rec, job, deps, context, modifierHook)
 			local workDone = effectiveElapsed * speed
-			job.remainingWork = math.max(0, (tonumber(job.remainingWork) or 0) - workDone)
-			job.lastProgressAt = now
+			job.remainingWork = math.max(0, job.remainingWork - workDone)
+			-- R7 J1: Monotonic timestamp
+			job.lastProgressAt = math.max(lastAt, now)
 			progressed += 1
 
 			if job.remainingWork <= 0 then
-				local cid = tostring(job.completionId or job.jobId)
+				-- R7 J2: Enforce shared online completion validation before granting any offline building/upgrade!
+				local okVal, valErr = validateJobForCompletion(rec, job, deps)
+				if not okVal then
+					return { ok = false, error = "OfflineCompletionRejected: " .. tostring(valErr), nextRecord = nil, completedJobs = {}, progressedJobs = 0 }
+				end
+				local cid = tostring(job.completionId)
 				if not completedIds[cid] then
 					completedIds[cid] = true
 					local summary = applyCompletedJobToRecord(rec, idx, job)
+					-- R7 J3: If custom templateValidator provided, re-check released workers
+					if type(templateValidator) == "function" then
+						ConstructionService.ReleaseWorkersFromJob(rec, job, templateValidator)
+					end
 					summary.completionId = cid
 					summary.offlineCompleted = true
 					table.insert(completedJobs, summary)
@@ -1237,7 +1361,8 @@ function ConstructionService.PreserveConstructionOnMerge(
 			local prevSpeed = tonumber(job.currentSpeed) or 0
 			local done = elapsed * prevSpeed
 			job.remainingWork = math.max(0, (tonumber(job.remainingWork) or 0) - done)
-			job.lastProgressAt = now
+			-- R7 J1: Monotonic timestamp
+			job.lastProgressAt = math.max(lastAt, now)
 			advancedTotal += done
 
 			-- Clear stale physical worker IDs (old workers deleted on Merge); preserve templates, paidCost, reservedCells!

@@ -249,3 +249,22 @@
 
 ### Korunan Üretim Aktivasyon Engelleri (`ProductionActivationBlocked`)
 - **`F05` W6**, **`R3.3.1-TD01`** (ekonomi + inşaat makbuz büyümesi dahil), **`R3.4-F02`**, **`U01`**, **`U04`**, **`U06`**, **`U07`** ve canlı Studio/DataStore doğrulamaları.
+
+---
+
+## R7 Güvenlik Kapanışları (R6 J1–J3) & Aktivasyon Engelleri (2026-12-13)
+
+### `R6-J1` — `AdvanceJobProgress` / Offline / Merge Zaman Damgası Monotonluğu (OFFLINE ONARILDI)
+- **Konum:** `src/ServerScriptService/Services/Construction/ConstructionService.luau`
+- **Düzeltme:** Tüm ilerleme yollarında `job.lastProgressAt = math.max(lastAt, now)` uygulanarak geri giden saatin eski süreyi yeniden işletmesi engellendi (`J1_monotonic_lastProgressAt_never_regresses` PASS).
+
+### `R6-J2` — `SimulateOfflineConstruction` Ortak Tamamlama Doğrulaması (OFFLINE ONARILDI)
+- **Konum:** `src/ServerScriptService/Services/Construction/ConstructionService.luau` (`validateJobForCompletion`)
+- **Düzeltme:** Offline tamamlama artık online `CompleteConstruction` güvenlik kontrollerini (`jobId`, `completionId`, `kingdomId`, `generation`, sonlu `remainingWork`, hedef bina/çakışma ve Kale/bina tavanları) paylaşır (`J2_offline_corrupt_job_fails_closed_no_free_building` PASS).
+
+### `R6-J3` — İnşaat Sonrası Görev Geri Yükleme Doğrulaması (OFFLINE ONARILDI)
+- **Konum:** `ConstructionService.luau` (`ReleaseWorkersFromJob`, `UnassignWorkerFromJob`) & `VillageNpcService.luau` (`CanRestoreWorkerToTemplate`)
+- **Düzeltme:** Geçersiz, askıda, başka dünyaya ait veya slotu dolu şablonlar artık `assignedTemplateId` olarak geri yazılmaz; işçi güvenli `Idle` durumuna geçer (`J3_invalid_template_not_restored_worker_idle` PASS).
+
+### Korunan Üretim Aktivasyon Engelleri (`ProductionActivationBlocked`)
+- **`F05` W6**, **`R3.3.1-TD01`** (ekonomi + inşaat + köy/eğitim `rewardReceipts` büyüme baskısı dahil), **`R3.4-F02`**, **`U01`**, **`U04`**, **`U06`**, **`U07`**, **`U08`**, **`U14`** ve canlı Studio/DataStore doğrulamaları.

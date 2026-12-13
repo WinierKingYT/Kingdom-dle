@@ -988,3 +988,21 @@
   - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r6_defined=True`, `runtime_importers=0`, `isolated=True`, `Baseline comparison diffs=0`.
   - **A14–A15 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`**.
 - **Sıradaki Aşama:** Kullanıcı onayıyla **R7** (Köy Genişleme, Bina Yerleşimi ve NPC Kapasite/Görev Yönetimi). R7 henüz başlatılmadı.
+
+---
+
+## 49. V0.5 R7 Köy Genişletme, Bina Yönetimi ve NPC Görev Sistemi (`development/v0.5`, 2026-12-13)
+
+- **Aktif Şema & Güvenlik İzolasyonu:** `SchemaMigrations.SCHEMA_VERSION = 7` **aktif kayıt formatı olarak korundu**; aktif v7 servisleri veya HUD modülleri değiştirilmedi (`runtime_importers = 0`, `9/9` güvenlik bayrağı `false`). Tüm U08/U14 parametreleri `PROVISIONAL_UNAPPROVED = true`, `ENABLED_IN_PRODUCTION = false` olarak işaretlendi.
+- **Yeni İzole R7 Modülleri & R6 Güvenlik Kapanışları:**
+  - [VillageConfigV05.luau](../src/ReplicatedStorage/Shared/VillageConfigV05.luau): 12×12→20×20 genişleme kademeleri, 20×20 başlangıç rezervi, geçici U08/U14 işçi/sınıf/üretim kapasiteleri, eğitim maliyet/süreleri ve işçi durumları.
+  - [VillageNpcService.luau](../src/ServerScriptService/Services/Village/VillageNpcService.luau): R10 20×20 dünya tahsis adaptörü, R13 sur sınır geometrisi, atomik `ExpandVillagePlot`, `ResolveNpcCapacities`, `StartTraining`/`CompleteTraining`, kalıcı görev şablonları (`ValidateAssignmentTemplate`, `ReconcileTemplatesOnWorldJoin`, `CanRestoreWorkerToTemplate`), `DeliverWorkerLoad`, `HandleWorkerPathFailure`, G9.3 `MoveBuilding`/`DemolishBuilding`/`DismissNpc` ve `BuildVillageHudSnapshot`.
+  - [VillageV05PanelHelper.luau](../src/StarterPlayer/StarterPlayerScripts/HUD/VillageV05PanelHelper.luau): Sunucu-yetkili köy/NPC/kapasite/overcap HUD biçimlendiricisi (`0` RemoteEvent, `0` döngü).
+  - [ConstructionService.luau](../src/ServerScriptService/Services/Construction/ConstructionService.luau): R6 `J1` (monoton `lastProgressAt`), `J2` (ortak offline tamamlama doğrulaması) ve `J3` (inşaat sonrası geçerli görev geri yükleme) onarımları uygulandı.
+  - [R7_VILLAGE_AND_NPC_SPEC.md](v0.5/R7_VILLAGE_AND_NPC_SPEC.md): A–L sözleşmeleri ve birleşik U01/U04/U06/U07/U08/U14 karar tablosu belgelendi.
+- **R7 Doğrulama Sonuçları (Offline / Statik — Canlı Studio/DataStore Değildir):**
+  - **Luau Bayt-Kod Derlemesi (`lune 0.10.5`):** `src/` **`72/72`**, `tests/` **`14/14`**, `tools/` **`2/2`** PASS.
+  - **Kalıcı Offline Lune Testleri (`1083/1083` PASS):** Önceki **`1051/1051`** korundu + yeni [r7_village_npc_tests.luau](../tests/offline/r7_village_npc_tests.luau) (**`32/32` PASS** — `A16–A19`, `J1–J3`, Task K R4–R7 bütünleşik Tycoon simülasyonu, Task L).
+  - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r7_defined=True`, `runtime_importers=0`, `isolated=True`, `Baseline comparison diffs=0`.
+  - **A16–A19 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`**.
+- **Sıradaki Aşama:** Kullanıcı onayıyla **R8** (6 Nadirlik, 4 Çağ Koleksiyon, Irk Birleştirmesi ve Shard Yükseltmeleri). R8 henüz başlatılmadı.

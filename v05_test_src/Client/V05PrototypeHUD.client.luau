@@ -101,14 +101,14 @@ local TAB_ACTIONS: { [string]: { ActionBtn } } = {
 	Village = {
 		{ label = "Topla (Gıda)", action = "GatherResource", payload = function() return { resource = "Food" } end },
 		{ label = "Topla (Odun)", action = "GatherResource", payload = function() return { resource = "Wood" } end },
-		{ label = "Ev İnşa Et", action = "StartConstruction", payload = function() return { jobType = "Build", buildingType = "House", x = 2, z = 2 } end },
-		{ label = "Çiftlik İnşa", action = "StartConstruction", payload = function() return { jobType = "Build", buildingType = "Farm", x = 4, z = 2 } end },
-		{ label = "Kale Yükselt", action = "StartConstruction", payload = function() return { jobType = "KeepUpgrade", buildingType = "Keep" } end },
+		{ label = "Ev İnşa Et", action = "BuildOrUpgrade", payload = function() return { jobType = "NewBuilding", definitionId = "House", gx = 2, gz = 2 } end },
+		{ label = "Çiftlik İnşa", action = "BuildOrUpgrade", payload = function() return { jobType = "NewBuilding", definitionId = "Farm", gx = 4, gz = 2 } end },
+		{ label = "Kale Yükselt", action = "UpgradeKeep", payload = function() return {} end },
 		{ label = "Alan Genişlet", action = "ExpandPlot", payload = function() return {} end },
-		{ label = "İşçi Ata", action = "AssignWorker", payload = function() return { templateId = "tpl_food_1", taskType = "GatherFood" } end },
-		{ label = "Piyade Eğit", action = "TrainSoldier", payload = function() return { classId = "Infantry", count = 1 } end },
+		{ label = "İşçi Ata", action = "AssignWorker", payload = function() return { workerId = "w_start_1", template = { templateId = "tpl_food_1", taskType = "Gather", resource = "Food" } } end },
+		{ label = "Piyade Eğit", action = "TrainNpc", payload = function() return { unitClass = "Infantry" } end },
 		{ label = "Ödül Al", action = "ClaimPendingReward", payload = function() return {} end },
-		{ label = "Merge Yap", action = "CommitMerge", payload = function() return {} end },
+		{ label = "Merge Yap", action = "ExecuteMerge", payload = function() return { confirmed = true } end },
 	},
 	World = {
 		{ label = "Kuzey (+Z)", action = "ExploreMove", payload = function()
@@ -127,13 +127,12 @@ local TAB_ACTIONS: { [string]: { ActionBtn } } = {
 			local cx, cz = parseChunk(if lastSnap and lastSnap.world then lastSnap.world.kingChunkId else "c_0_0")
 			return { toChunkId = "c_" .. tostring(cx - 1) .. "_" .. tostring(cz) }
 		end },
-		{ label = "Grup Kur", action = "ArmyOrder", payload = function() return { subAction = "CreateGroup", formation = "Line" } end },
-		{ label = "Kama Düzen", action = "ArmyOrder", payload = function() return { subAction = "SetFormation", formation = "Wedge" } end },
-		{ label = "Bölge Fethet", action = "ConquerChunk", payload = function()
+		{ label = "Kral Dash", action = "MoveKing", payload = function() return { abilityId = "Dash", x = 4, z = 4 } end },
+		{ label = "Bölge Fethet", action = "AttackAndConquer", payload = function()
 			local cid = if lastSnap and lastSnap.world then lastSnap.world.kingChunkId else "c_0_1"
 			return { chunkId = cid }
 		end },
-		{ label = "Dış Kamp Kur", action = "BuildExternalStructure", payload = function()
+		{ label = "Dış Kamp Kur", action = "BuildExternal", payload = function()
 			local cid = if lastSnap and lastSnap.world then lastSnap.world.kingChunkId else "c_0_1"
 			return { chunkId = cid, structureType = "ExternalCamp" }
 		end },
@@ -142,25 +141,22 @@ local TAB_ACTIONS: { [string]: { ActionBtn } } = {
 		{ label = "Zindan Başlat", action = "DungeonAction", payload = function() return { subAction = "Start", floor = 1 } end },
 		{ label = "Zindan Bitir", action = "DungeonAction", payload = function() return { subAction = "Complete", floor = 1 } end },
 		{ label = "Zindan Sweep", action = "DungeonAction", payload = function() return { subAction = "Sweep", floor = 1 } end },
-		{ label = "Boss Katıl", action = "WorldEventAction", payload = function() return { subAction = "ContributeBoss", damage = 150 } end },
-		{ label = "Kadim Hisar", action = "WorldEventAction", payload = function() return { subAction = "ContributeCitadel", damage = 120 } end },
-		{ label = "Raid Savun", action = "DefenseAction", payload = function() return { subAction = "ResolveRaid" } end },
-		{ label = "Sur Yükselt", action = "DefenseAction", payload = function() return { subAction = "UpgradeWall" } end },
+		{ label = "Boss Roll", action = "BossOrCitadelAction", payload = function() return { subAction = "RollBoss", chunkId = "c_0_0" } end },
+		{ label = "Kadim Hisar", action = "BossOrCitadelAction", payload = function() return { subAction = "StartCitadel" } end },
+		{ label = "Raid Başlat", action = "RaidAction", payload = function() return { subAction = "Schedule" } end },
 	},
 	Market = {
 		{ label = "Altın Çark", action = "MarketOrWheelOrPotion", payload = function() return { subAction = "Spin", wheelType = "GoldWheel" } end },
 		{ label = "Kral Çarkı", action = "MarketOrWheelOrPotion", payload = function() return { subAction = "Spin", wheelType = "RoyalWheel" } end },
-		{ label = "Odun Sat", action = "MarketOrWheelOrPotion", payload = function() return { subAction = "Sell", resource = "Wood", amount = 20 } end },
-		{ label = "Gıda Al", action = "MarketOrWheelOrPotion", payload = function() return { subAction = "Buy", resource = "Food", amount = 20 } end },
-		{ label = "İksir Kullan", action = "MarketOrWheelOrPotion", payload = function() return { subAction = "UsePotion", potionId = "ProductionBoost" } end },
-		{ label = "Kral/Irk Kuşan", action = "CollectionAction", payload = function() return { subAction = "Equip", category = "Race", itemId = "Human" } end },
+		{ label = "Odun Sat", action = "MarketOrWheelOrPotion", payload = function() return { subAction = "Trade", side = "Sell", resource = "Wood", quantity = 20 } end },
+		{ label = "Gıda Al", action = "MarketOrWheelOrPotion", payload = function() return { subAction = "Trade", side = "Buy", resource = "Food", quantity = 20 } end },
+		{ label = "İksir Kullan", action = "MarketOrWheelOrPotion", payload = function() return { subAction = "UsePotion", buffId = "ProductionBoost" } end },
+		{ label = "Irk Kuşan", action = "SwapRaceOrKing", payload = function() return { kind = "Race", itemId = "Race_Human" } end },
 	},
 	Meta = {
-		{ label = "Günlük Ödül", action = "MetaAction", payload = function() return { subAction = "ClaimDaily" } end },
-		{ label = "Başarım Al", action = "MetaAction", payload = function() return { subAction = "ClaimAchievement", achievementId = "first_building" } end },
-		{ label = "Anıt İnşa", action = "MetaAction", payload = function() return { subAction = "BuildMonument", monumentId = "MonumentOfHarvest" } end },
-		{ label = "Arena (Ordu)", action = "ArenaAction", payload = function() return { subAction = "CreateAndResolve", mode = "ArmyDuel" } end },
-		{ label = "Arena (RNG)", action = "ArenaAction", payload = function() return { subAction = "CreateAndResolve", mode = "CollectionArena" } end },
+		{ label = "Günlük Ödül", action = "DailyReward", payload = function() return {} end },
+		{ label = "Arena Davet", action = "ArenaAction", payload = function() return { subAction = "Invite", mode = "CollectionArena" } end },
+		{ label = "Kral Kuşan", action = "SwapRaceOrKing", payload = function() return { kind = "King", itemId = "King_Starter" } end },
 	},
 }
 
@@ -222,14 +218,13 @@ snapshotRemote.OnClientEvent:Connect(function(snap: any)
 	end
 	lastSnap = snap
 	local res = snap.resources or {}
-	local prog = snap.progression or {}
 	topLabel.Text = string.format(
 		"[%s] Merge:%d | Kale:Lv.%d | Alan:%dx%d | Odun:%d Taş:%d Gıda:%d Altın:%d Demir:%d | Shard:%d | Pending:%d | Rev:%d",
 		tostring(snap.testMode or "MemoryTest"),
-		tonumber(prog.mergeCount) or 0,
-		tonumber(prog.keepLevel) or 1,
-		tonumber(prog.plotSize) or 12,
-		tonumber(prog.plotSize) or 12,
+		tonumber(snap.mergeCount) or 0,
+		tonumber(snap.keepLevel) or 1,
+		tonumber(snap.plotSize) or 12,
+		tonumber(snap.plotSize) or 12,
 		math.floor(tonumber(res.Wood) or 0),
 		math.floor(tonumber(res.Stone) or 0),
 		math.floor(tonumber(res.Food) or 0),

@@ -517,6 +517,35 @@ function V05GameRuntime.CreateRuntime(config: {
 				runAutoTimersForPlayer(pEntry, now, mDeps)
 			end
 		end
+
+		-- R20-B/C Multiplayer RAM bounding: prune old resolved raids/dungeons/arena matches (>600s)
+		if rt.defenseState and type(rt.defenseState.raids) == "table" then
+			for rId, r in pairs(rt.defenseState.raids) do
+				if type(r) == "table" and (r.status == "Resolved" or r.status == "Cancelled") and (now - (r.resolvedAt or r.scheduledAt or now)) > 600 then
+					rt.defenseState.raids[rId] = nil
+				end
+			end
+		end
+		if rt.dungeonState and type(rt.dungeonState.runs) == "table" then
+			for runId, run in pairs(rt.dungeonState.runs) do
+				if type(run) == "table" and run.status ~= "Active" and (now - (run.endedAt or run.startedAt or now)) > 600 then
+					rt.dungeonState.runs[runId] = nil
+				end
+			end
+		end
+		if rt.arenaState and type(rt.arenaState.matches) == "table" then
+			local pendingMatchIds: { [string]: boolean } = {}
+			for _, item in ipairs(rt.pendingArenaStatCommits) do
+				if item.match and item.match.matchId then
+					pendingMatchIds[item.match.matchId] = true
+				end
+			end
+			for mId, m in pairs(rt.arenaState.matches) do
+				if type(m) == "table" and m.status == "Resolved" and not pendingMatchIds[mId] and (now - (m.resolvedAt or m.createdAt or now)) > 600 then
+					rt.arenaState.matches[mId] = nil
+				end
+			end
+		end
 	end
 
 	-- ========================================================================
@@ -777,8 +806,38 @@ function V05GameRuntime.CreateRuntime(config: {
 			}, now, mDeps)
 			return finish(okC, resC)
 
+		elseif actionName == "ExpandPlot" then
+			local resE = d.VillageNpcService.ExpandVillagePlot(rt.adapter, {
+				operationId = opId, userId = userId, expectedSessionId = baseFence.expectedSessionId,
+				expectedRevision = baseFence.expectedRevision, expectedGeneration = baseFence.expectedGeneration,
+				now = now,
+			}, mDeps, rt.coordinator)
+			return finish(resE.status == "Committed", resE)
+
+		elseif actionName == "ClaimPendingReward" then
+			local targetRewardId = p.rewardId
+			if type(targetRewardId) ~= "string" then
+				local norm = (pEntry.record.operations and pEntry.record.operations.pendingRewards and pEntry.record.operations.pendingRewards.normal) or {}
+				if norm[1] and norm[1].rewardId then
+					targetRewardId = norm[1].rewardId
+				end
+			end
+			if type(targetRewardId) ~= "string" then
+				return finish(false, { code = "NoPendingRewardAvailable" })
+			end
+			local resCl = d.EconomyLedgerService.ClaimPendingReward(rt.adapter, {
+				operationId = opId, userId = userId, expectedSessionId = baseFence.expectedSessionId,
+				expectedRevision = baseFence.expectedRevision, expectedGeneration = baseFence.expectedGeneration,
+				rewardId = targetRewardId, channel = p.channel or "normal", now = now,
+			}, mDeps, rt.coordinator)
+			return finish(resCl.status == "Committed", resCl)
+
 		elseif actionName == "BuildExternal" then
 			if p.subAction == "Complete" then
+				local extJob = rt.territoryState.externalJobs and rt.territoryState.externalJobs[p.jobId]
+				if extJob and extJob.userId ~= nil and extJob.userId ~= userId then
+					return finish(false, { code = "ExternalJobNotOwnedByPlayer" })
+				end
 				local okC, resC = d.TerritoryConquestService.CompleteExternalConstruction(rt.world, rt.territoryState, p.jobId, now, {
 					adapter = rt.adapter, userId = userId, expectedSessionId = baseFence.expectedSessionId,
 					expectedRevision = baseFence.expectedRevision, expectedGeneration = baseFence.expectedGeneration,
@@ -801,9 +860,17 @@ function V05GameRuntime.CreateRuntime(config: {
 				})
 				return finish(okR, resR)
 			elseif p.subAction == "Warn" then
+				local raid = rt.defenseState.raids[p.raidId]
+				if not raid or raid.userId ~= userId then
+					return finish(false, { code = "RaidNotOwnedByPlayer" })
+				end
 				local okW, resW = d.DefenseRaidService.WarnRaid(rt.defenseState, pEntry.record, p.raidId, now)
 				return finish(okW, resW)
 			elseif p.subAction == "Start" then
+				local raid = rt.defenseState.raids[p.raidId]
+				if not raid or raid.userId ~= userId then
+					return finish(false, { code = "RaidNotOwnedByPlayer" })
+				end
 				local okS, resS = d.DefenseRaidService.StartRaid(rt.defenseState, p.raidId, now)
 				return finish(okS, resS)
 			else
@@ -835,6 +902,10 @@ function V05GameRuntime.CreateRuntime(config: {
 				local okD, resD = d.DungeonService.StartDungeonRun(rt.dungeonState, pEntry.record, { userId = userId, floor = p.floor or 1, now = now }, mDeps)
 				return finish(okD, resD)
 			elseif p.subAction == "Complete" then
+				local run = rt.dungeonState and rt.dungeonState.runs and rt.dungeonState.runs[p.runId]
+				if run and run.userId ~= userId then
+					return finish(false, { code = "DungeonRunNotOwnedByPlayer" })
+				end
 				local resC = d.DungeonService.CompleteDungeonRun(rt.adapter, rt.dungeonState, {
 					runId = p.runId, userId = userId, expectedSessionId = baseFence.expectedSessionId,
 					expectedRevision = baseFence.expectedRevision, expectedGeneration = baseFence.expectedGeneration,
@@ -990,13 +1061,19 @@ function V05GameRuntime.CreateRuntime(config: {
 		local priceEpoch = math.floor(now / (d.MarketWheelConfigV05.PRICE_EPOCH_SECONDS or 3600))
 		local stockEpoch = math.floor(now / (d.MarketWheelConfigV05.STOCK_EPOCH_SECONDS or 300))
 
+		local normPending = (rec.operations and rec.operations.pendingRewards and rec.operations.pendingRewards.normal) or {}
+		local paidPending = (rec.operations and rec.operations.pendingRewards and rec.operations.pendingRewards.paid) or {}
+
 		-- Explicitly sanitized public view model ONLY (never leaks operations receipts or opponent preparing loadout)
 		return {
 			worldRunId = rt.worldRunId,
 			userId = userId,
 			snapshotVersion = pEntry.snapshotVersion,
+			saveRevision = (pEntry.session and pEntry.session.saveRevision) or 0,
 			keepLevel = rec.kingdom.keepLevel or 1,
 			mergeCount = rec.profile.mergeCount or 0,
+			plotSize = rec.kingdom.plotSize or 12,
+			pendingRewardCount = #normPending + #paidPending,
 			resources = deepCopy(rec.kingdom.resources),
 			shards = rec.profile.shards or 0,
 			kingChunkId = pEntry.kingChunkId,

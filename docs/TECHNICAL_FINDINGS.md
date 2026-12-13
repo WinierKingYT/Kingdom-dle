@@ -231,3 +231,21 @@
 
 ### Korunan Üretim Aktivasyon Engelleri (`ProductionActivationBlocked`)
 - **`F05` W6**, **`R3.3.1-TD01`**, **`R3.4-F02`**, **`U01`**, **`U04`** (depo eğrileri, kapasite düşüş politikası, Shard kapasitesi) ve **`U06`** (offline gıda eşiği & R6/R7 entegrasyonu) kullanıcı onayı ve canlı doğrulama tamamlanmadan üretimde açılamaz.
+
+---
+
+## R6 Güvenlik Kapanışları & `TD01` Backlog Güncellemesi (2026-12-13)
+
+### `R5-OFFLINE-HOOK` — `onOfflineConstructionHook` Hata Yutma & Yan Etki Koruması (OFFLINE ONARILDI)
+- **Konum:** `src/ServerScriptService/Services/Economy/EconomyLedgerService.luau` (`ComputeOfflineProduction`, `CommitOfflineProduction`)
+- **Düzeltme:** Hook artık izole `deepCopy(record)` alır; hook hata fırlatırsa veya `ok == false` dönerse hata yutulmaz ve `CommitOfflineProduction` `UpdateAsync`'i iptal ederek `lastAccountedAt`'i ilerletmez (`A15_failing_hook_aborts_and_preserves_lastAccountedAt` PASS).
+
+### `R5-INTENT-RECOVERY` — `RecoverPendingIntents` R5 Kapasite/Overflow Korunması (OFFLINE ONARILDI)
+- **Konum:** `src/ServerScriptService/Services/Persistence/DurableSettlement.luau` (`CommitIntent`, `RecoverPendingIntents`) & `EconomyLedgerService.luau` (`CommitRewardIntent`)
+- **Düzeltme:** Kalıcı intent içine fonksiyon yazılmadan serileştirilebilir `overflowPolicy` kaydedilir; `RecoverPendingIntents` `recoveryContext.storageCapResolver` ile gerçek 6-kaynak taşma bölümünü yeniden uygular, resolver eksikse fail-closed (`MissingStorageCapResolverForRecovery`) döner (`TaskI_*` testleri PASS).
+
+### `R3.3.1-TD01` — `rewardReceipts` Büyüme Baskısı Notu (AÇIK ÜRETİM AKTİVASYON ENGELİ)
+- R5 (`CommitAtomicSpend`, `CommitAtomicExchange`, `CommitOfflineProduction`) ve R6 (`ConstructionStart`, `ConstructionComplete`, `ConstructionCancel`) idempotent makbuzları da `operations.rewardReceipts` defterini paylaşmaktadır. Uzun vadeli güvenli harici arşivleme veya ayrı harcama/inşaat dedup yaşam döngüsü çözülmeden `CompactReceipts` kapalı ve v8 üretim aktivasyonu engelli (`ProductionActivationBlocked`) kalır.
+
+### Korunan Üretim Aktivasyon Engelleri (`ProductionActivationBlocked`)
+- **`F05` W6**, **`R3.3.1-TD01`** (ekonomi + inşaat makbuz büyümesi dahil), **`R3.4-F02`**, **`U01`**, **`U04`**, **`U06`**, **`U07`** ve canlı Studio/DataStore doğrulamaları.

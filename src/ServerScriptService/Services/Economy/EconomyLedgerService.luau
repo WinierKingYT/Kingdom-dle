@@ -814,6 +814,65 @@ function EconomyLedgerService.GrantReward(
 	return deps.DurableSettlement.CommitDurableReward(adapter, dsReq, coordinator)
 end
 
+-- R6 Task I: Register a durable special reward intent with serializable overflowPolicy (zero persisted functions!)
+function EconomyLedgerService.CommitRewardIntent(
+	adapter: any,
+	req: {
+		operationId: string,
+		userId: number,
+		source: string,
+		expectedSessionId: string,
+		expectedRevision: number,
+		expectedGeneration: number,
+		now: number,
+		epoch: number?,
+		rewardId: string?,
+		category: string?,
+		rewardType: string?,
+		immutableOutcome: { [string]: any },
+	},
+	deps: { DurableSettlement: any, EconomyConfigV05: any },
+	coordinator: any?
+): any
+	if type(req) ~= "table" or type(req.immutableOutcome) ~= "table" then
+		return { status = "DefinitiveFailure", reason = "InvalidRewardIntentRequest" }
+	end
+	if type(req.immutableOutcome.resources) == "table" then
+		local okRes, resErr = EconomyLedgerService.ValidateResourceMap(req.immutableOutcome.resources, false, deps.EconomyConfigV05)
+		if not okRes then
+			return { status = "DefinitiveFailure", reason = resErr }
+		end
+	end
+	if req.immutableOutcome.shards ~= nil then
+		local okSh, shErr = EconomyLedgerService.ValidateAmount(req.immutableOutcome.shards, false, deps.EconomyConfigV05)
+		if not okSh then
+			return { status = "DefinitiveFailure", reason = shErr }
+		end
+	end
+
+	return deps.DurableSettlement.CommitIntent(adapter, {
+		operationId = req.operationId,
+		operationKind = deps.DurableSettlement.OPERATION_KINDS.CommitIntent,
+		targetKind = deps.DurableSettlement.OPERATION_KINDS.DurableReward,
+		userId = req.userId,
+		source = req.source,
+		expectedSessionId = req.expectedSessionId,
+		expectedRevision = req.expectedRevision,
+		expectedGeneration = req.expectedGeneration,
+		now = req.now,
+		createdAt = req.now,
+		epoch = req.epoch,
+		immutableOutcome = req.immutableOutcome,
+		overflowPolicy = {
+			mode = "EconomyV05AllCaps",
+			rewardId = req.rewardId or ("Overflow:" .. tostring(req.operationId)),
+			category = req.category,
+			rewardType = req.rewardType or "SpecialReward",
+			source = req.source,
+		},
+	}, coordinator)
+end
+
 function EconomyLedgerService.ClaimPending(
 	adapter: any,
 	req: {
@@ -1069,16 +1128,48 @@ function EconomyLedgerService.ComputeOfflineProduction(
 		end
 	end
 
-	-- Optional R6 integration hook (does NOT run full R6 construction engine)
+	-- R6 Task F Critical Fix: Pass isolated deepCopy(record) to onOfflineConstructionHook!
+	-- NEVER swallow hook errors and NEVER allow partial mutation of caller's record!
 	local hookRes: any = nil
 	if type(ctx.onOfflineConstructionHook) == "function" then
-		local okHook, resHook = pcall(ctx.onOfflineConstructionHook, record, elapsed)
-		if okHook then
-			hookRes = resHook
+		local isolatedCopy = deepCopy(record)
+		local okHook, resHook = pcall(ctx.onOfflineConstructionHook, isolatedCopy, elapsed, now)
+		if not okHook then
+			return {
+				ok = false,
+				error = "OfflineConstructionHookFailed: " .. tostring(resHook),
+				elapsedSeconds = 0,
+				capSeconds = capSec,
+				efficiency = eff,
+				foodThresholdSeconds = 0,
+				accepted = zeroAccepted,
+				overflowLost = zeroOverflow,
+				excludedSources = excludedSources,
+				appliedGamePassMult = gpMult,
+				constructionHookResult = nil,
+			}
 		end
+		if type(resHook) == "table" and resHook.ok == false then
+			return {
+				ok = false,
+				error = "OfflineConstructionHookRejected: " .. tostring(resHook.error or "UnknownHookError"),
+				elapsedSeconds = 0,
+				capSeconds = capSec,
+				efficiency = eff,
+				foodThresholdSeconds = 0,
+				accepted = zeroAccepted,
+				overflowLost = zeroOverflow,
+				excludedSources = excludedSources,
+				appliedGamePassMult = gpMult,
+				constructionHookResult = nil,
+			}
+		end
+		hookRes = resHook
 	end
 
 	return {
+		ok = true,
+		error = nil,
 		elapsedSeconds = elapsed,
 		capSeconds = capSec,
 		efficiency = eff,
@@ -1160,6 +1251,25 @@ function EconomyLedgerService.CommitOfflineProduction(
 				end
 
 				local calc = EconomyLedgerService.ComputeOfflineProduction(rec, req.now, deps, req.context, modifierHook)
+				-- R6 Task F Critical Fix: If offline calculation or construction hook failed, abort WITHOUT advancing lastAccountedAt!
+				if calc.ok == false then
+					abortReason = tostring(calc.error or "OfflineCalculationFailed")
+					return nil
+				end
+
+				-- Apply validated offline construction state atomically inside the SAME UpdateAsync commit!
+				if type(calc.constructionHookResult) == "table"
+					and calc.constructionHookResult.ok == true
+					and type(calc.constructionHookResult.nextRecord) == "table"
+					and type(calc.constructionHookResult.nextRecord.kingdom) == "table"
+				then
+					local nextK = calc.constructionHookResult.nextRecord.kingdom
+					rec.kingdom.buildings = deepCopy(nextK.buildings)
+					rec.kingdom.keepLevel = nextK.keepLevel
+					rec.kingdom.constructionJobs = deepCopy(nextK.constructionJobs)
+					rec.kingdom.workers = deepCopy(nextK.workers)
+				end
+
 				for _, resId in ipairs(NORMAL_RESOURCES) do
 					local addAmt = calc.accepted[resId] or 0
 					if addAmt > 0 then

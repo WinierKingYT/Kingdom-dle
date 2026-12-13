@@ -49,10 +49,13 @@ lune run tests/offline/r4_progression_merge_tests.luau
 # 12. R5 6-Resource Economy Ledger, Per-Resource Storage Cap (incl. Gold & Shard), Overflow/Claim, Offline Production, Food Penalty, R4 G1-G3 fixes & Task H Simulation (55 assertions)
 lune run tests/offline/r5_economy_offline_tests.luau
 
-# 13. Offline v1–v7 -> v8 dry-run migration tool over all 13 synthetic fixtures (zero DataStore, zero mutation)
+# 13. R6 Timed Construction Lifecycle, Atomic Spend+Plot Reservation, Worker Acceleration, Offline Construction, Merge Preservation, Cancel/Refund & Task I Intent Recovery (31 assertions)
+lune run tests/offline/r6_construction_tests.luau
+
+# 14. Offline v1–v7 -> v8 dry-run migration tool over all 13 synthetic fixtures (zero DataStore, zero mutation)
 lune run tools/migrate_v8_dryrun.luau
 
-# 14. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD/Persistence/Schema v8+Migration+DurableSettlement+R4+R5 isolation checks)
+# 15. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD/Persistence/Schema v8+Migration+DurableSettlement+R4+R5+R6 isolation checks)
 python tools/static_audit.py
 ```
 

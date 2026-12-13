@@ -969,3 +969,22 @@
   - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r5_defined=True`, `runtime_importers=0`, `isolated=True`, `Baseline comparison diffs=0`.
   - **A09–A13 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`** (`U01/U04/U06` onayı, `F05 W6`, `R3.3.1-TD01`, `R3.4-F02`, canlı Studio/DataStore testleri bekliyor).
 - **Sıradaki Aşama:** Kullanıcı onayıyla **R6** (Süreli İnşaat Kuyruğu ve İşçi Hızlandırma Motoru). R6 henüz başlatılmadı.
+
+---
+
+## 48. V0.5 R6 Süreli İnşaat, İşçi Hızlandırma ve Offline Tamamlama (`development/v0.5`, 2026-12-13)
+
+- **Aktif Şema & Güvenlik İzolasyonu:** `SchemaMigrations.SCHEMA_VERSION = 7` **aktif kayıt formatı olarak korundu**; aktif v7 servisleri veya HUD modülleri değiştirilmedi (`runtime_importers = 0`, `9/9` güvenlik bayrağı `false`). Tüm U06/U07 parametreleri `PROVISIONAL_UNAPPROVED = true`, `ENABLED_IN_PRODUCTION = false` olarak işaretlendi.
+- **Yeni İzole R6 Modülleri & Entegrasyonlar:**
+  - [ConstructionConfigV05.luau](../src/ReplicatedStorage/Shared/ConstructionConfigV05.luau): Ortak iş durumları/türleri, geçici U06/U07 hız/işçi azalan getiri/slot/iade parametreleri, bina ayak izleri, maliyet/süre eğrileri ve korunan ana yol hücreleri.
+  - [ConstructionService.luau](../src/ServerScriptService/Services/Construction/ConstructionService.luau): Tek atomik `StartConstruction` (harcama + slot + alan rezervasyonu), `AssignWorkersToJob`/`UnassignWorkerFromJob` (çift görev & eşzamanlı toplama engeli, parçalı `remainingWork`, R5 gıda hızı), yetkili `CompleteConstruction` (gerçek `remainingWork <= 0` + `completionId` + Keep senkronu + non-rollback spawn hatası kilidi), saf `SimulateOfflineConstruction`, `PreserveConstructionOnMerge`, atomik `CancelConstruction` (idempotent iade), `CanMoveOrDemolishBuilding` ve `BuildConstructionHudSnapshot`.
+  - [ConstructionV05PanelHelper.luau](../src/StarterPlayer/StarterPlayerScripts/HUD/ConstructionV05PanelHelper.luau): Sunucu-yetkili inşaat HUD biçimlendiricisi (`0` RemoteEvent, `0` döngü).
+  - [EconomyLedgerService.luau](../src/ServerScriptService/Services/Economy/EconomyLedgerService.luau) & [DurableSettlement.luau](../src/ServerScriptService/Services/Persistence/DurableSettlement.luau): Offline inşaat hook hata yutma/yan etki onarımı (başarısızlıkta `lastAccountedAt` ilerlemez) + `CommitRewardIntent` / `RecoverPendingIntents` serileştirilebilir `overflowPolicy` ve `storageCapResolver` kapanışı.
+  - [KingdomMergeService.luau](../src/ServerScriptService/Services/Progression/KingdomMergeService.luau): Gerçek `remainingWork`/`completionId` Kale tamamlama doğrulaması (tek başına boolean reddi) ve Merge sırasında `constructionJobs` korunması.
+  - [R6_CONSTRUCTION_SPEC.md](v0.5/R6_CONSTRUCTION_SPEC.md): A–J sözleşmeleri ve U06/U07 geçici parametre tablosu belgelendi.
+- **R6 Doğrulama Sonuçları (Offline / Statik — Canlı Studio/DataStore Değildir):**
+  - **Luau Bayt-Kod Derlemesi (`lune 0.10.5`):** `src/` **`69/69`**, `tests/` **`13/13`**, `tools/` **`2/2`** PASS.
+  - **Kalıcı Offline Lune Testleri (`1051/1051` PASS):** Önceki **`1020/1020`** korundu + yeni [r6_construction_tests.luau](../tests/offline/r6_construction_tests.luau) (**`31/31` PASS** — `A14–A15`, Görev F/G/H/I/J).
+  - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r6_defined=True`, `runtime_importers=0`, `isolated=True`, `Baseline comparison diffs=0`.
+  - **A14–A15 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`**.
+- **Sıradaki Aşama:** Kullanıcı onayıyla **R7** (Köy Genişleme, Bina Yerleşimi ve NPC Kapasite/Görev Yönetimi). R7 henüz başlatılmadı.

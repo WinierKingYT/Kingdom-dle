@@ -1633,6 +1633,50 @@ function DurableSettlement.CommitIntent(adapter: any, req: { [string]: any }, co
 				end
 			end
 
+			-- R6 Task I: Validate optional serializable overflowPolicy (NO functions allowed in persistent intents!)
+			local sanitizedOverflowPolicy: { [string]: any }? = nil
+			if req.overflowPolicy ~= nil then
+				if type(req.overflowPolicy) ~= "table" or type(req.overflowPolicy.mode) ~= "string" or req.overflowPolicy.mode == "" then
+					meta.aborted = true
+					meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+					meta.abortReason = "InvalidOverflowPolicy: serileştirilebilir policy tablosu ve mode gerekli"
+					return nil
+				end
+				for k, v in pairs(req.overflowPolicy) do
+					if type(v) == "function" then
+						meta.aborted = true
+						meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+						meta.abortReason = "ForbiddenFunctionInOverflowPolicy: fonksiyon kalıcı intent içine kaydedilemez (" .. tostring(k) .. ")"
+						return nil
+					end
+				end
+				sanitizedOverflowPolicy = {
+					mode = req.overflowPolicy.mode,
+					rewardId = req.overflowPolicy.rewardId or ("Overflow:" .. req.operationId),
+					category = req.overflowPolicy.category,
+					rewardType = req.overflowPolicy.rewardType or "SpecialReward",
+					source = req.overflowPolicy.source or req.source,
+				}
+				-- Reserve normal pending quota & rewardId uniqueness at CommitIntent time!
+				if findPendingReward(rec.kingdom.pendingRewards, sanitizedOverflowPolicy.rewardId) ~= nil
+					or findPendingRewardIdInIntents(intents, sanitizedOverflowPolicy.rewardId, nil) ~= nil
+				then
+					meta.aborted = true
+					meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+					meta.abortReason = "DuplicatePendingRewardId: overflowPolicy rewardId zaten mevcut veya rezerve"
+					return nil
+				end
+				if sanitizedOverflowPolicy.category ~= "ProtectedMigrationCompensation" and sanitizedOverflowPolicy.category ~= "PaidEntitlement" then
+					local usedQuota = countNormalPendingQuota(rec.kingdom.pendingRewards.normal) + countPendingIntentNormalQuota(intents, nil)
+					if usedQuota >= DurableSettlement.PENDING_REWARD_QUOTA_NORMAL then
+						meta.aborted = true
+						meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+						meta.abortReason = string.format("PendingRewardQuotaFull: normal kota dolu (%d/%d, intent rezervi dahil)", usedQuota, DurableSettlement.PENDING_REWARD_QUOTA_NORMAL)
+						return nil
+					end
+				end
+			end
+
 			intents[req.operationId] = {
 				operationId = req.operationId,
 				operationKind = req.targetKind,
@@ -1640,6 +1684,7 @@ function DurableSettlement.CommitIntent(adapter: any, req: { [string]: any }, co
 				createdAt = now,
 				fingerprint = fp,
 				epoch = req.epoch,
+				overflowPolicy = sanitizedOverflowPolicy,
 				immutableOutcome = deepCopy(req.immutableOutcome),
 			}
 			op.saveRevision = (tonumber(op.saveRevision) or 0) + 1
@@ -2758,7 +2803,8 @@ function DurableSettlement.RecoverPendingIntents(
 	adapter: any,
 	userId: number,
 	sessionFence: { sessionId: string, expectedGeneration: number, now: number },
-	coordinator: any?
+	coordinator: any?,
+	recoveryContext: { storageCapResolver: ((any) -> { [string]: number })? }?
 ): {
 	recovered: { string },
 	failed: { { operationId: string, reason: string } },
@@ -2816,7 +2862,22 @@ function DurableSettlement.RecoverPendingIntents(
 			}
 			local res: any
 			if intent.operationKind == DurableSettlement.OPERATION_KINDS.DurableReward then
-				res = DurableSettlement.CommitDurableReward(adapter, commitReq, coordinator)
+				-- R6 Task I: Reconstruct R5 overflow & storageCapResolver contract from durable overflowPolicy!
+				if type(intent.overflowPolicy) == "table" then
+					if type(recoveryContext) ~= "table" or type(recoveryContext.storageCapResolver) ~= "function" then
+						res = {
+							status = DurableSettlement.STATUS.DefinitiveFailure,
+							reason = "MissingStorageCapResolverForRecovery: overflowPolicy taşıyan intent kapasite çözümleyici olmadan kurtarılamaz",
+						}
+					else
+						commitReq.overflowToPending = true
+						commitReq.overflowMeta = deepCopy(intent.overflowPolicy)
+						commitReq.storageCapResolver = recoveryContext.storageCapResolver
+						res = DurableSettlement.CommitDurableReward(adapter, commitReq, coordinator)
+					end
+				else
+					res = DurableSettlement.CommitDurableReward(adapter, commitReq, coordinator)
+				end
 			elseif intent.operationKind == DurableSettlement.OPERATION_KINDS.DuelResult then
 				res = DurableSettlement.CommitDuelResult(adapter, commitReq, coordinator)
 			elseif intent.operationKind == DurableSettlement.OPERATION_KINDS.ArenaResult then

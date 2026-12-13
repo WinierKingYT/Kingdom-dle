@@ -660,10 +660,27 @@ function KingdomMergeService.CompleteKeepUpgradeJob(
 					return nil
 				end
 
-				-- R5 G3: Live/production Keep upgrade completion MUST be authorized by R6 construction timing engine!
-				if cfg.ENABLED_IN_PRODUCTION == true and job.r6CompletedVerified ~= true then
-					abortReason = "R6ConstructionVerificationRequired: R6 inşaat süre doğrulaması olmadan canlı tamamlama yasak"
+				-- R6 Task E: NEVER trust a bare boolean alone! Verify completionId, generation, and real remainingWork!
+				if req.completionId ~= nil and job.completionId ~= nil and req.completionId ~= job.completionId then
+					abortReason = "CompletionIdMismatch: geçersiz completionId"
 					return nil
+				end
+				if cfg.ENABLED_IN_PRODUCTION == true and type(deps.ConstructionService) ~= "table" then
+					abortReason = "R6ConstructionVerificationRequired: R6 inşaat servisi olmadan canlı tamamlama yasak"
+					return nil
+				end
+
+				-- Authoritative remainingWork check (even if a forged boolean is set on the job!)
+				local remWork = tonumber(job.remainingWork) or 0
+				if remWork > 0 then
+					local lastAt = tonumber(job.lastProgressAt) or tonumber(job.createdAt) or req.now
+					local elapsed = math.max(0, req.now - lastAt)
+					local speed = tonumber(job.currentSpeed) or 1.0
+					remWork = math.max(0, remWork - (elapsed * speed))
+					if remWork > 0 then
+						abortReason = string.format("ConstructionNotFinished: Kale yükseltme kalan iş %.2f > 0", remWork)
+						return nil
+					end
 				end
 
 				local keepCap = Resolver.GetKeepLevelCap(rec.profile.mergeCount, cfg)
@@ -1004,6 +1021,25 @@ function KingdomMergeService.CommitPersistentMerge(
 				rec.profile.mergeCount = preview.targetMerge
 				local nextGen = (tonumber(rec.kingdom.generation) or 1) + 1
 				rec.kingdom.generation = nextGen
+
+				-- R6 Task G: Preserve active constructionJobs across Merge (advance pre-Merge work, clear stale workers, update gen!)
+				if type(deps.ConstructionService) == "table" and type(deps.ConstructionService.PreserveConstructionOnMerge) == "function" then
+					deps.ConstructionService.PreserveConstructionOnMerge(rec, req.now, nextGen, deps)
+				elseif type(rec.kingdom.constructionJobs) == "table" then
+					for _, cJob in ipairs(rec.kingdom.constructionJobs) do
+						if type(cJob) == "table" and (cJob.generation ~= nil or cJob.assignedWorkerIds ~= nil) then
+							local lastAt = tonumber(cJob.lastProgressAt) or tonumber(cJob.createdAt) or req.now
+							local elapsed = math.max(0, req.now - lastAt)
+							local prevSpeed = tonumber(cJob.currentSpeed) or 0
+							if isFiniteNumber(cJob.remainingWork) then
+								cJob.remainingWork = math.max(0, cJob.remainingWork - (elapsed * prevSpeed))
+							end
+							cJob.lastProgressAt = req.now
+							cJob.assignedWorkerIds = {}
+							cJob.generation = nextGen
+						end
+					end
+				end
 
 				-- Remove all physical soldiers (0) & replace physical workers with EXACTLY 2 starter workers (R01-03)
 				rec.kingdom.soldiers = {}

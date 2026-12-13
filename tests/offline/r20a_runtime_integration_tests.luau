@@ -163,6 +163,7 @@ local okRt, rt = V05GameRuntime.CreateRuntime({
 	adapter = adapter,
 	deps = deps,
 	now = now,
+	allowStudioDebug = true,
 })
 check("R20A_00_runtime_created", okRt and rt ~= nil)
 
@@ -173,14 +174,24 @@ local okJ1, p1 = rt:JoinPlayer(5001, now)
 local okJ2, p2 = rt:JoinPlayer(5002, now)
 check("R20A_S01_fresh_players_joined_with_2_workers", okJ1 and okJ2 and #p1.record.kingdom.workers == 2 and p1.record.kingdom.resources.Wood == 0)
 
--- Gather starter resources via DispatchAction (zero fixture injection!)
-for i = 1, 5 do
-	rt:DispatchAction(5001, "GatherResource", { resource = "Wood", amount = 40, loadId = "init_w_" .. tostring(i) }, now + i)
-	rt:DispatchAction(5001, "GatherResource", { resource = "Stone", amount = 40, loadId = "init_s_" .. tostring(i) }, now + i)
-	rt:DispatchAction(5001, "GatherResource", { resource = "Food", amount = 40, loadId = "init_f_" .. tostring(i) }, now + i)
-	rt:DispatchAction(5001, "GatherResource", { resource = "Gold", amount = 50, loadId = "init_g_" .. tostring(i) }, now + i)
+-- Gather starter resources from real adjacent Forest, Quarry, and Village Food nodes (NO client amount trust!)
+local vChunk = rt.world.chunks[p1.villageChunkId]
+local forestCid, quarryCid = nil, nil
+for _, dOff in ipairs({ {1,0}, {-1,0}, {0,1}, {0,-1} }) do
+	local nx, nz = vChunk.cx + dOff[1], vChunk.cz + dOff[2]
+	if deps.WorldConfigV05.IsInBounds(nx, nz) then
+		local cid = deps.WorldConfigV05.ChunkId(nx, nz)
+		local c = rt.world.chunks[cid]
+		if c.biome == "Forest" and not forestCid then forestCid = cid end
+		if c.biome == "Quarry" and not quarryCid then quarryCid = cid end
+	end
 end
-check("R20A_S01_zero_resource_player_gathered_resources", p1.record.kingdom.resources.Wood >= 160 and p1.record.kingdom.resources.Food >= 160)
+for i = 1, 7 do
+	rt:DispatchAction(5001, "GatherResource", { chunkId = forestCid, loadId = "init_w_" .. tostring(i) }, now + i)
+	rt:DispatchAction(5001, "GatherResource", { chunkId = quarryCid, loadId = "init_s_" .. tostring(i) }, now + i)
+	rt:DispatchAction(5001, "GatherResource", { chunkId = p1.villageChunkId, loadId = "init_f_" .. tostring(i) }, now + i)
+end
+check("R20A_S01_zero_resource_player_gathered_resources", p1.record.kingdom.resources.Wood >= 150 and p1.record.kingdom.resources.Food >= 150)
 
 -- Timed Farm construction via V05GameRuntime
 local okBStart, resBStart = rt:DispatchAction(5001, "BuildOrUpgrade", { definitionId = "Farm", gx = 2, gz = 2 }, now + 10)
@@ -276,8 +287,9 @@ local okPaidBlocked, resPaidBlocked = rt:DispatchAction(5001, "MarketOrWheelOrPo
 check("R20A_S09_B1_closed_premium_blocks_paid_royal_spin", not okPaidBlocked and resPaidBlocked.reason == "ClosedPremiumPaidSpinDisabled")
 
 -- B1: GoldWheel rolling Wood when Wood=5000 (> cap) preserves 5000 AND queues overflow in pendingRewards!
-local okSpinOver, resSpinOver = rt:DispatchAction(5001, "MarketOrWheelOrPotion", {
-	subAction = "Spin", wheelType = "GoldWheel", serverRollBps = 100, operationId = "b1_over_1", epoch = 1,
+-- Uses isolated Studio debug deterministic spin (normal DispatchAction ignores client serverRollBps!)
+local okSpinOver, resSpinOver = rt:DispatchStudioDebugAction(5001, true, "DeterministicWheelSpin", {
+	wheelType = "GoldWheel", serverRollBps = 100, operationId = "b1_over_1", epoch = 1,
 }, now + 165)
 check("R20A_S09_B1_wheel_overflow_preserves_high_balance_and_queues_pending",
 	okSpinOver and p1.record.kingdom.resources.Wood == 5000
@@ -326,19 +338,12 @@ rt:DispatchAction(5001, "ArenaAction", { subAction = "Submit", matchId = match.m
 rt:DispatchAction(5002, "ArenaAction", { subAction = "Submit", matchId = match.matchId, variantIds = { "StandardInfantry" } }, now + 234)
 rt:DispatchAction(5001, "ArenaAction", { subAction = "Ready", matchId = match.matchId }, now + 235)
 rt:DispatchAction(5002, "ArenaAction", { subAction = "Ready", matchId = match.matchId }, now + 236)
-local okResM = rt:DispatchAction(5001, "ArenaAction", { subAction = "Resolve", matchId = match.matchId }, now + 240)
-check("R20A_S11_B5_match_resolved_180s_aligned", okResM and match.simulatedSeconds ~= nil and match.simulatedSeconds <= 180)
-
--- Simulate Player 2 DataStore timeout on first commit -> Player 1 commits, Player 2 retries cleanly without double-writing Player 1!
+-- Simulate Player 2 DataStore timeout on Resolve's automatic two-player commit -> Player 1 commits, Player 2 retries cleanly!
 adapter.failNextUpdateForKey["player_5002"] = true
-local both1 = deps.ArenaDuelServiceV05.CommitBothPlayersMatchStats(adapter, adapter, match, {
-	userId = 5001, expectedSessionId = p1.session.sessionId, expectedRevision = p1.session.saveRevision, expectedGeneration = p1.session.generation, now = now + 245,
-}, {
-	userId = 5002, expectedSessionId = p2.session.sessionId, expectedRevision = p2.session.saveRevision, expectedGeneration = p2.session.generation, now = now + 245,
-}, nil, deps.MutationGuardV05)
-check("R20A_S11_B5_partial_commit_detected", both1.allCommitted == false and both1.statCommitStatus[5001] == "Committed" and both1.statCommitStatus[5002] == "PendingRetry")
-p1.record = deepCopy(both1.playerA.authoritativeRecord)
-p1.session.saveRevision = both1.playerA.newRevision
+local okResM, resM = rt:DispatchAction(5001, "ArenaAction", { subAction = "Resolve", matchId = match.matchId }, now + 240)
+check("R20A_S11_B5_match_resolved_180s_aligned", okResM and match.simulatedSeconds ~= nil and match.simulatedSeconds <= 180)
+local both1 = resM.bothPlayersCommit
+check("R20A_S11_B5_partial_commit_detected", both1 ~= nil and both1.allCommitted == false and both1.statCommitStatus[5001] == "Committed" and both1.statCommitStatus[5002] == "PendingRetry")
 
 local both2 = deps.ArenaDuelServiceV05.CommitBothPlayersMatchStats(adapter, adapter, match, {
 	userId = 5001, expectedSessionId = p1.session.sessionId, expectedRevision = p1.session.saveRevision, expectedGeneration = p1.session.generation, now = now + 246,
@@ -352,6 +357,7 @@ check("R20A_S11_B5_retry_completes_both_without_double_writing_p1",
 )
 p2.record = deepCopy(both2.playerB.authoritativeRecord)
 p2.session.saveRevision = both2.playerB.newRevision
+rt.pendingArenaStatCommits = {}
 
 -- ============================================================================
 -- SCENARIO 13: Rejoin within 300s + Stale Old-Session Rejection
@@ -410,7 +416,7 @@ check("R20A_F_deep_roundtrip_operations_exact", eqOps, eqOErr)
 
 -- Tick & Full Client Snapshot telemetry verification
 rt:Tick(5, now + 420)
-local fullSnap = rt:BuildClientSnapshot(5001, now + 420)
+local fullSnap = rt:BuildClientSnapshot(5001, now + 420, true)
 check("R20A_E_full_client_snapshot_and_telemetry",
 	fullSnap ~= nil and fullSnap.telemetry.actionsDispatched >= 15 and fullSnap.telemetry.ticksExecuted == 1
 	and fullSnap.retention.archivedRewardEpoch == 1

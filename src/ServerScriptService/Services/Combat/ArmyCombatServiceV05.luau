@@ -1,16 +1,28 @@
 --!strict
 -- ArmyCombatServiceV05.luau
--- R12: Single attack authority (F02), +25% counter triangle, deterministic Mage
--- AoE, overkill-excluded damage, kill dedup, 4 positional formations with zero
--- hidden stat multipliers, army group isolation & guard protection, command
--- generation fencing (F07), real vs copy unit death separation, and opt-in paid
--- auto-replenishment delegating to R7 VillageNpcService.
+-- R12 + P3-G0: Single attack authority (F02), authoritative battle registry
+-- (zero forged victories), mandatory security contexts, +25% counter triangle,
+-- deterministic Mage AoE, overkill-excluded damage, kill dedup, 4 positional
+-- formations with zero hidden multipliers, army group isolation & guard
+-- protection, command generation fencing (F07), durable real unit death vs
+-- temporary copy isolation, and real R7 StartTraining paid auto-replenishment.
 -- Pure standalone module (0 require(), 0 direct DataStoreService bindings).
 
 local ArmyCombatServiceV05 = {}
 
 local function isFiniteNumber(v: any): boolean
 	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+local function deepCopy(val: any): any
+	if type(val) ~= "table" then
+		return val
+	end
+	local out = {}
+	for k, v in pairs(val) do
+		out[deepCopy(k)] = deepCopy(v)
+	end
+	return out
 end
 
 local function distance2D(ax: number, az: number, bx: number, bz: number): number
@@ -25,9 +37,124 @@ function ArmyCombatServiceV05.CreateCombatState(worldRunId: string, cfg: { [stri
 		cfg = cfg,
 		groups = {}, -- [groupId] = { groupId, userId, formation, unitIds, commandGeneration, activeCommand, targetId }
 		unitGroupMap = {}, -- [unitId] = groupId
+		battles = {}, -- [battleId] = authoritative battle record
 		processedKills = {}, -- [killId] = true
 		processedAutoReplenishDeaths = {}, -- [deathId] = operationId
+		pendingReplenishRetries = {}, -- [deathId] = { userId, unitClass, sourceBuildingId, createdAt }
 	}
+end
+
+-- P3-G0: Authoritative server-side battle registry (cannot be forged via boolean)
+function ArmyCombatServiceV05.StartAuthoritativeBattle(
+	cState: any,
+	req: {
+		battleId: string,
+		contextName: string,
+		chunkId: string?,
+		chunkGeneration: number?,
+		enemyUnitIds: { string },
+		now: number,
+	}
+): (boolean, any)
+	if type(req) ~= "table" or type(req.battleId) ~= "string" or req.battleId == "" then
+		return false, { code = "InvalidBattleId" }
+	end
+	if not cState.cfg.COMBAT_CONTEXTS[req.contextName] then
+		return false, { code = "InvalidCombatContext" }
+	end
+	if cState.battles[req.battleId] ~= nil then
+		return false, { code = "BattleAlreadyExists" }
+	end
+	if type(req.enemyUnitIds) ~= "table" or #req.enemyUnitIds == 0 then
+		return false, { code = "MissingBattleEnemies" }
+	end
+
+	local enemySet: { [string]: boolean } = {}
+	for _, eid in ipairs(req.enemyUnitIds) do
+		if type(eid) == "string" and eid ~= "" then
+			enemySet[eid] = true
+		end
+	end
+
+	local rec = {
+		battleId = req.battleId,
+		worldRunId = cState.worldRunId,
+		contextName = req.contextName,
+		chunkId = req.chunkId,
+		chunkGeneration = req.chunkGeneration,
+		startedAt = req.now or 0,
+		completedAt = nil,
+		completed = false,
+		winnerUserId = nil,
+		enemyUnitIds = enemySet,
+		defeatedEnemyIds = {},
+		participants = {}, -- [userId] = true
+		contributionsByUserId = {}, -- [userId] = effectiveDamage
+		firstContributorUserId = nil,
+	}
+	cState.battles[req.battleId] = rec
+	return true, rec
+end
+
+function ArmyCombatServiceV05.GetAuthoritativeBattleRecord(cState: any, battleId: string): any?
+	if type(cState) ~= "table" or type(cState.battles) ~= "table" or type(battleId) ~= "string" then
+		return nil
+	end
+	return cState.battles[battleId]
+end
+
+local function updateAuthoritativeBattle(
+	battle: any,
+	attacker: any,
+	actualDamage: number,
+	killedTargetIds: { string },
+	now: number
+)
+	if not battle or battle.completed then
+		return
+	end
+	local uid = attacker.ownerUserId
+	if type(uid) == "number" and uid > 0 then
+		battle.participants[uid] = true
+		if battle.firstContributorUserId == nil and actualDamage > 0 then
+			battle.firstContributorUserId = uid
+		end
+		battle.contributionsByUserId[uid] = (battle.contributionsByUserId[uid] or 0) + actualDamage
+	end
+	for _, kid in ipairs(killedTargetIds) do
+		if battle.enemyUnitIds[kid] then
+			battle.defeatedEnemyIds[kid] = true
+		end
+	end
+
+	-- Check if all registered enemies are defeated
+	local allDefeated = true
+	for eid in pairs(battle.enemyUnitIds) do
+		if not battle.defeatedEnemyIds[eid] then
+			allDefeated = false
+			break
+		end
+	end
+	if allDefeated then
+		battle.completed = true
+		battle.completedAt = now
+		-- Deterministic winner: highest effective contribution, tie-break by first valid contributor
+		local bestUid = battle.firstContributorUserId
+		local bestDmg = -1
+		local uids = {}
+		for pUid in pairs(battle.contributionsByUserId) do
+			table.insert(uids, pUid)
+		end
+		table.sort(uids)
+		for _, pUid in ipairs(uids) do
+			local dmg = battle.contributionsByUserId[pUid]
+			if dmg > bestDmg then
+				bestDmg = dmg
+				bestUid = pUid
+			end
+		end
+		battle.winnerUserId = bestUid
+	end
 end
 
 function ArmyCombatServiceV05.CreateOrUpdateArmyGroup(
@@ -47,7 +174,6 @@ function ArmyCombatServiceV05.CreateOrUpdateArmyGroup(
 		return false, { code = "InvalidUnitsList" }
 	end
 
-	-- Validate no guard hijacking and no double-group membership
 	local seenInCall: { [string]: boolean } = {}
 	for _, u in ipairs(units) do
 		local uid = u.unitId
@@ -61,6 +187,9 @@ function ArmyCombatServiceV05.CreateOrUpdateArmyGroup(
 		if u.ownerUserId ~= userId then
 			return false, { code = "UnitNotOwnedByPlayer", unitId = uid }
 		end
+		if u.isTemporaryCopy == true then
+			return false, { code = "TemporaryCopyCannotJoinRealGroup", unitId = uid }
+		end
 		if u.isGuard == true then
 			return false, { code = "GuardUnitProtected", unitId = uid }
 		end
@@ -70,7 +199,6 @@ function ArmyCombatServiceV05.CreateOrUpdateArmyGroup(
 		end
 	end
 
-	-- Clear old memberships for this group
 	local prevGroup = cState.groups[groupId]
 	if prevGroup then
 		for _, oldUid in ipairs(prevGroup.unitIds) do
@@ -155,7 +283,7 @@ function ArmyCombatServiceV05.ComputeFormationPositions(
 
 	return true, {
 		formation = formationName,
-		damageMultiplier = 1.0, -- Explicitly 1.0 (no hidden formation damage buffs)
+		damageMultiplier = 1.0,
 		defenseMultiplier = 1.0,
 		positions = positions,
 	}
@@ -183,7 +311,6 @@ function ArmyCombatServiceV05.IssueGroupCommand(
 
 	group.activeCommand = commandType
 	if cmdDef.resetsAttackOrder then
-		-- F07: Stop / Hold / Return immediately bump commandGeneration & clear attack target
 		group.commandGeneration += 1
 		group.targetId = nil
 	else
@@ -208,6 +335,8 @@ function ArmyCombatServiceV05.ExecuteAttack(
 	deps: {
 		ModifierServiceV05: any?,
 		ModifierConfigV05: any?,
+		CollectionService: any?,
+		CollectionCatalogV05: any?,
 	}?
 ): (boolean, any)
 	local ctxDef = cState.cfg.COMBAT_CONTEXTS[contextName]
@@ -226,10 +355,41 @@ function ArmyCombatServiceV05.ExecuteAttack(
 	if target.alive ~= true or (target.hp or 0) <= 0 then
 		return false, { code = "TargetDead" }
 	end
-	if attacker.worldRunId ~= cState.worldRunId or target.worldRunId ~= cState.worldRunId then
+	-- Mandatory worldRunId check
+	if type(attacker.worldRunId) ~= "string" or attacker.worldRunId ~= cState.worldRunId then
 		return false, { code = "StaleWorldRunId" }
 	end
-	if opts and opts.expectedChunkGeneration ~= nil and attacker.chunkGeneration ~= opts.expectedChunkGeneration then
+	if type(target.worldRunId) ~= "string" or target.worldRunId ~= cState.worldRunId then
+		return false, { code = "StaleWorldRunId" }
+	end
+
+	-- P3-G0: Mandatory session active check when sessionContext supplied
+	if opts and opts.sessionActive == false then
+		return false, { code = "DisconnectedSessionCannotAttack" }
+	end
+
+	-- P3-G0: Mandatory battle membership & generation checks
+	local battle = nil
+	if opts and type(opts.battleId) == "string" and opts.battleId ~= "" then
+		battle = cState.battles[opts.battleId]
+		if not battle then
+			return false, { code = "UnknownBattleId" }
+		end
+		if battle.contextName ~= contextName then
+			return false, { code = "BattleContextMismatch" }
+		end
+		if battle.completed then
+			return false, { code = "BattleAlreadyCompleted" }
+		end
+		if not battle.enemyUnitIds[target.unitId] then
+			return false, { code = "TargetNotInBattle" }
+		end
+		if battle.chunkGeneration ~= nil and opts.expectedChunkGeneration ~= nil and battle.chunkGeneration ~= opts.expectedChunkGeneration then
+			return false, { code = "StaleChunkGeneration" }
+		end
+	end
+
+	if opts and opts.expectedChunkGeneration ~= nil and attacker.chunkGeneration ~= nil and attacker.chunkGeneration ~= opts.expectedChunkGeneration then
 		return false, { code = "StaleChunkGeneration" }
 	end
 	if opts and opts.expectedNpcGeneration ~= nil and attacker.npcGeneration ~= opts.expectedNpcGeneration then
@@ -239,15 +399,17 @@ function ArmyCombatServiceV05.ExecuteAttack(
 		return false, { code = "StaleCommandGeneration" }
 	end
 
-	-- Hostility check
+	-- Hostility & PvP territory protection (A40)
 	if attacker.faction == target.faction then
 		return false, { code = "NotHostile" }
 	end
 	if attacker.ownerUserId ~= nil and attacker.ownerUserId == target.ownerUserId then
 		return false, { code = "FriendlyFireBlocked" }
 	end
+	if (contextName == "WorldCombat" or contextName == "Conquest") and attacker.ownerUserId ~= nil and target.ownerUserId ~= nil then
+		return false, { code = "PvPOpenWorldAttackForbidden" }
+	end
 
-	-- Safe village ring protection
 	if opts and opts.inSafeVillageRing == true and opts.isBanditCounterattack ~= true then
 		return false, { code = "SafeRingProtected" }
 	end
@@ -257,28 +419,30 @@ function ArmyCombatServiceV05.ExecuteAttack(
 		return false, { code = "UnknownAttackerClass" }
 	end
 
-	-- Single attack cooldown authority (F02: applies equally to WorldBoss and normal enemies)
+	-- Single attack cooldown authority (F02)
 	local cooldown = attacker.attackCooldown or atkClass.attackCooldown
 	if attacker.lastAttackAt ~= nil and (now - attacker.lastAttackAt) < cooldown then
 		return false, { code = "OnCooldown", remaining = cooldown - (now - attacker.lastAttackAt) }
 	end
 
-	-- Range check
 	local dist = distance2D(attacker.x or 0, attacker.z or 0, target.x or 0, target.z or 0)
 	local range = attacker.attackRange or atkClass.attackRange
 	if dist > range then
 		return false, { code = "OutOfRange", distance = dist, range = range }
 	end
 
-	-- Ranged Line-of-Sight check
-	if atkClass.isRanged and opts and type(opts.losChecker) == "function" then
-		local hasLos = opts.losChecker(attacker, target)
-		if not hasLos then
-			return false, { code = "LineOfSightBlocked" }
+	if atkClass.isRanged then
+		if opts and opts.requireLoS == true and type(opts.losChecker) ~= "function" then
+			return false, { code = "MissingLineOfSightChecker" }
+		end
+		if opts and type(opts.losChecker) == "function" then
+			local hasLos = opts.losChecker(attacker, target)
+			if not hasLos then
+				return false, { code = "LineOfSightBlocked" }
+			end
 		end
 	end
 
-	-- Evaluate effective attack and defense via R9 ModifierServiceV05 when available
 	local baseAtk = attacker.attack or atkClass.attack
 	local effectiveAtk = baseAtk
 	if deps and deps.ModifierServiceV05 and deps.ModifierConfigV05 and opts and opts.attackerRecord then
@@ -318,7 +482,6 @@ function ArmyCombatServiceV05.ExecuteAttack(
 		math.floor(effectiveAtk * counterMult - effectiveDef * 0.5 + 0.5)
 	)
 
-	-- Overkill-excluded actual damage
 	local prevTargetHp = target.hp
 	local actualDamage = math.min(prevTargetHp, rawDamage)
 	local overkill = math.max(0, rawDamage - actualDamage)
@@ -332,8 +495,8 @@ function ArmyCombatServiceV05.ExecuteAttack(
 		table.insert(killedTargetIds, target.unitId)
 	end
 
-	-- Deterministic Mage AoE splash
 	local splashHits: { any } = {}
+	local totalEffectiveDamage = actualDamage
 	if attacker.class == "Mage" and (atkClass.aoeRadius or 0) > 0 and opts and type(opts.nearbyEnemies) == "table" then
 		local candidates = {}
 		for _, enemy in ipairs(opts.nearbyEnemies) do
@@ -364,6 +527,7 @@ function ArmyCombatServiceV05.ExecuteAttack(
 			local prevHp = e.hp
 			local dealt = math.min(prevHp, splashRaw)
 			e.hp = prevHp - dealt
+			totalEffectiveDamage += dealt
 			local died = false
 			if e.hp <= 0 then
 				e.hp = 0
@@ -379,18 +543,25 @@ function ArmyCombatServiceV05.ExecuteAttack(
 		end
 	end
 
+	if battle then
+		updateAuthoritativeBattle(battle, attacker, totalEffectiveDamage, killedTargetIds, now)
+	end
+
 	return true, {
 		contextName = contextName,
 		primaryTargetId = target.unitId,
 		rawDamage = rawDamage,
 		actualDamage = actualDamage,
+		totalEffectiveDamage = totalEffectiveDamage,
 		overkillExcluded = overkill,
 		counterMultiplier = counterMult,
 		killedTargetIds = killedTargetIds,
 		splashHits = splashHits,
+		battleCompleted = battle and battle.completed or false,
 	}
 end
 
+-- P3-G0: Paid auto-replenishment wired to real R7 VillageNpcService.StartTraining
 function ArmyCombatServiceV05.TryPaidAutoReplenish(
 	cState: any,
 	record: any,
@@ -400,6 +571,13 @@ function ArmyCombatServiceV05.TryPaidAutoReplenish(
 	opts: { [string]: any }?,
 	deps: {
 		VillageNpcService: any?,
+		VillageConfigV05: any?,
+		EconomyLedgerService: any?,
+		EconomyConfigV05: any?,
+		ProgressionResolver: any?,
+		ProgressionConfigV05: any?,
+		adapter: any?,
+		coordinator: any?,
 		startTrainingFn: ((any, any, number) -> (boolean, any))?,
 	}?
 ): (boolean, any)
@@ -412,42 +590,70 @@ function ArmyCombatServiceV05.TryPaidAutoReplenish(
 	if type(deathId) ~= "string" or deathId == "" then
 		return false, { code = "MissingDeathId" }
 	end
-
-	-- Idempotent dedup by deathId
 	if cState.processedAutoReplenishDeaths[deathId] then
 		return true, { idempotent = true, operationId = cState.processedAutoReplenishDeaths[deathId] }
 	end
 
 	local opId = "autoreplenish:" .. deathId
-	local trainReq = {
-		operationId = opId,
-		npcType = "Soldier",
-		soldierClass = unit.class,
-		buildingId = opts.trainingBuildingId or unit.sourceBuildingId,
-		cost = opts.trainingCost,
-		durationSeconds = opts.trainingDurationSeconds,
-	}
 
-	local trainFn = (deps and deps.startTrainingFn)
-		or (deps and deps.VillageNpcService and deps.VillageNpcService.StartTraining)
+	-- Prefer real R7 VillageNpcService.StartTraining with adapter + fence (zero forged cost!)
+	if deps and deps.VillageNpcService and deps.adapter and opts.expectedSessionId then
+		local r7Req = {
+			operationId = opId,
+			userId = opts.userId or unit.ownerUserId,
+			expectedSessionId = opts.expectedSessionId,
+			expectedRevision = opts.expectedRevision,
+			expectedGeneration = opts.expectedGeneration or (record and record.kingdom and record.kingdom.generation) or 1,
+			now = now,
+			unitClass = unit.class,
+			variantId = unit.variantId,
+			sourceBuildingId = opts.trainingBuildingId or unit.sourceBuildingId,
+		}
+		local res = deps.VillageNpcService.StartTraining(deps.adapter, r7Req, deps, deps.coordinator)
+		if res.status == "Committed" then
+			cState.processedAutoReplenishDeaths[deathId] = opId
+			cState.pendingReplenishRetries[deathId] = nil
+			return true, {
+				idempotent = res.isDuplicate == true,
+				operationId = opId,
+				trainingResult = res,
+				newRevision = res.newRevision,
+				authoritativeRecord = res.authoritativeRecord,
+			}
+		end
+		-- Insufficient resources -> safe retryable waiting state (never free, never double-charged)
+		local reasonStr = tostring(res.reason or "")
+		if string.find(reasonStr, "Insufficient", 1, true) or string.find(reasonStr, "Yetersiz", 1, true) then
+			cState.pendingReplenishRetries[deathId] = {
+				deathId = deathId,
+				userId = r7Req.userId,
+				unitClass = unit.class,
+				sourceBuildingId = r7Req.sourceBuildingId,
+				queuedAt = now,
+			}
+			return false, { code = "PendingResources", retryable = true, detail = res }
+		end
+		return false, { code = "AutoReplenishTrainingRejected", retryable = false, detail = res }
+	end
+
+	-- Fallback delegate only when explicitly injected by caller (must not be free)
+	local trainFn = deps and deps.startTrainingFn
 	if type(trainFn) ~= "function" then
 		return false, { code = "MissingTrainingDelegate" }
 	end
-
-	-- Paid replenishment ALWAYS goes through training service (never free)
-	local ok, res = trainFn(record, trainReq, now)
+	local ok, res = trainFn(record, {
+		operationId = opId,
+		unitClass = unit.class,
+		buildingId = opts.trainingBuildingId or unit.sourceBuildingId,
+	}, now)
 	if not ok then
 		return false, { code = "AutoReplenishTrainingRejected", detail = res }
 	end
-
 	cState.processedAutoReplenishDeaths[deathId] = opId
-	return true, {
-		idempotent = false,
-		operationId = opId,
-		trainingResult = res,
-	}
+	return true, { idempotent = false, operationId = opId, trainingResult = res }
 end
 
+-- P3-G0: Durable real unit death (with optional adapter persistence) vs temporary copy isolation
 function ArmyCombatServiceV05.ProcessUnitDeath(
 	cState: any,
 	record: any,
@@ -473,7 +679,17 @@ function ArmyCombatServiceV05.ProcessUnitDeath(
 	unit.alive = false
 	unit.hp = 0
 
-	-- Remove from mobile army group if present
+	-- Temporary copy contexts (Encounter / ArmyDuel / CollectionArena) NEVER touch real NPCs or real army groups!
+	if not ctxDef.realUnitLoss or unit.isTemporaryCopy == true then
+		return true, {
+			idempotent = false,
+			realUnitDeleted = false,
+			collectionPreserved = true,
+			autoReplenish = nil,
+		}
+	end
+
+	-- Remove real unit from mobile army group
 	local grpId = cState.unitGroupMap[unit.unitId]
 	if grpId then
 		cState.unitGroupMap[unit.unitId] = nil
@@ -488,19 +704,86 @@ function ArmyCombatServiceV05.ProcessUnitDeath(
 		end
 	end
 
-	-- Temporary copy contexts (Encounter / ArmyDuel / CollectionArena) NEVER delete real NPCs
-	if not ctxDef.realUnitLoss then
-		return true, {
-			idempotent = false,
-			realUnitDeleted = false,
-			collectionPreserved = true,
-			autoReplenish = nil,
-		}
-	end
-
-	-- Real open-world death: remove real soldier from kingdom, NEVER touch permanent collection
+	-- Durable persistent deletion when adapter + fence supplied (P3-G0 §6)
 	local removedFromKingdom = false
-	if record and record.kingdom and type(record.kingdom.soldiers) == "table" then
+	local newRevision = opts and opts.expectedRevision or nil
+	local authRecord = record
+
+	if deps and deps.adapter and opts and opts.userId and opts.expectedSessionId then
+		local key = "player_" .. tostring(opts.userId)
+		local opId = "unitdeath:" .. deathId
+		local abortReason: string? = nil
+		local isDup = false
+		local okUpd, updated = pcall(function()
+			return deps.adapter:UpdateAsync(key, function(oldData: any): any?
+				abortReason = nil
+				isDup = false
+				if type(oldData) ~= "table" or oldData.schemaVersion ~= 8 then
+					abortReason = "InvalidSchemaForDeath"
+					return nil
+				end
+				local fence = oldData.operations and oldData.operations.sessionFence
+				if not fence or fence.sessionId ~= opts.expectedSessionId then
+					abortReason = "SessionFenceMismatch"
+					return nil
+				end
+				if opts.expectedGeneration ~= nil and (oldData.kingdom.generation or 0) ~= opts.expectedGeneration then
+					abortReason = "GenerationMismatch"
+					return nil
+				end
+				if oldData.operations.rewardReceipts and oldData.operations.rewardReceipts[opId] then
+					isDup = true
+					return nil
+				end
+				if opts.expectedRevision ~= nil and (oldData.operations.saveRevision or 0) ~= opts.expectedRevision then
+					abortReason = "RevisionMismatch"
+					return nil
+				end
+				local nextRec = deepCopy(oldData)
+				if type(nextRec.kingdom.soldiers) == "table" then
+					for i, s in ipairs(nextRec.kingdom.soldiers) do
+						if s.soldierId == unit.unitId or s.unitId == unit.unitId then
+							table.remove(nextRec.kingdom.soldiers, i)
+							removedFromKingdom = true
+							break
+						end
+					end
+				end
+				nextRec.operations.saveRevision = (tonumber(nextRec.operations.saveRevision) or 0) + 1
+				nextRec.operations.rewardReceipts = nextRec.operations.rewardReceipts or {}
+				nextRec.operations.rewardReceipts[opId] = {
+					operationId = opId,
+					kind = "UnitDeath",
+					status = "Committed",
+					source = contextName,
+					fingerprint = "UnitDeath|" .. tostring(unit.unitId) .. "|" .. tostring(deathId),
+					committedAt = now,
+					revision = nextRec.operations.saveRevision,
+				}
+				return nextRec
+			end)
+		end)
+		if abortReason ~= nil then
+			cState.processedKills[deathId] = nil
+			return false, { code = abortReason }
+		end
+		if not okUpd or type(updated) ~= "table" then
+			cState.processedKills[deathId] = nil
+			return false, { code = "DeathPersistUnknown", detail = tostring(updated) }
+		end
+		if isDup then
+			return true, { idempotent = true, deathId = deathId, authoritativeRecord = updated }
+		end
+		authRecord = updated
+		newRevision = updated.operations.saveRevision
+		-- Sync in-memory record if provided
+		if type(record) == "table" and type(record.kingdom) == "table" then
+			record.kingdom.soldiers = deepCopy(updated.kingdom.soldiers)
+			if type(record.operations) == "table" then
+				record.operations.saveRevision = updated.operations.saveRevision
+			end
+		end
+	elseif record and record.kingdom and type(record.kingdom.soldiers) == "table" then
 		for i, s in ipairs(record.kingdom.soldiers) do
 			if s.soldierId == unit.unitId or s.unitId == unit.unitId then
 				table.remove(record.kingdom.soldiers, i)
@@ -512,14 +795,24 @@ function ArmyCombatServiceV05.ProcessUnitDeath(
 
 	local replenishResult = nil
 	if ctxDef.allowAutoReplenish and opts and opts.autoReplenishEnabled == true then
-		local rOk, rRes = ArmyCombatServiceV05.TryPaidAutoReplenish(cState, record, unit, deathId, now, opts, deps)
+		local replOpts = deepCopy(opts)
+		if newRevision ~= nil then
+			replOpts.expectedRevision = newRevision
+		end
+		local rOk, rRes = ArmyCombatServiceV05.TryPaidAutoReplenish(cState, authRecord, unit, deathId, now, replOpts, deps)
 		replenishResult = { ok = rOk, result = rRes }
+		if rOk and type(rRes) == "table" and rRes.newRevision ~= nil then
+			newRevision = rRes.newRevision
+			authRecord = rRes.authoritativeRecord or authRecord
+		end
 	end
 
 	return true, {
 		idempotent = false,
 		realUnitDeleted = removedFromKingdom,
 		collectionPreserved = true,
+		newRevision = newRevision,
+		authoritativeRecord = authRecord,
 		autoReplenish = replenishResult,
 	}
 end

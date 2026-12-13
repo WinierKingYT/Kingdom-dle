@@ -541,7 +541,7 @@ do
 end
 
 -- ============================================================================
--- SECTION 5: R11 — Territory Conquest, External Structures & Rejoin (A28–A29)
+-- SECTION 5: R11 + P3-G0 — Authoritative Conquest, External Structures & Rejoin (A27–A29)
 -- ============================================================================
 do
 	check("R11_provisional_flags", TerritoryConfigV05.PROVISIONAL_UNAPPROVED == true and TerritoryConfigV05.ENABLED_IN_PRODUCTION == false)
@@ -551,97 +551,130 @@ do
 	DynamicWorldService.AllocatePlayerVillage(w, 10, now)
 	DynamicWorldService.AllocatePlayerVillage(w, 20, now)
 	local tState = TerritoryConquestService.CreateTerritoryState(w, TerritoryConfigV05)
+	local cStateR11 = ArmyCombatServiceV05.CreateCombatState("wr_r11", CombatConfigV05)
+	local r11Deps = deepCopy(fullDeps)
+	r11Deps.combatState = cStateR11
 
 	local rec10 = createFreshV8Record(10, "sess_10", now)
 	local rec20 = createFreshV8Record(20, "sess_20", now)
+	rec10.operations.sessionFence.serverWorldRunId = "wr_r11"
 
-	-- A28: Unverified conquest rejected
-	local okUnv, resUnv = TerritoryConquestService.ResolveConquest(w, tState, rec10, {
-		battleId = "b_unv", chunkId = "c_1_1",
-		battleResult = { serverVerified = false, allEnemiesDefeated = true, winnerUserId = 10, worldRunId = "wr_r11" },
-	}, now, fullDeps)
-	check("R11_A28_unverified_conquest_rejected", not okUnv and resUnv.code == "UnverifiedBattleResult")
+	-- P3-G0: Forged boolean serverVerified=true WITHOUT authoritative battle record MUST be rejected!
+	local okForged, resForged = TerritoryConquestService.ResolveConquest(w, tState, rec10, {
+		battleId = "b_forged", chunkId = "c_1_1",
+		battleResult = { serverVerified = true, allEnemiesDefeated = true, winnerUserId = 10, worldRunId = "wr_r11" },
+	}, now, r11Deps)
+	check("P3G0_forged_boolean_conquest_rejected", not okForged and resForged.code == "UnknownAuthoritativeBattle")
 
-	-- A28: Valid PvE conquest succeeds + battleId dedup
+	-- Helper to run a real authoritative battle on a chunk
+	local function winChunkBattle(battleId: string, chunkId: string, uid: number, tNow: number)
+		local enemy = { unitId = battleId .. "_e1", class = "Cavalry", faction = "Bandits", alive = true, hp = 15, defense = 0, x = 2, z = 0, worldRunId = "wr_r11" }
+		local soldier = { unitId = battleId .. "_s1", class = "Infantry", ownerUserId = uid, faction = "P" .. tostring(uid), alive = true, hp = 120, attack = 25, defense = 10, x = 0, z = 0, worldRunId = "wr_r11" }
+		ArmyCombatServiceV05.StartAuthoritativeBattle(cStateR11, {
+			battleId = battleId, contextName = "Conquest", chunkId = chunkId, chunkGeneration = w.chunks[chunkId].generation,
+			enemyUnitIds = { enemy.unitId }, now = tNow,
+		})
+		ArmyCombatServiceV05.ExecuteAttack(cStateR11, soldier, enemy, "Conquest", tNow, { battleId = battleId }, fullDeps)
+	end
+
+	-- A27: Real authoritative battle -> PvE conquest succeeds + battleId dedup
+	winChunkBattle("b_101", "c_1_1", 10, now)
 	local okConq, resConq = TerritoryConquestService.ResolveConquest(w, tState, rec10, {
 		battleId = "b_101", chunkId = "c_1_1",
-		battleResult = { serverVerified = true, allEnemiesDefeated = true, winnerUserId = 10, worldRunId = "wr_r11", chunkGeneration = w.chunks["c_1_1"].generation },
-	}, now, fullDeps)
-	check("R11_A28_valid_conquest_succeeds", okConq and resConq.ownerUserId == 10 and w.chunks["c_1_1"].ownerUserId == 10)
+	}, now, r11Deps)
+	check("R11_A27_valid_conquest_succeeds", okConq and resConq.ownerUserId == 10 and w.chunks["c_1_1"].ownerUserId == 10)
 
 	local okDup, resDup = TerritoryConquestService.ResolveConquest(w, tState, rec10, {
 		battleId = "b_101", chunkId = "c_1_1",
-		battleResult = { serverVerified = true, allEnemiesDefeated = true, winnerUserId = 10, worldRunId = "wr_r11" },
-	}, now, fullDeps)
-	check("R11_A28_conquest_battleId_idempotent", okDup and resDup.idempotent == true)
+	}, now, r11Deps)
+	check("R11_A27_conquest_battleId_idempotent", okDup and resDup.idempotent == true)
 
-	-- A28: PvP territory attack by player 20 on player 10's chunk blocked
+	-- A27/A40: PvP territory attack by player 20 on player 10's chunk blocked
+	winChunkBattle("b_pvp_try", "c_1_1", 20, now + 5)
 	local okPvp, resPvp = TerritoryConquestService.ResolveConquest(w, tState, rec20, {
 		battleId = "b_pvp_try", chunkId = "c_1_1",
-		battleResult = { serverVerified = true, allEnemiesDefeated = true, winnerUserId = 20, worldRunId = "wr_r11" },
-	}, now, fullDeps)
-	check("R11_A28_pvp_territory_attack_blocked", not okPvp and resPvp.code == "PvPTerritoryAttackDisabled")
+	}, now + 5, r11Deps)
+	check("R11_A27_pvp_territory_attack_blocked", not okPvp and resPvp.code == "PvPTerritoryAttackDisabled")
 
-	-- A28: Player 20 cannot harvest player 10's territory
+	-- A27: Player 20 cannot harvest player 10's territory
 	local canHarv20, harvReason = TerritoryConquestService.CanHarvestChunkResource(w, tState, "c_1_1", 20)
-	check("R11_A28_other_player_harvest_blocked", not canHarv20 and harvReason == "OwnedByAnotherPlayer")
+	check("R11_A27_other_player_harvest_blocked", not canHarv20 and harvReason == "OwnedByAnotherPlayer")
 
-	-- A28: R4 600s Merge cooldown blocks new conquest
+	-- A27/A08: R4 600s Merge cooldown blocks new conquest
 	rec10.kingdom.mergeProtectionUntil = now + 500
-	local okMergeCd, resMergeCd = TerritoryConquestService.ResolveConquest(w, tState, rec10, {
+	winChunkBattle("b_merge_cd", "c_1_2", 10, now + 10)
+	local okMergeCd, _resMergeCd = TerritoryConquestService.ResolveConquest(w, tState, rec10, {
 		battleId = "b_merge_cd", chunkId = "c_1_2",
-		battleResult = { serverVerified = true, allEnemiesDefeated = true, winnerUserId = 10, worldRunId = "wr_r11" },
-	}, now, fullDeps)
-	check("R11_A28_merge_600s_cooldown_blocks_new_conquest", not okMergeCd)
+	}, now + 10, r11Deps)
+	check("R11_A27_merge_600s_cooldown_blocks_new_conquest", not okMergeCd)
 	rec10.kingdom.mergeProtectionUntil = 0
 
-	-- A29: External structures (Keep/House forbidden; ForwardBarracks & ProductionCamp allowed)
+	-- A27: External structures (Keep/House forbidden; ForwardBarracks timed construction succeeds & adds cap)
 	local okForb, resForb = TerritoryConquestService.BuildExternalStructure(w, tState, rec10, {
 		userId = 10, chunkId = "c_1_1", structureType = "Keep", operationId = "ext_forb_1",
 	}, now, fullDeps)
-	check("R11_A29_forbidden_external_keep_rejected", not okForb and resForb.code == "ForbiddenExternalBuilding")
+	check("R11_A27_forbidden_external_keep_rejected", not okForb and resForb.code == "ForbiddenExternalBuilding")
 
-	local okFb, resFb = TerritoryConquestService.BuildExternalStructure(w, tState, rec10, {
+	local okFb, _resFb = TerritoryConquestService.BuildExternalStructure(w, tState, rec10, {
 		userId = 10, chunkId = "c_1_1", structureType = "ForwardBarracks", soldierClass = "Infantry", operationId = "ext_fb_1",
 	}, now, fullDeps)
-	check("R11_A29_forward_barracks_built_and_adds_cap", okFb and TerritoryConquestService.GetExternalSoldierCapBonus(tState, 10, "Infantry") == 4)
-	check("R11_A29_external_production_offline_ineligible", TerritoryConquestService.GetOfflineEligibleExternalProduction() == 0)
+	check("R11_A27_forward_barracks_built_and_adds_cap", okFb and TerritoryConquestService.GetExternalSoldierCapBonus(tState, 10, "Infantry") == 4)
+	check("R11_A27_external_production_offline_ineligible", TerritoryConquestService.GetOfflineEligibleExternalProduction() == 0)
 
-	-- A29: Zero guards NEVER auto-loses territory
+	-- A28: Zero guards NEVER auto-loses territory
 	local zeroGuard = TerritoryConquestService.CheckZeroGuardAutoLoss(w, tState, "c_1_1")
-	check("R11_A29_zero_guard_never_auto_loses", zeroGuard.autoLost == false)
+	check("R11_A28_zero_guard_never_auto_loses", zeroGuard.autoLost == false)
 
-	-- A29: Bandit counterattack loss clears structures & suspends external templates, preserves surviving NPCs
+	-- A28: Bandit counterattack loss clears structures & suspends external templates, preserves surviving NPCs
 	rec10.kingdom.npcAssignments = {
 		{ templateId = "tpl_c11", isExternalTarget = true, targetChunkId = "c_1_1", status = "Active" },
 	}
 	local okLoss, resLoss = TerritoryConquestService.ResolveTerritoryLossFromBanditCounterattack(w, tState, rec10, "c_1_1", {
 		serverVerified = true, banditsWon = true,
 	}, now + 50)
-	check("R11_A29_bandit_loss_clears_and_suspends_safely",
+	check("R11_A28_bandit_loss_clears_and_suspends_safely",
 		okLoss and resLoss.lost == true and resLoss.clearedStructureCount == 1
 		and rec10.kingdom.npcAssignments[1].status == "SuspendedExternalLoss"
 		and resLoss.survivingNpcsPreserved == true
 	)
 
-	-- A29: 300s Rejoin bridge (zero production while disconnected + cross-server isolation + expiry cleanup)
+	-- A29 + P3-G0: 300s Rejoin bridge wired to real R3 SessionFenceRejoin (bare sessionId rejected!)
+	winChunkBattle("b_102", "c_2_2", 10, now + 60)
 	TerritoryConquestService.ResolveConquest(w, tState, rec10, {
 		battleId = "b_102", chunkId = "c_2_2",
-		battleResult = { serverVerified = true, allEnemiesDefeated = true, winnerUserId = 10, worldRunId = "wr_r11" },
-	}, now + 60, fullDeps)
+	}, now + 60, r11Deps)
 	local rejoinBridge = TerritoryConquestService.CreateRejoinBridge(w, tState, SessionFenceRejoin)
-	rejoinBridge.OnPlayerDisconnected(10, "sess_10", now + 100)
+
+	local okBareDisc, resBareDisc = rejoinBridge.OnPlayerDisconnected(10, "bare_string_not_allowed" :: any, now + 100)
+	check("P3G0_rejoin_rejects_bare_sessionId_string", not okBareDisc and resBareDisc.code == "InvalidSessionHandle")
+
+	local sess10 = {
+		userId = 10, sessionId = "sess_10", serverWorldRunId = "wr_r11", kingdomId = rec10.kingdom.kingdomId,
+		saveRevision = 1, generation = 1, fenceGeneration = 0, lockExpiresAt = now + 500, active = true,
+	}
+	rejoinBridge.OnPlayerDisconnected(10, sess10, now + 100)
+	check("P3G0_disconnect_revokes_old_session_active", sess10.active == false)
 	local canHarvDisc, discReason = TerritoryConquestService.CanHarvestChunkResource(w, tState, "c_2_2", 10)
 	check("R11_A29_zero_production_while_disconnected", not canHarvDisc and discReason == "DisconnectedZeroProduction")
 
-	local okWrongWorld, resWrongWorld = rejoinBridge.OnPlayerRejoined(10, "wr_other_server", "sess_10_b", now + 200)
+	local wrongWorldSess = {
+		userId = 10, sessionId = "sess_10_other", serverWorldRunId = "wr_other_server", kingdomId = rec10.kingdom.kingdomId,
+		saveRevision = 1, generation = 1, fenceGeneration = 0, lockExpiresAt = now + 500, active = true,
+	}
+	local okWrongWorld, resWrongWorld = rejoinBridge.OnPlayerRejoined(10, rec10, wrongWorldSess, now + 200)
 	check("R11_A29_cross_server_rejoin_rejected", not okWrongWorld and resWrongWorld.code == "CrossServerWorldMismatch")
 
-	local okRejoin, resRejoin = rejoinBridge.OnPlayerRejoined(10, "wr_r11", "sess_10_b", now + 200)
+	-- Valid same-world rejoin with authoritative SessionHandle
+	rec10.operations.sessionFence = { sessionId = "sess_10_b", serverWorldRunId = "wr_r11", sessionLockExpiresAt = now + 600, fenceGeneration = 1 }
+	local sess10b = {
+		userId = 10, sessionId = "sess_10_b", serverWorldRunId = "wr_r11", kingdomId = rec10.kingdom.kingdomId,
+		saveRevision = 1, generation = 1, fenceGeneration = 1, lockExpiresAt = now + 600, active = true,
+	}
+	local okRejoin, resRejoin = rejoinBridge.OnPlayerRejoined(10, rec10, sess10b, now + 200)
 	check("R11_A29_same_world_rejoin_within_300s_succeeds", okRejoin and #resRejoin.preservedTerritories == 1)
 
 	-- Expire after >300s releases world-scoped territory
-	rejoinBridge.OnPlayerDisconnected(10, "sess_10_b", now + 300)
+	rejoinBridge.OnPlayerDisconnected(10, sess10b, now + 300)
 	local expired = rejoinBridge.ExpireStaleRejoins(now + 605)
 	check("R11_A29_rejoin_expiry_releases_world_territory", #expired == 1 and w.chunks["c_2_2"].ownerUserId == nil)
 end
@@ -802,19 +835,24 @@ do
 	local okGrp = ArmyCombatServiceV05.CreateOrUpdateArmyGroup(cState, 900, "e2e_g1", { u1 }, "Balanced")
 	check("E2E_09_r12_army_group_created", okGrp)
 
-	-- Step 10: R12 Execute R9-powered combat attack against chunk bandit
+	-- Step 10: R12 Execute authoritative battle + R9-powered combat attack against chunk bandit
 	local bandit = { unitId = "e2e_b1", class = "Cavalry", faction = "Bandits", alive = true, hp = 15, defense = 0, x = 2, z = 0, worldRunId = "wr_e2e" }
+	ArmyCombatServiceV05.StartAuthoritativeBattle(cState, {
+		battleId = "e2e_battle_1", contextName = "Conquest", chunkId = "c_1_1", chunkGeneration = world.chunks["c_1_1"].generation,
+		enemyUnitIds = { "e2e_b1" }, now = now + 10,
+	})
 	local okHit, hitRes = ArmyCombatServiceV05.ExecuteAttack(cState, u1, bandit, "Conquest", now + 10, {
-		attackerRecord = rec, attackerRuntimeInputs = { unitVariantId = "StandardInfantry" },
+		battleId = "e2e_battle_1", attackerRecord = rec, attackerRuntimeInputs = { unitVariantId = "StandardInfantry" },
 	}, fullDeps)
-	check("E2E_10_r12_r9_combat_kills_bandit", okHit and #hitRes.killedTargetIds == 1 and hitRes.actualDamage == 15)
+	check("E2E_10_r12_r9_combat_kills_bandit", okHit and #hitRes.killedTargetIds == 1 and hitRes.actualDamage == 15 and hitRes.battleCompleted == true)
 
-	-- Step 11: R11 Resolve server-verified conquest of (1,1)
+	-- Step 11: R11 Resolve conquest from authoritative battle record
 	local tState = TerritoryConquestService.CreateTerritoryState(world, TerritoryConfigV05)
+	local e2eDeps = deepCopy(fullDeps)
+	e2eDeps.combatState = cState
 	local okConq = TerritoryConquestService.ResolveConquest(world, tState, rec, {
 		battleId = "e2e_battle_1", chunkId = "c_1_1",
-		battleResult = { serverVerified = true, allEnemiesDefeated = true, winnerUserId = 900, worldRunId = "wr_e2e", chunkGeneration = world.chunks["c_1_1"].generation },
-	}, now + 15, fullDeps)
+	}, now + 15, e2eDeps)
 	check("E2E_11_r11_territory_conquered", okConq and world.chunks["c_1_1"].ownerUserId == 900)
 
 	-- Step 12: R10 Chunk refresh skips player's conquered chunk (1,1)
@@ -841,10 +879,20 @@ do
 	})
 	check("E2E_15_r7_worker_load_delivered", deliv.ok == true and deliv.accepted == 20)
 
-	-- Step 16: R11 Disconnect + Rejoin within 300s preserves territory
+	-- Step 16: R11 Disconnect + Rejoin within 300s using real SessionHandle preserves territory
 	local bridge = TerritoryConquestService.CreateRejoinBridge(world, tState, SessionFenceRejoin)
-	bridge.OnPlayerDisconnected(900, "sess_e2e", now + 30)
-	local okRej, rejRes = bridge.OnPlayerRejoined(900, "wr_e2e", "sess_e2e_2", now + 120)
+	rec.operations.sessionFence.serverWorldRunId = "wr_e2e"
+	local sessE2e = {
+		userId = 900, sessionId = "sess_e2e", serverWorldRunId = "wr_e2e", kingdomId = rec.kingdom.kingdomId,
+		saveRevision = rec.operations.saveRevision, generation = 1, fenceGeneration = 0, lockExpiresAt = now + 500, active = true,
+	}
+	bridge.OnPlayerDisconnected(900, sessE2e, now + 30)
+	rec.operations.sessionFence = { sessionId = "sess_e2e_2", serverWorldRunId = "wr_e2e", sessionLockExpiresAt = now + 500, fenceGeneration = 1 }
+	local sessE2e2 = {
+		userId = 900, sessionId = "sess_e2e_2", serverWorldRunId = "wr_e2e", kingdomId = rec.kingdom.kingdomId,
+		saveRevision = rec.operations.saveRevision, generation = 1, fenceGeneration = 1, lockExpiresAt = now + 500, active = true,
+	}
+	local okRej, rejRes = bridge.OnPlayerRejoined(900, rec, sessE2e2, now + 120)
 	check("E2E_16_r11_rejoin_preserves_territory", okRej and #rejRes.preservedTerritories == 1)
 
 	-- Step 17: R11 Same-world Merge preserves owned territory

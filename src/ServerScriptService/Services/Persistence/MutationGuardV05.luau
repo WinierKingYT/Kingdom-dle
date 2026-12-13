@@ -198,6 +198,7 @@ function MutationGuardV05.DeliverSpecialRewardWithOverflow(
 
 		table.insert(rec.kingdom.pendingRewards.normal, {
 			rewardId = rewardId,
+			operationId = rewardId,
 			source = source,
 			rewardType = "SpecialOverflow",
 			category = category,

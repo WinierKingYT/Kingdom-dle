@@ -745,6 +745,8 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     r19_cfg_rel = "src/ReplicatedStorage/Shared/ArenaConfigV05.luau"
     r19_arn_rel = "src/ServerScriptService/Services/Arena/ArenaDuelServiceV05.luau"
     r19_hud_rel = "src/StarterPlayer/StarterPlayerScripts/HUD/Part3V05PanelHelper.luau"
+    r20a_grd_rel = "src/ServerScriptService/Services/Persistence/MutationGuardV05.luau"
+    r20a_rt_rel = "src/ServerScriptService/V05Runtime/V05GameRuntime.luau"
     ps_rel = "src/ServerScriptService/Services/Persistence/ProfileSanitizer.luau"
     studio_test_files = {
         "src/ServerScriptService/Services/StudioTestSuite.luau",
@@ -793,6 +795,8 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     r18_prg_lines = files.get(r18_prg_rel, [])
     r19_cfg_text = "\n".join(files.get(r19_cfg_rel, []))
     r19_arn_lines = files.get(r19_arn_rel, [])
+    r20a_grd_lines = files.get(r20a_grd_rel, [])
+    r20a_rt_lines = files.get(r20a_rt_rel, [])
     ps_text = "\n".join(files.get(ps_rel, []))
 
     active_v7 = "SchemaMigrations.SCHEMA_VERSION = 7" in sm_text
@@ -876,6 +880,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
             )
         )
     )
+    r20a_defined = r20a_grd_rel in files and r20a_rt_rel in files
 
     runtime_importers = []
     studio_test_importers = []
@@ -897,6 +902,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         r17_cfg_rel, r17_mkt_rel,
         r18_cfg_rel, r18_prg_rel,
         r19_cfg_rel, r19_arn_rel, r19_hud_rel,
+        r20a_grd_rel, r20a_rt_rel,
     }
     v8_tokens = (
         "SchemaV8",
@@ -943,6 +949,8 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         "ArenaConfigV05",
         "ArenaDuelServiceV05",
         "Part3V05PanelHelper",
+        "MutationGuardV05",
+        "V05GameRuntime",
     )
     for rel, lines in sorted(files.items()):
         if rel in isolated_v8_all:
@@ -995,6 +1003,8 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         (r17_mkt_rel, r17_mkt_lines),
         (r18_prg_rel, r18_prg_lines),
         (r19_arn_rel, r19_arn_lines),
+        (r20a_grd_rel, r20a_grd_lines),
+        (r20a_rt_rel, r20a_rt_lines),
     ):
         for idx, line in enumerate(lines, 1):
             s = line.strip()
@@ -1022,6 +1032,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         and r7_defined
         and r8_r12_defined
         and r13_r19_defined
+        and r20a_defined
         and not runtime_importers
         and not datastore_calls
         and not ds_forbidden_bindings
@@ -1041,6 +1052,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         "r7_defined": r7_defined,
         "r8_r12_defined": r8_r12_defined,
         "r13_r19_defined": r13_r19_defined,
+        "r20a_defined": r20a_defined,
         "ds_update_async_count": ds_update_async_count,
         "ds_forbidden_bindings": ds_forbidden_bindings,
         "runtime_importers": runtime_importers,
@@ -1289,7 +1301,7 @@ def main() -> int:
     print(
         f"Schema v8 isolation: active_v7={v8i['active_v7']}, v8_defined={v8i['v8_defined']}, "
         f"mig_defined={v8i['mig_defined']}, ds_defined={v8i['ds_defined']}, sfr_defined={v8i['sfr_defined']}, "
-        f"r8_r12_defined={v8i['r8_r12_defined']}, r13_r19_defined={v8i['r13_r19_defined']}, "
+        f"r8_r12_defined={v8i['r8_r12_defined']}, r13_r19_defined={v8i['r13_r19_defined']}, r20a_defined={v8i['r20a_defined']}, "
         f"ds_update_async={v8i['ds_update_async_count']}, ds_forbidden={len(v8i['ds_forbidden_bindings'])}, "
         f"runtime_importers={len(v8i['runtime_importers'])}, studio_test_importers={len(v8i['studio_test_importers'])}, "
         f"datastore_calls={len(v8i['datastore_calls'])}, hardcoded_starters={len(v8i['hardcoded_starters'])}, "

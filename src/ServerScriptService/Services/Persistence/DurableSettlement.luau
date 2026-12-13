@@ -2946,7 +2946,7 @@ function DurableSettlement.EvaluateReceiptRetentionStatus(record: any): {
 	duelNearCap: boolean,
 }
 	local op = (type(record) == "table" and type(record.operations) == "table") and record.operations or {}
-	local ret = ensureReceiptRetention(op)
+	local ret = ensureRetentionTable(op)
 	local rCnt = countMapEntries(op.rewardReceipts)
 	local dCnt = countMapEntries(op.duelReceipts)
 	local pCnt = countMapEntries(op.purchaseReceipts)
@@ -2990,7 +2990,7 @@ function DurableSettlement.RolloverArchivedEpoch(
 	end
 
 	local function execute()
-		local key = getPlayerKey(req.userId)
+		local key = "player_" .. tostring(req.userId)
 		local abortReason: string? = nil
 		local archivedNow = 0
 
@@ -3018,7 +3018,7 @@ function DurableSettlement.RolloverArchivedEpoch(
 
 				local rec = deepCopy(oldData)
 				local op = rec.operations
-				local ret = ensureReceiptRetention(op)
+				local ret = ensureRetentionTable(op)
 				local epochField = if req.ledger == "duelReceipts" then "archivedDuelEpoch" else "archivedRewardEpoch"
 				local countField = if req.ledger == "duelReceipts" then "duel" else "reward"
 				local curFloor = tonumber(ret[epochField]) or 0

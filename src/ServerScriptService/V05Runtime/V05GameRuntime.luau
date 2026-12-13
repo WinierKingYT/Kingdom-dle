@@ -119,9 +119,9 @@ function V05GameRuntime.CreateRuntime(config: {
 			sessionId = sessId,
 			serverWorldRunId = rt.worldRunId,
 			now = now,
-		}, {
-			SchemaV8 = d.SchemaV8,
-			SchemaV8Migration = d.SchemaV8Migration,
+			createDefaultRecord = function(uid: number)
+				return d.SchemaV8.CreateDefaultRecord({ kingdomId = "K_" .. tostring(uid), serverWorldRunId = rt.worldRunId })
+			end,
 		}, rt.coordinator)
 		if acq.status ~= "Committed" then
 			return false, acq
@@ -222,9 +222,9 @@ function V05GameRuntime.CreateRuntime(config: {
 			sessionId = sessId,
 			serverWorldRunId = rt.worldRunId,
 			now = now,
-		}, {
-			SchemaV8 = d.SchemaV8,
-			SchemaV8Migration = d.SchemaV8Migration,
+			createDefaultRecord = function(uid: number)
+				return d.SchemaV8.CreateDefaultRecord({ kingdomId = "K_" .. tostring(uid), serverWorldRunId = rt.worldRunId })
+			end,
 		}, rt.coordinator)
 		if acq.status ~= "Committed" then
 			return false, acq

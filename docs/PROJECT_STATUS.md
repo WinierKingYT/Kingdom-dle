@@ -1047,3 +1047,20 @@
   - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r13_r19_defined=True`, `runtime_importers=0`, `ds_forbidden=0`, `isolated=True`, `Baseline comparison diffs=0`.
   - **A33–A53 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`**.
 - **Sıradaki Aşama:** Kullanıcı onayıyla **R20** (Bütünleşik Canlı QA ve Denge Doğrulaması). **R20 başlatılmadı**; `main` (`7212bc7`) ve `v0.3-mechanics-baseline` (`24797e1`) korundu.
+
+---
+
+## 52. V0.5 R20-A Teknik Entegrasyon, Güvenlik Kapanışı ve Test Ortamı (`development/v0.5`, 2026-12-14)
+
+- **Aktif Şema & Güvenlik İzolasyonu:** `default.project.json` ve `SchemaMigrations.SCHEMA_VERSION = 7` **dokunulmadan korundu** (`runtime_importers = 0`, `9/9` güvenlik bayrağı `false`, `Baseline comparison diffs = 0`). İzole Studio test ortamı ayrı `v05_test.project.json` + `v05_test_src/` (`IdleKingdoms_V05_IsolatedTest_V1`, `RunService:IsStudio()` korumalı) altında oluşturuldu.
+- **R20-A Commitleri (`development/v0.5`):**
+  - `8c5ceb9` — `fix(r20a): close PART 3 security gaps B1-B6` (`MutationGuardV05.luau`, B1 çark pending taşma + pre-UpdateAsync deterministik roll + kapalı paid spin engeli, B2 Dungeon gerçek yetkili savaş + sunucu süresi, B4 Özel Bina R6 süreli inşaat + tamamlanmadan 0 üretim, B5 Arena 180 sn 1:1 sim + katılımcı forfeit + iki oyunculu kısmi retry, B6 ortak mutasyon güvenliği).
+  - `cebff50` — `fix(persistence): close R3.4-F02, TD01 epoch rollover, and P2-R01 external recovery` (`R3.4-F02` zorunlu `expectedContext`, `TD01` monoton `RolloverArchivedEpoch` + `EvaluateReceiptRetentionStatus`, `P2-R01` kalıcı `ExternalConstructionIntent` + `RecoverExternalConstructionIntent`).
+  - `8f1028d` — `feat(runtime): compose unified isolated V0.5 server runtime` (`V05GameRuntime.luau`: 16 prototip akışı, tek yetkili koordinatör/dünya/savaş/ekonomi kompozisyonu, telemetri).
+  - `2674445` — `feat(test-env): add isolated V0.5 Studio test project and prototype harness` (`v05_test.project.json`, `V05TestBootstrap.server.luau`, `V05PrototypeHUD.client.luau`).
+  - Son commit — `test(r20a): add unified R20-A verification, SchemaV8 deep round-trip, and docs` ([r20a_runtime_integration_tests.luau](../tests/offline/r20a_runtime_integration_tests.luau), [R20A_INTEGRATION_AND_TEST_ENV.md](v0.5/R20A_INTEGRATION_AND_TEST_ENV.md), `tools/static_audit.py`).
+- **R20-A Doğrulama Sonuçları (Offline / Statik — Canlı Studio/DataStore Değildir):**
+  - **Luau Bayt-Kod Derlemesi (`lune 0.10.5`):** `src/` **`101/101`**, `tests/` **`17/17`**, `tools/` **`2/2`**, `v05_test_src/` **`2/2`** PASS.
+  - **Kalıcı Offline Lune Testleri (`1310/1310` PASS):** Önceki 15 paket (`1278/1278` — `durable_settlement` `145`, `r13_r19` `78`) + yeni [r20a_runtime_integration_tests.luau](../tests/offline/r20a_runtime_integration_tests.luau) (**`32/32` PASS** — 15 senaryo + derin `SchemaV8.NormalizeRecord` & JSON round-trip alan eşitliği).
+  - **Rojo & Statik Denetim:** `default.project.json` `Rojo exit=0` + `v05_test.project.json` `Rojo exit=0`, `cycles=0`, `duplicates=0`, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r20a_defined=True`, `runtime_importers=0`, `ds_forbidden=0`, `isolated=True`, `Baseline comparison diffs=0`.
+- **Sıradaki Aşama:** Kullanıcı onayıyla **R20-B** (İzole Studio Canlı Play & Çok Oyunculu Doğrulama). **R20-B başlatılmadı.**

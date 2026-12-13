@@ -295,3 +295,17 @@
 
 ### Korunan Açık Riskler ve Üretim Aktivasyon Engelleri (`ProductionActivationBlocked`)
 - **`F05 W6`**, **`R3.3.1-TD01`** (`rewardReceipts` büyüme baskısı — R13–R18 işlemleri dahil), **`R3.4-F02`**, **`P2-R01`** (kalıcı oyuncu harcaması vs geçici dünya sahipliği yarı-commit riski), **`U01–U26`** (tümü `PROVISIONAL_UNAPPROVED = true`, `ENABLED_IN_PRODUCTION = false`), canlı `OrderedDataStore` & `MarketplaceService.ProcessReceipt` kapalı tutumu ve tüm **`RuntimeVerificationPending`** canlı Studio/DataStore maddeleri.
+
+---
+
+## R20-A Güvenlik ve Kalıcılık Kapanışları (`development/v0.5`, 2026-12-14)
+
+### Offline Seviyede Kapatılanlar (`OfflineVerified` — Canlı Studio Doğrulaması `RuntimeVerificationPending`)
+- **`B1–B6` (PART 3 Güvenlik Kapanışı):** [MutationGuardV05.luau](../src/ServerScriptService/Services/Persistence/MutationGuardV05.luau) ile ortak önkoşul/cross-ledger/epoch/overflow sözleşmesi kuruldu; B1 çark taşması & kapalı paid spin engeli, B2 Dungeon gerçek yetkili savaş & sunucu süresi, B4 Özel Bina R6 süreli inşaat, B5 Arena 180 sn hizalama & iki oyunculu kısmi retry kapatıldı.
+- **`R3.4-F02` (`OfflineVerified`):** `DurableSettlement` `CompleteRamReconciliation` için `expectedContext` (`sessionId`, `generation`, `revision`) zorunlu kılındı (`durable_settlement_tests` `145/145` PASS).
+- **`TD01` (`OfflineVerified`):** `DurableSettlement.RolloverArchivedEpoch` + `EvaluateReceiptRetentionStatus` eklendi (`purchaseReceipts` ve aktif `pendingIntents` asla silinmez; arşivlenmiş `epoch <= archivedEpoch` istekleri kalıcı olarak `StaleArchivedEpoch` ile reddedilir).
+- **`P2-R01` (`OfflineVerified`):** `StartExternalConstruction` harcamayla aynı `UpdateAsync` içinde kalıcı `ExternalConstructionIntent` yazar; dünya/sahiplik kaybında `RecoverExternalConstructionIntent` tek seferlik güvenli iade yapar (canlı çok sunuculu doğrulama `RuntimeVerificationPending`).
+
+### `F05 W6` Garanti Sınırı ve Açık Üretim Engelleri (`ProductionActivationBlocked`)
+- **`F05 W6` Garanti Sınırı:** İlk dayanıklı `UpdateAsync` (intent veya commit) yazılmadan önce gerçekleşen ani RAM çökmesinde kayıpsız garanti verilmez; dayanıklı intent/commit yazıldıktan sonraki kurtarma ve çift-ödül koruması deterministiktir. Canlı DataStore doğrulaması olmadan `F05 W6` üretim kapısı kapalı kalır.
+- **Üretim Aktivasyonu Engelli (`ProductionActivationBlocked`):** Canlı R20-B Studio/DataStore doğrulamaları, onaylanmamış `U01–U26` parametreleri, `F05 W6` canlı kanıtı ve `9/9` güvenlik bayrağı `false` korunmaktadır.

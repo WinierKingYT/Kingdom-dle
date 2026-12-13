@@ -29,10 +29,10 @@
 | ID | Konu | Netleştirilecek | Hedef aşama |
 |---|---|---|---|
 | U01 | Kale/Merge | M0–M3 tavanı, gereksinim ve Altın bedeli, her seviye getiri | R4 |
-| U02 | Eski kayıt | Age erişim dönüşümü, Keep→ırk mapping, IronOre/Smelter tazmini, Tower firstClear mapping, Skill refund | R3 |
-| U03 | Merge | Pending normal kaynak ödülleri, buff envanteri/aktif iksir, eğitim bedeli iadesi, görev refill önceliği | R3–4 |
+| U02 | Eski kayıt | **Onaylandı (R3.1 — bkz. `MIGRATION_POLICY.md` #1–#8):** Age→Kale (`1→1,2→3,3→5`), Age 3 legacy demir entitlement, `IronOre` `3→1` `ceil`, `IronSmelter` + `SmeltingEfficiency`/`SmelterCapacity` tam iade, tüketilmiş/OutputPending 1× teslim, `Standard→İnsan / Economy→Cüce / Military→Ork` (stage 1), BattleTower 1:1 hedef (R16 doğrulaması açık) | R3.2 (uygulama) / R8 & R16 (doğrulama) |
+| U03 | Merge | **Onaylandı (R3.1 — bkz. `MIGRATION_POLICY.md` #9–#12):** Bekleyen normal kaynak sıfırlanır (Shard/koleksiyon/paid/migrasyon tazminatı korunur), buff envanteri & aktif iksir kalan süre korunur, eğitim kuyruğu iadesiz sıfırlanır / inşaat korunur, görev refill önceliği `Gıda→Odun→Taş→Demir→Diğer` | R3–R4 (uygulama) |
 | U04 | Depo | Her kaynak cap eğrisi, yıkım/kapasite düşüşü mevcut bakiye politikası, Shard cap | R5 |
-| U05 | Ödül kuyruğu | Ücretsiz pending kotası, kısmi teslim ve expiry, premium kayıpsız teslim, Merge etkisi | R3–5 |
+| U05 | Ödül kuyruğu | **Onaylandı (R3.1 — bkz. `MIGRATION_POLICY.md` #13):** Normal özel ödüller 50 kota, süre aşımı yok, güvenli kısmi teslim; ücretli haklar normal kotadan ayrı ve kaybolmaz *(dayanıklı teslimat/yer ayırma motoru R3.3)* | R3.3–R5 (uygulama) |
 | U06 | Offline | Gıda eşiğinin zaman hesabı, inşa tamamlanınca üretim artışı, NPC eğitimi offline; aura/Hisar hariç tutma | R5–6 |
 | U07 | İnşa | Taban hız, sıfır işçi ilerlemesi, işçi katkı eğrisi, hız cap, slot sayısı, iptal iadesi | R6 |
 | U08 | Köy | Genişleme eşiği/ücreti, kapasite/işçi/asker sınırı; inşa halindeki bina taşıma/yıkma | R7 |

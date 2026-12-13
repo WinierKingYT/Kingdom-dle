@@ -1,6 +1,6 @@
 # V0.5 — Veri migrasyonu ve kayıt güvenliği planı
 
-**Durum:** Öneri; gerçek kayıt örnekleri veya güncel tam kaynak incelemesi yapılmadı. V0.3 şema 7 (raporlanan) `persistentProfile + activeCivilization`, session lock, UpdateAsync ve transition sonuçları başlangıç noktasıdır. R1 doğrulaması olmadan gerçek şema numarası veya üretim migrasyonu onaylanmaz.
+**Durum:** R1 teknik denetimi (`20ffe1e`), R3.0 profil güvenliği (`17548ed`) ve **R3.1 Schema v8 veri sözleşmesi + onaylı `U02/U03/U05` politikaları** tamamlanmıştır ([SCHEMA_V8_SPECIFICATION.md](SCHEMA_V8_SPECIFICATION.md), [MIGRATION_POLICY.md](MIGRATION_POLICY.md)). **Aktif çalışma zamanı şeması hâlâ `SCHEMA_VERSION = 7`'dir**; gerçek `v1..v7 → v8` dönüşümü R3.2'de, dayanıklı ödül/makbuz katmanı (`F05`) R3.3'te uygulanacaktır.
 
 ## 1. Hedef mantıksal kayıt
 
@@ -60,24 +60,23 @@ Gerçek dünyaya ait chunk, boss, dış bina, toprak ve Hisar sahipliği kalıc�
 
 ## 2. V0.3 → V0.5 alan eşleme
 
-| Eski alan | Hedef / politika | Risk ve açık karar |
+| Eski alan | Hedef / onaylanan politika (`U02/U03/U05`) | Risk ve açık kalan parametre |
 |---|---|---|
-| persistentProfile.mergeCount | aynen koru | yeni tavan tablosu eski değerleri kapsamalı |
-| activeCivilization.age | erişimden kaldır, legacy metadata olarak sakla | Age3 demir erişimi yeni Merge1 şartıyla çatışır; migration entitlement kararı gerekli |
-| Keep / binalar / plotId | kalıcı kingdom + yerel koordinat | yanlış ölçek veya çakışma; geçersiz bina otomatik silinmez |
-| resources.W/S/F/G/Iron | koru | yeni kapasiteye sığmayan eski bakiye için no-loss önerisi |
-| IronOre / Smelter / pendingOutputs | dönüştürme kararı bekler | cevher→demir oranı ve bina tazmini onaylanmadan silme; iş/ödül kaybı yok |
-| rng.owned / variants / equipment | sahiplik + stage | mevcut içerik Çağ 1 önerisi; standard ücretsiz erişim ve aktif seçim korunur |
-| Keep variants | ırk eşleme + gerekirse legacy entitlement | eşleme ve tazmin onaylanmalı; bonus çift uygulanmaz |
-| RNG Shard | aynen koru | kapasite aşımında eski bakiye silinmemeli |
-| King XP/level / activeKing | koru | stat formülü değişebilir; XP düşürme yok |
-| Skill Tree | mevcut kazanımları koru | Age ön koşulları dönüşür; kaldırılan skill için dönüşüm/iade açık |
-| workers/soldiers | normal migration'da koru | yalnız Merge resetler; sınıf/varyant ve atama doğrula |
-| worker/guard orders | görev şablonuna dönüştür | eski dünya hedefi sahte yeni hedefe taşınmaz |
-| tower floor / encounterFirstClears | legacy completion + onaylı mapping | 5 eski kat → 10 yeni kat otomatik eşdeğer sayılamaz; firstClear çifte ödül yok |
-| duelStats/arenaStats | ayrı istatistikler korunur | mode-linked receipt, tekrar sonuç yok |
-| recentRewardIds/transitionIds | koru veya dönüştür | bounded ring uzun vadeli satın alma idempotence için yeterli olmayabilir |
-| worldRunId / civilizationRunId | legacy + stable kingdomId, session/world generation | farklı sunucu eski dünya sahipliğini almaz |
+| persistentProfile.mergeCount | aynen koru; `Age 3` dönüşümü `mergeCount` artırmaz (`U02 #2`) | yeni tavan tablosu (`U01`, R4) eski değerleri kapsamalı |
+| activeCivilization.age | erişimden kaldır; `Age 1→Kale Lv.1`, `Age 2→Kale Lv.3`, `Age 3→Kale Lv.5`; `Age 3` için kalıcı `ironAccessFromAge3` entitlement (`U02 #1–#2`), `legacyMeta.v03Age` koru | R4 Kale tavan tablosu (`U01`) |
+| Keep / binalar / plotId | kalıcı `kingdom.buildings` (kararlı `buildingId` + yerel `gx, gz`); dış kamplar/kuleler `legacyMeta` içinde korunur | geçersiz bina otomatik silinmez |
+| resources.W/S/F/G/Iron | `kingdom.resources` (yalnız 5 normal kaynak) aynen koru | depo kapasitesi (`U04`, R5) bilinmediğinden üst kırpma yapılmaz |
+| IronOre / IronSmelter / productionJobs | `IronOre` `3→1` yukarı yuvarla (`ceil`, ek Odun kesilmez, `U02 #3`); `IronSmelter` kaldır & doğrulanabilir maliyet (`120W/100S/50G`) tam iade (`U02 #4`); `inputsConsumed`/`OutputPending` 1 kez teslim, önceki teslimler tekrar edilmez (`U02 #5`) | R3.2 kuru çalışma manifestosuyla doğrulanacak |
+| rng.collection / variants / equipment | `profile.collection` (`itemId → { stage = 1 }`); bilinmeyenler `legacyMeta.unknownCollectionIds` karantinasında; tek kanonik starter `ContentCatalog.GetStarterCollection()` | R8 4-çağ istatistikleri (`U09`) |
+| Keep variants (`Standard`, `Economy`, `Military`) | `Standard → İnsan`, `Economy → Cüce`, `Military → Ork`, başlangıç çağı `1`; eski sahiplik ve aktif seçim `legacyEntitlements.keepRaceMigrations` + `legacyMeta` içinde korunur (`U02 #7`) | kesin ırk katalog ID/statları R8'de (`U09`); bonus çift uygulanmaz |
+| RNG Shard | `profile.shards` tek yetkili sahiplik (asla `kingdom.resources` içinde değil) | Shard kapasitesi (`U04`) bilinmediğinden üst kırpma yok |
+| King XP/level / activeKing | `profile.kingXP` / `profile.kingLevel` / `profile.activeKingId` kayıpsız koru | XP düşürme/kırpma yok |
+| Skill Tree (`civilizationSkills`) | mevcut kazanımları `kingdom.skillTree` içinde koru; kaldırılan `SmeltingEfficiency` ve `SmelterCapacity` doğrulanabilir kümülatif maliyet iadesi (`U02 #6`) | R4/R5 skill erişimleri Merge'e bağlanır |
+| workers / soldiers / orders | fiziksel NPC (`workers`/`soldiers`), `armyGroups` ve `assignmentTemplates` ayrılır; dış dünya hedefi çözümsüzse `SuspendedExternal`; Merge dolum önceliği `Gıda→Odun→Taş→Demir→Diğer` (`U03 #12`) | kayıtlı olmayan yeni görev kendiliğinden oluşturulmaz |
+| highestTowerFloor / encounterFirstClears | birebir kat eşlemesi hedefi (`U02 #8`); `v03HighestTowerFloor` & `v03EncounterFirstClears` korunur (`equivalenceVerifiedInR16 = false`) | gerçek eşdeğerlik R16'da doğrulanır; çift first-clear yok |
+| duelStats / arenaStats / recentDuelIds | ayrı istatistikler & `operations.duelReceipts` korunur (`R1-F01` R3.0'da giderildi) | `F05` ani çökme penceresi R3.3'te |
+| recentRewardIds / transitionIds | `operations.rewardReceipts` / `operations.purchaseReceipts` / `operations.recentTransitions` kalıcı harita sözleşmesi | defter bütçesi/arşivleme R3.3'te |
+| worldRunId / civilizationRunId | `legacyMeta` içinde korunur + kararlı `kingdom.kingdomId` (Merge'de değişmez) + `kingdom.generation` + `operations.sessionFence` | cross-server fencing R3.4'te |
 
 ## 3. Migrasyon adımları
 1. R1: gerçek şema ve bütün load/save/transition yollarını çıkar. Mevcut migrasyon 1–7 fixture'larını ve G9.4 alanlarını koru.

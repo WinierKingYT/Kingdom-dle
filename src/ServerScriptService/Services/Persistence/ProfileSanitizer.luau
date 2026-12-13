@@ -8,26 +8,6 @@ ProfileSanitizer.MAX_RECENT_TRANSITION_IDS = 12
 ProfileSanitizer.MAX_RECENT_REWARD_IDS = 32
 ProfileSanitizer.MAX_RECENT_DUEL_IDS = 32
 
-local BASE_STARTER_IDS: { string } = {
-	"Standard",
-	"WoodenSword",
-	"LeatherArmor",
-	"VillageKing",
-	"StandardWorker",
-}
-
-local FALLBACK_DEFAULT_VARIANT_IDS: { string } = {
-	"StandardInfantry",
-	"StandardCavalry",
-	"StandardArcher",
-	"StandardMage",
-	"StandardHouse",
-	"StandardLumberCamp",
-	"StandardMiningCamp",
-	"StandardArcherTower",
-	"StandardMageTower",
-}
-
 function ProfileSanitizer.DeepCopy(val: any): any
 	if type(val) ~= "table" then
 		return val
@@ -170,38 +150,13 @@ function ProfileSanitizer.AppendRecentTransitionId(list: { string }?, trId: stri
 	return out
 end
 
--- R3.0-C (F10): Single starter collection builder derived from catalog isDefault entries (matches ContentCatalog.GetStarterCollection)
-function ProfileSanitizer.GetStarterCollection(Config: any?): { [string]: boolean }
-	local col: { [string]: boolean } = {}
-	for _, id in ipairs(BASE_STARTER_IDS) do
-		col[id] = true
+-- R3.1-H: Single canonical starter collection resolver via Config.RNG.GetStarterCollection (ContentCatalog.GetStarterCollection).
+-- Preserves zero-require purity in ProfileSanitizer and removes duplicated starter ID lists.
+function ProfileSanitizer.GetStarterCollection(Config: any): { [string]: boolean }
+	if type(Config) == "table" and type(Config.RNG) == "table" and type(Config.RNG.GetStarterCollection) == "function" then
+		return Config.RNG.GetStarterCollection()
 	end
-	local rngCfg = if type(Config) == "table" and type(Config.RNG) == "table" then Config.RNG else nil
-	local foundCatalogDefaults = false
-	if rngCfg then
-		if type(rngCfg.SOLDIER_VARIANTS) == "table" then
-			for id, vDef in pairs(rngCfg.SOLDIER_VARIANTS) do
-				if type(vDef) == "table" and vDef.isDefault == true then
-					col[id] = true
-					foundCatalogDefaults = true
-				end
-			end
-		end
-		if type(rngCfg.BUILDING_VARIANTS) == "table" then
-			for id, vDef in pairs(rngCfg.BUILDING_VARIANTS) do
-				if type(vDef) == "table" and vDef.isDefault == true then
-					col[id] = true
-					foundCatalogDefaults = true
-				end
-			end
-		end
-	end
-	if not foundCatalogDefaults then
-		for _, id in ipairs(FALLBACK_DEFAULT_VARIANT_IDS) do
-			col[id] = true
-		end
-	end
-	return col
+	error("ProfileSanitizer.GetStarterCollection requires Config.RNG.GetStarterCollection")
 end
 
 function ProfileSanitizer.DefaultRNGData(Config: any?)

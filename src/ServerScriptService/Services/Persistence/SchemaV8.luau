@@ -1,0 +1,1546 @@
+-- ServerScriptService/Services/Persistence/SchemaV8.luau
+-- R3.1: Isolated Schema v8 data contract, pending-reward contract, validation, lossless normalization, and size estimation.
+-- Pure module: zero require() calls, zero DataStore calls, zero mutable module state, zero hardcoded starter collection lists.
+-- IMPORTANT (R3.1-F): Schema v8 is DEFINED here only and MUST NOT be activated in PlayerStateService/SchemaMigrations/SessionLockStore yet.
+-- Active runtime persistence remains SchemaMigrations.SCHEMA_VERSION = 7 until R3.2-R3.4 gates pass.
+
+local SchemaV8 = {}
+
+SchemaV8.SCHEMA_VERSION = 8
+SchemaV8.ACTIVE_RUNTIME_SCHEMA_VERSION = 7
+SchemaV8.MIN_COLLECTION_STAGE = 1
+SchemaV8.MAX_COLLECTION_STAGE = 4
+SchemaV8.PENDING_REWARD_QUOTA_NORMAL = 50
+SchemaV8.POLICY_VERSION = "V0.5-R3.1-U02-U03-U05"
+SchemaV8.LEGACY_QUARANTINE_SOFT_BYTE_LIMIT = 65536 -- 64 KiB diagnostic soft cap for quarantine/legacyMeta
+SchemaV8.DATASTORE_VALUE_WARN_BYTE_LIMIT = 262144 -- 256 KiB warning threshold per player record
+SchemaV8.DATASTORE_VALUE_HARD_BYTE_LIMIT = 4194304 -- 4 MiB Roblox DataStore single-value limit reference
+
+-- Strictly 5 normal resources (IronOre removed in V0.5; Shard lives exclusively in profile.shards)
+SchemaV8.NORMAL_RESOURCES = { "Wood", "Stone", "Food", "Gold", "Iron" }
+local NORMAL_RESOURCE_SET: { [string]: boolean } = {
+	Wood = true,
+	Stone = true,
+	Food = true,
+	Gold = true,
+	Iron = true,
+}
+
+-- U03 #12: Post-Merge NPC assignment refill priority
+SchemaV8.REFILL_PRIORITY = { "Food", "Wood", "Stone", "Iron", "OtherSaved" }
+
+-- R3.1-C: 4 explicit pending reward categories
+SchemaV8.PENDING_REWARD_CATEGORIES = {
+	NormalResource = "NormalResource",
+	ShardOrCollection = "ShardOrCollection",
+	PaidEntitlement = "PaidEntitlement",
+	ProtectedMigrationCompensation = "ProtectedMigrationCompensation",
+}
+
+local VALID_PENDING_CATEGORIES: { [string]: boolean } = {
+	NormalResource = true,
+	ShardOrCollection = true,
+	PaidEntitlement = true,
+	ProtectedMigrationCompensation = true,
+}
+
+local VALID_MERGE_POLICIES: { [string]: boolean } = {
+	ResetOnMerge = true,
+	PreserveOnMerge = true,
+	SplitOnMerge = true,
+}
+
+local VALID_TEMPLATE_RESOLUTION_STATES: { [string]: boolean } = {
+	Active = true,
+	SuspendedExternal = true,
+	Unresolved = true,
+}
+
+local TOP_LEVEL_KEYS: { [string]: boolean } = {
+	schemaVersion = true,
+	profile = true,
+	kingdom = true,
+	operations = true,
+	legacyMeta = true,
+}
+
+local PROFILE_KEYS: { [string]: boolean } = {
+	mergeCount = true,
+	kingLevel = true,
+	kingXP = true,
+	collection = true,
+	activeRaceId = true,
+	activeKingId = true,
+	equipment = true,
+	shards = true,
+	pity = true,
+	royalSpinEntitlements = true,
+	dungeon = true,
+	achievements = true,
+	claimedCollectionSets = true,
+	duelStats = true,
+	arenaStats = true,
+	daily = true,
+	rankingCounters = true,
+	permanentUnlocks = true,
+	legacyEntitlements = true,
+}
+
+local KINGDOM_KEYS: { [string]: boolean } = {
+	kingdomId = true,
+	generation = true,
+	keepLevel = true,
+	plotSize = true,
+	buildings = true,
+	wall = true,
+	skillTree = true,
+	resources = true,
+	workers = true,
+	soldiers = true,
+	assignmentTemplates = true,
+	armyGroups = true,
+	constructionJobs = true,
+	trainingJobs = true,
+	monuments = true,
+	buffInventory = true,
+	activeBuffs = true,
+	offlineSnapshot = true,
+	lastAccountedAt = true,
+	pendingRewards = true,
+	marketQuota = true,
+	mergeProtectionUntil = true,
+}
+
+local OPERATIONS_KEYS: { [string]: boolean } = {
+	sessionFence = true,
+	saveRevision = true,
+	recentTransitions = true,
+	rewardReceipts = true,
+	duelReceipts = true,
+	purchaseReceipts = true,
+}
+
+export type ValidationIssue = {
+	code: string,
+	path: string,
+	detail: string,
+}
+
+-- ============================================================================
+-- Internal pure helpers
+-- ============================================================================
+
+local function isFiniteNumber(v: any): boolean
+	return type(v) == "number" and v == v and math.abs(v) ~= math.huge
+end
+
+local function isNonNegInt(v: any): boolean
+	return isFiniteNumber(v) and v >= 0 and math.floor(v) == v
+end
+
+local function isPosInt(v: any): boolean
+	return isFiniteNumber(v) and v >= 1 and math.floor(v) == v
+end
+
+local function isNonNegNumber(v: any): boolean
+	return isFiniteNumber(v) and v >= 0
+end
+
+local function sanitizeNonNegInt(v: any, defaultVal: number?): number
+	if not isFiniteNumber(v) or v < 0 then
+		return defaultVal or 0
+	end
+	return math.floor(v)
+end
+
+local function sanitizePosInt(v: any, defaultVal: number?): number
+	if not isFiniteNumber(v) or v < 1 then
+		return defaultVal or 1
+	end
+	return math.floor(v)
+end
+
+local function sanitizeNonNegNum(v: any, defaultVal: number?): number
+	if not isFiniteNumber(v) or v < 0 then
+		return defaultVal or 0
+	end
+	return v
+end
+
+local function sanitizeOptionalString(v: any): string?
+	if type(v) == "string" and v ~= "" then
+		return v
+	end
+	return nil
+end
+
+local function deepCopy(val: any, seen: { [any]: any }?): any
+	if type(val) ~= "table" then
+		return val
+	end
+	local visited = seen or {}
+	if visited[val] ~= nil then
+		return visited[val]
+	end
+	local out = {}
+	visited[val] = out
+	for k, v in pairs(val) do
+		out[deepCopy(k, visited)] = deepCopy(v, visited)
+	end
+	return out
+end
+
+local function isArrayTable(t: any): boolean
+	if type(t) ~= "table" then
+		return false
+	end
+	local count = 0
+	for k in pairs(t) do
+		if type(k) ~= "number" or k < 1 or math.floor(k) ~= k then
+			return false
+		end
+		count += 1
+	end
+	return count == #t
+end
+
+-- Deterministic JSON-equivalent UTF-8 byte estimator (zero HttpService dependency, cycle-safe)
+local function estimateJsonBytes(val: any, seen: { [any]: boolean }?): number
+	local tv = type(val)
+	if val == nil then
+		return 4 -- null
+	elseif tv == "boolean" then
+		return if val then 4 else 5
+	elseif tv == "number" then
+		if not isFiniteNumber(val) then
+			return 4 -- null in JSON
+		end
+		return #tostring(val)
+	elseif tv == "string" then
+		-- Quotes + basic escape overhead for quotes/backslashes/control chars
+		local extra = 2
+		for i = 1, #val do
+			local b = string.byte(val, i)
+			if b == 34 or b == 92 or b < 32 then
+				extra += 1
+			end
+		end
+		return #val + extra
+	elseif tv ~= "table" then
+		return 4
+	end
+
+	local visited = seen or {}
+	if visited[val] then
+		return 4 -- cycle guard
+	end
+	visited[val] = true
+
+	local bytes = 2 -- {} or []
+	local first = true
+	if isArrayTable(val) then
+		for i = 1, #val do
+			if not first then
+				bytes += 1 -- comma
+			end
+			first = false
+			bytes += estimateJsonBytes(val[i], visited)
+		end
+	else
+		for k, v in pairs(val) do
+			if v ~= nil then
+				if not first then
+					bytes += 1 -- comma
+				end
+				first = false
+				bytes += estimateJsonBytes(tostring(k), visited) + 1 + estimateJsonBytes(v, visited)
+			end
+		end
+	end
+
+	visited[val] = nil
+	return bytes
+end
+
+local function hasNonEmptyTable(t: any): boolean
+	return type(t) == "table" and next(t) ~= nil
+end
+
+local function hasPositiveResourceMap(t: any): boolean
+	if type(t) ~= "table" then
+		return false
+	end
+	for _, v in pairs(t) do
+		if isFiniteNumber(v) and v > 0 then
+			return true
+		end
+	end
+	return false
+end
+
+local function hasPositiveNumericValue(v: any): boolean
+	return isFiniteNumber(v) and v > 0
+end
+
+local function addIssue(list: { ValidationIssue }, code: string, path: string, detail: string)
+	table.insert(list, {
+		code = code,
+		path = path,
+		detail = detail,
+	})
+end
+
+-- ============================================================================
+-- Public pure helpers (R3.1-D)
+-- ============================================================================
+
+function SchemaV8.CloneRecord(record: any): any
+	return deepCopy(record)
+end
+
+function SchemaV8.GetSchemaVersion(record: any): number?
+	if type(record) ~= "table" then
+		return nil
+	end
+	local ver = record.schemaVersion
+	if isFiniteNumber(ver) then
+		return ver
+	end
+	return nil
+end
+
+function SchemaV8.ClassifyRecordVersion(record: any): {
+	kind: string,
+	version: number?,
+	canMigrate: boolean,
+	reason: string?,
+}
+	if type(record) ~= "table" then
+		return {
+			kind = "Corrupt",
+			version = nil,
+			canMigrate = false,
+			reason = "Kayıt tablo biçiminde değil",
+		}
+	end
+	local ver = record.schemaVersion
+	if not isFiniteNumber(ver) or math.floor(ver) ~= ver or ver < 1 then
+		return {
+			kind = "InvalidVersion",
+			version = nil,
+			canMigrate = false,
+			reason = "Geçersiz veya eksik schemaVersion",
+		}
+	end
+	if ver > SchemaV8.SCHEMA_VERSION then
+		return {
+			kind = "UnsupportedFuture",
+			version = ver,
+			canMigrate = false,
+			reason = string.format("Desteklenmeyen gelecek şema sürümü (v%d > v%d)", ver, SchemaV8.SCHEMA_VERSION),
+		}
+	end
+	if ver < SchemaV8.SCHEMA_VERSION then
+		return {
+			kind = "LegacyV1ToV7",
+			version = ver,
+			canMigrate = true,
+			reason = string.format("Eski şema sürümü (v%d); R3.2 migrasyon motoru gerektirir", ver),
+		}
+	end
+	return {
+		kind = "CurrentV8",
+		version = ver,
+		canMigrate = false,
+		reason = nil,
+	}
+end
+
+function SchemaV8.EstimateSerializedSize(record: any): {
+	bytes: number,
+	bySection: {
+		profile: number,
+		kingdom: number,
+		operations: number,
+		legacyMeta: number,
+		overhead: number,
+	},
+	overWarnLimit: boolean,
+	overHardLimit: boolean,
+	quarantineOverSoftLimit: boolean,
+}
+	local totalBytes = estimateJsonBytes(record)
+	local pBytes = if type(record) == "table" and record.profile ~= nil then estimateJsonBytes(record.profile) else 0
+	local kBytes = if type(record) == "table" and record.kingdom ~= nil then estimateJsonBytes(record.kingdom) else 0
+	local oBytes = if type(record) == "table" and record.operations ~= nil then estimateJsonBytes(record.operations) else 0
+	local lBytes = if type(record) == "table" and record.legacyMeta ~= nil then estimateJsonBytes(record.legacyMeta) else 0
+	local overhead = math.max(0, totalBytes - (pBytes + kBytes + oBytes + lBytes))
+	local quarantineBytes = 0
+	if type(record) == "table" and type(record.legacyMeta) == "table" then
+		quarantineBytes = estimateJsonBytes(record.legacyMeta.unmappedFields)
+			+ estimateJsonBytes(record.legacyMeta.unknownCollectionIds)
+	end
+	return {
+		bytes = totalBytes,
+		bySection = {
+			profile = pBytes,
+			kingdom = kBytes,
+			operations = oBytes,
+			legacyMeta = lBytes,
+			overhead = overhead,
+		},
+		overWarnLimit = totalBytes > SchemaV8.DATASTORE_VALUE_WARN_BYTE_LIMIT,
+		overHardLimit = totalBytes > SchemaV8.DATASTORE_VALUE_HARD_BYTE_LIMIT,
+		quarantineOverSoftLimit = quarantineBytes > SchemaV8.LEGACY_QUARANTINE_SOFT_BYTE_LIMIT,
+	}
+end
+
+-- ============================================================================
+-- Pending Reward Contract Helpers (R3.1-C + U03 #9 + U05 #13)
+-- ============================================================================
+
+function SchemaV8.ClassifyPendingReward(entry: any): {
+	valid: boolean,
+	category: string?,
+	channel: string?,
+	countsAgainstNormalQuota: boolean,
+	protected: boolean,
+	exemptFromEviction: boolean,
+	mergePolicy: string?,
+	isMixed: boolean,
+	normalResetKeys: { string },
+	protectedPreserveKeys: { string },
+	reason: string?,
+}
+	if type(entry) ~= "table" then
+		return {
+			valid = false,
+			category = nil,
+			channel = nil,
+			countsAgainstNormalQuota = false,
+			protected = false,
+			exemptFromEviction = false,
+			mergePolicy = nil,
+			isMixed = false,
+			normalResetKeys = {},
+			protectedPreserveKeys = {},
+			reason = "Bekleyen ödül kaydı tablo değil",
+		}
+	end
+
+	local cat = entry.category
+	if type(cat) ~= "string" or not VALID_PENDING_CATEGORIES[cat] then
+		return {
+			valid = false,
+			category = nil,
+			channel = nil,
+			countsAgainstNormalQuota = false,
+			protected = false,
+			exemptFromEviction = false,
+			mergePolicy = nil,
+			isMixed = false,
+			normalResetKeys = {},
+			protectedPreserveKeys = {},
+			reason = "Geçersiz bekleyen ödül kategorisi",
+		}
+	end
+
+	local items = if type(entry.items) == "table" then entry.items else {}
+	local hasNormalRes = hasPositiveResourceMap(items.resources)
+	local hasProtectedPart = hasPositiveNumericValue(items.shards)
+		or hasNonEmptyTable(items.collectionIds)
+		or hasNonEmptyTable(items.entitlements)
+
+	local isPaid = (cat == SchemaV8.PENDING_REWARD_CATEGORIES.PaidEntitlement)
+	local isMigrationComp = (cat == SchemaV8.PENDING_REWARD_CATEGORIES.ProtectedMigrationCompensation)
+	local isMixed = (not isPaid) and (not isMigrationComp) and hasNormalRes and hasProtectedPart
+
+	local channel = if isPaid then "paid" else "normal"
+	local countsAgainstNormalQuota = not isPaid
+	local isProtected = (cat ~= SchemaV8.PENDING_REWARD_CATEGORIES.NormalResource) or hasProtectedPart
+	local exemptFromEviction = isPaid or isMigrationComp
+
+	local mergePolicy: string
+	local normalResetKeys: { string } = {}
+	local protectedPreserveKeys: { string } = {}
+
+	if isPaid or isMigrationComp then
+		mergePolicy = "PreserveOnMerge"
+		protectedPreserveKeys = { "resources", "shards", "collectionIds", "entitlements" }
+	elseif isMixed then
+		mergePolicy = "SplitOnMerge"
+		normalResetKeys = { "resources" }
+		protectedPreserveKeys = { "shards", "collectionIds", "entitlements" }
+	elseif cat == SchemaV8.PENDING_REWARD_CATEGORIES.ShardOrCollection then
+		mergePolicy = "PreserveOnMerge"
+		protectedPreserveKeys = { "shards", "collectionIds", "entitlements" }
+	else
+		mergePolicy = "ResetOnMerge"
+		normalResetKeys = { "resources" }
+	end
+
+	return {
+		valid = true,
+		category = cat,
+		channel = channel,
+		countsAgainstNormalQuota = countsAgainstNormalQuota,
+		protected = isProtected,
+		exemptFromEviction = exemptFromEviction,
+		mergePolicy = mergePolicy,
+		isMixed = isMixed,
+		normalResetKeys = normalResetKeys,
+		protectedPreserveKeys = protectedPreserveKeys,
+		reason = nil,
+	}
+end
+
+function SchemaV8.CheckPendingRewardQuota(record: any, entry: any): (boolean, string?, {
+	channel: string,
+	used: number,
+	limit: number?,
+})
+	local cls = SchemaV8.ClassifyPendingReward(entry)
+	if not cls.valid or not cls.channel then
+		return false, cls.reason or "Geçersiz ödül kaydı", { channel = "unknown", used = 0, limit = nil }
+	end
+	if type(record) ~= "table" or type(record.kingdom) ~= "table" or type(record.kingdom.pendingRewards) ~= "table" then
+		return false, "Geçersiz kayıt veya pendingRewards yapısı", { channel = cls.channel, used = 0, limit = nil }
+	end
+
+	local pr = record.kingdom.pendingRewards
+	if cls.channel == "paid" then
+		local paidList = if type(pr.paid) == "table" then pr.paid else {}
+		return true, nil, {
+			channel = "paid",
+			used = #paidList,
+			limit = nil, -- U05 #13: Paid entitlements are separate from normal 50-record quota and never dropped
+		}
+	end
+
+	local normalList = if type(pr.normal) == "table" then pr.normal else {}
+	local used = #normalList
+	local limit = SchemaV8.PENDING_REWARD_QUOTA_NORMAL
+	if used >= limit then
+		return false, string.format("Normal bekleyen ödül kotası dolu (%d/%d); mevcut ödül silinmez", used, limit), {
+			channel = "normal",
+			used = used,
+			limit = limit,
+		}
+	end
+
+	return true, nil, {
+		channel = "normal",
+		used = used,
+		limit = limit,
+	}
+end
+
+-- ============================================================================
+-- Default Record Factory (R3.1-B / R3.1-D / R3.1-H)
+-- ============================================================================
+
+local function buildEmptyLegacyMeta()
+	return {
+		migrationSourceVersion = nil,
+		migrationPolicyVersion = nil,
+		migratedAt = nil,
+		v03Age = nil,
+		v03IronOre = nil,
+		v03Smelters = {},
+		v03PendingOutputs = {},
+		v03KeepVariants = {},
+		v03ActiveKeepVariant = nil,
+		v03HighestTowerFloor = nil,
+		v03EncounterFirstClears = {},
+		v03RemovedSkills = {},
+		v03WorldRunId = nil,
+		v03CivilizationRunId = nil,
+		unknownCollectionIds = {},
+		unmappedFields = {},
+		quarantineReport = {
+			preservedFieldCount = 0,
+			unknownCollectionCount = 0,
+			estimatedBytes = 0,
+			truncated = false,
+			softByteLimit = SchemaV8.LEGACY_QUARANTINE_SOFT_BYTE_LIMIT,
+		},
+	}
+end
+
+-- Creates a fresh, completely independent Schema v8 record.
+-- Never hardcodes a 3rd starter collection list (R3.1-H): uses opts.starterCollection or opts.Config.RNG.GetStarterCollection() if supplied.
+function SchemaV8.CreateDefaultRecord(opts: {
+	kingdomId: string?,
+	idGenerator: (() -> string)?,
+	Config: any?,
+	starterCollection: { [string]: boolean }?,
+	serverWorldRunId: string?,
+}?)
+	local options = if type(opts) == "table" then opts else {}
+	local kingdomId: string? = sanitizeOptionalString(options.kingdomId)
+	if not kingdomId and type(options.idGenerator) == "function" then
+		kingdomId = sanitizeOptionalString(options.idGenerator())
+	end
+
+	local initialCollection: { [string]: { stage: number } } = {}
+	local starterSource: { [string]: boolean }? = nil
+	if type(options.starterCollection) == "table" then
+		starterSource = options.starterCollection
+	elseif type(options.Config) == "table"
+		and type(options.Config.RNG) == "table"
+		and type(options.Config.RNG.GetStarterCollection) == "function"
+	then
+		starterSource = options.Config.RNG.GetStarterCollection()
+	end
+	if starterSource then
+		for itemId, owned in pairs(starterSource) do
+			if type(itemId) == "string" and itemId ~= "" and owned == true then
+				initialCollection[itemId] = { stage = SchemaV8.MIN_COLLECTION_STAGE }
+			end
+		end
+	end
+
+	return {
+		schemaVersion = SchemaV8.SCHEMA_VERSION,
+		profile = {
+			mergeCount = 0,
+			kingLevel = 1,
+			kingXP = 0,
+			collection = initialCollection,
+			activeRaceId = nil,
+			activeKingId = nil,
+			equipment = {},
+			shards = 0,
+			pity = {
+				goldWheel = 0,
+				royalWheel = 0,
+			},
+			royalSpinEntitlements = {
+				freeDaily = 0,
+				earned = 0,
+				paid = 0,
+				lastDailyGrantKey = nil,
+			},
+			dungeon = {
+				highestFloor = 0,
+				firstClears = {},
+				bestTimes = {},
+			},
+			achievements = {},
+			claimedCollectionSets = {},
+			duelStats = {
+				wins = 0,
+				losses = 0,
+				draws = 0,
+			},
+			arenaStats = {
+				arenaWins = 0,
+				arenaLosses = 0,
+				arenaDraws = 0,
+				arenaMatchesPlayed = 0,
+			},
+			daily = {
+				loginStreakDay = 0,
+				lastClaimDayKey = nil,
+				claimedDays = {},
+			},
+			rankingCounters = {},
+			permanentUnlocks = {},
+			legacyEntitlements = {
+				ironAccessFromAge3 = false,
+				keepRaceMigrations = {},
+				battleTowerLegacyMapping = {
+					v03HighestTowerFloor = 0,
+					v03FirstClears = {},
+					equivalenceVerifiedInR16 = false,
+				},
+			},
+		},
+		kingdom = {
+			kingdomId = kingdomId,
+			generation = 1,
+			keepLevel = 1,
+			plotSize = 12,
+			buildings = {},
+			wall = {
+				level = 0,
+				hp = 0,
+				maxHp = 0,
+				gates = {},
+			},
+			skillTree = {},
+			resources = {
+				Wood = 0,
+				Stone = 0,
+				Food = 0,
+				Gold = 0,
+				Iron = 0,
+			},
+			workers = {},
+			soldiers = {},
+			assignmentTemplates = {},
+			armyGroups = {},
+			constructionJobs = {},
+			trainingJobs = {},
+			monuments = {},
+			buffInventory = {},
+			activeBuffs = {},
+			offlineSnapshot = {
+				capturedAt = 0,
+				ratesPerMin = {
+					Wood = 0,
+					Stone = 0,
+					Food = 0,
+					Gold = 0,
+					Iron = 0,
+				},
+				passiveGoldPerMin = 0,
+				keepLevel = 1,
+				foodWasZero = false,
+			},
+			lastAccountedAt = 0,
+			pendingRewards = {
+				normal = {},
+				paid = {},
+			},
+			marketQuota = {
+				priceEpoch = 0,
+				stockEpoch = 0,
+				stockVersion = 0,
+				personalRefreshId = nil,
+				purchasedCounts = {},
+			},
+			mergeProtectionUntil = 0,
+		},
+		operations = {
+			sessionFence = {
+				sessionId = nil,
+				sessionLockExpiresAt = 0,
+				serverWorldRunId = sanitizeOptionalString(options.serverWorldRunId),
+				fenceGeneration = 0,
+			},
+			saveRevision = 0,
+			recentTransitions = {},
+			rewardReceipts = {},
+			duelReceipts = {},
+			purchaseReceipts = {},
+		},
+		legacyMeta = buildEmptyLegacyMeta(),
+	}
+end
+
+-- ============================================================================
+-- Validation (R3.1-B / R3.1-C / R3.1-D)
+-- ============================================================================
+
+local function validatePendingRewardEntry(entry: any, path: string, expectedChannel: string, errors: { ValidationIssue })
+	if type(entry) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", path, "Bekleyen ödül girdisi tablo olmalı")
+		return
+	end
+	if type(entry.rewardId) ~= "string" or entry.rewardId == "" then
+		addIssue(errors, "MISSING_FIELD", path .. ".rewardId", "Kararlı rewardId gerekli")
+	end
+	if type(entry.source) ~= "string" or entry.source == "" then
+		addIssue(errors, "MISSING_FIELD", path .. ".source", "Ödül kaynağı gerekli")
+	end
+	if type(entry.rewardType) ~= "string" or entry.rewardType == "" then
+		addIssue(errors, "MISSING_FIELD", path .. ".rewardType", "Ödül türü gerekli")
+	end
+	if type(entry.operationId) ~= "string" or entry.operationId == "" then
+		addIssue(errors, "MISSING_FIELD", path .. ".operationId", "İlgili operationId gerekli")
+	end
+	if not isNonNegNumber(entry.createdAt) then
+		addIssue(errors, "INVALID_NUMBER", path .. ".createdAt", "createdAt negatif olmayan sonlu sayı olmalı")
+	end
+	if entry.expiresAt ~= nil then
+		addIssue(errors, "UNSUPPORTED_EXPIRY", path .. ".expiresAt", "U05 politikası gereği bekleyen ödüllerde süre aşımı (expiresAt) bulunmaz")
+	end
+
+	local cls = SchemaV8.ClassifyPendingReward(entry)
+	if not cls.valid then
+		addIssue(errors, "INVALID_CATEGORY", path .. ".category", cls.reason or "Geçersiz kategori")
+		return
+	end
+	if cls.channel ~= expectedChannel then
+		addIssue(errors, "CHANNEL_MISMATCH", path .. ".category", string.format("Kategori '%s' '%s' kanalına aittir, '%s' değil", tostring(entry.category), tostring(cls.channel), expectedChannel))
+	end
+	if type(entry.protected) ~= "boolean" then
+		addIssue(errors, "INVALID_TYPE", path .. ".protected", "protected boolean olmalı")
+	elseif entry.protected ~= cls.protected then
+		addIssue(errors, "POLICY_MISMATCH", path .. ".protected", "protected bayrağı kategori sınıflandırmasıyla uyuşmuyor")
+	end
+	if type(entry.mergePolicy) ~= "string" or not VALID_MERGE_POLICIES[entry.mergePolicy] then
+		addIssue(errors, "INVALID_MERGE_POLICY", path .. ".mergePolicy", "Geçersiz mergePolicy")
+	elseif entry.mergePolicy ~= cls.mergePolicy then
+		addIssue(errors, "POLICY_MISMATCH", path .. ".mergePolicy", string.format("Beklenen mergePolicy '%s', gelen '%s'", tostring(cls.mergePolicy), tostring(entry.mergePolicy)))
+	end
+
+	if type(entry.items) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", path .. ".items", "items tablo olmalı")
+		return
+	end
+	if type(entry.remaining) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", path .. ".remaining", "remaining tablo olmalı")
+		return
+	end
+
+	-- Partial delivery numeric consistency: 0 <= remaining <= items
+	if entry.items.shards ~= nil then
+		if not isNonNegInt(entry.items.shards) then
+			addIssue(errors, "INVALID_NUMBER", path .. ".items.shards", "items.shards negatif olmayan tam sayı olmalı")
+		elseif entry.remaining.shards ~= nil then
+			if not isNonNegInt(entry.remaining.shards) then
+				addIssue(errors, "INVALID_NUMBER", path .. ".remaining.shards", "remaining.shards negatif olmayan tam sayı olmalı")
+			elseif entry.remaining.shards > entry.items.shards then
+				addIssue(errors, "PARTIAL_OVERFLOW", path .. ".remaining.shards", "remaining.shards items.shards değerini aşamaz")
+			end
+		end
+	end
+
+	if entry.items.resources ~= nil then
+		if type(entry.items.resources) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", path .. ".items.resources", "items.resources tablo olmalı")
+		else
+			for resId, totalAmt in pairs(entry.items.resources) do
+				if not NORMAL_RESOURCE_SET[resId] then
+					addIssue(errors, "FORBIDDEN_RESOURCE_KEY", path .. ".items.resources." .. tostring(resId), "Yalnız 5 normal kaynak (W/S/F/G/Iron) izinli")
+				elseif not isNonNegNumber(totalAmt) then
+					addIssue(errors, "INVALID_NUMBER", path .. ".items.resources." .. tostring(resId), "Kaynak miktarı sonlu ve >= 0 olmalı")
+				elseif type(entry.remaining.resources) == "table" and entry.remaining.resources[resId] ~= nil then
+					local remAmt = entry.remaining.resources[resId]
+					if not isNonNegNumber(remAmt) then
+						addIssue(errors, "INVALID_NUMBER", path .. ".remaining.resources." .. tostring(resId), "Kalan miktar sonlu ve >= 0 olmalı")
+					elseif remAmt > totalAmt then
+						addIssue(errors, "PARTIAL_OVERFLOW", path .. ".remaining.resources." .. tostring(resId), "Kalan miktar toplam miktarı aşamaz")
+					end
+				end
+			end
+		end
+	end
+
+	if entry.partialDelivery ~= nil then
+		if type(entry.partialDelivery) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", path .. ".partialDelivery", "partialDelivery tablo olmalı")
+		elseif entry.partialDelivery.claimCount ~= nil and not isNonNegInt(entry.partialDelivery.claimCount) then
+			addIssue(errors, "INVALID_NUMBER", path .. ".partialDelivery.claimCount", "claimCount negatif olmayan tam sayı olmalı")
+		end
+	end
+end
+
+local function validateReceiptMap(mapVal: any, path: string, errors: { ValidationIssue })
+	if type(mapVal) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", path, "Receipt haritası tablo olmalı")
+		return
+	end
+	for k, rec in pairs(mapVal) do
+		if type(k) ~= "string" or k == "" then
+			addIssue(errors, "INVALID_KEY", path, "Receipt anahtarı boş olmayan string olmalı")
+		elseif type(rec) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", path .. "." .. k, "Receipt kaydı tablo olmalı")
+		else
+			if type(rec.operationId) ~= "string" or rec.operationId == "" then
+				addIssue(errors, "MISSING_FIELD", path .. "." .. k .. ".operationId", "operationId gerekli")
+			end
+			if type(rec.kind) ~= "string" or rec.kind == "" then
+				addIssue(errors, "MISSING_FIELD", path .. "." .. k .. ".kind", "kind gerekli")
+			end
+			if type(rec.status) ~= "string" or rec.status == "" then
+				addIssue(errors, "MISSING_FIELD", path .. "." .. k .. ".status", "status gerekli")
+			end
+		end
+	end
+end
+
+function SchemaV8.ValidateRecord(
+	record: any,
+	opts: {
+		knownItemIds: { [string]: boolean }?,
+		requireKingdomId: boolean?,
+	}?
+): (boolean, { ValidationIssue }, { ValidationIssue })
+	local errors: { ValidationIssue } = {}
+	local warnings: { ValidationIssue } = {}
+	local options = if type(opts) == "table" then opts else {}
+
+	local verCls = SchemaV8.ClassifyRecordVersion(record)
+	if verCls.kind ~= "CurrentV8" then
+		addIssue(errors, "INVALID_SCHEMA_VERSION", "schemaVersion", verCls.reason or "Schema v8 gerekli")
+		return false, errors, warnings
+	end
+
+	-- Required top-level sections
+	for _, sec in ipairs({ "profile", "kingdom", "operations", "legacyMeta" }) do
+		if type(record[sec]) ~= "table" then
+			addIssue(errors, "MISSING_SECTION", sec, "Zorunlu üst bölüm eksik veya tablo değil")
+		end
+	end
+	if #errors > 0 then
+		return false, errors, warnings
+	end
+
+	-- Profile checks
+	local p = record.profile
+	if not isNonNegInt(p.mergeCount) then
+		addIssue(errors, "INVALID_NUMBER", "profile.mergeCount", "mergeCount negatif olmayan tam sayı olmalı")
+	end
+	if not isPosInt(p.kingLevel) then
+		addIssue(errors, "INVALID_NUMBER", "profile.kingLevel", "kingLevel >= 1 tam sayı olmalı")
+	end
+	if not isNonNegInt(p.kingXP) then
+		addIssue(errors, "INVALID_NUMBER", "profile.kingXP", "kingXP negatif olmayan tam sayı olmalı")
+	end
+	if not isNonNegInt(p.shards) then
+		addIssue(errors, "INVALID_NUMBER", "profile.shards", "shards negatif olmayan tam sayı olmalı")
+	end
+
+	if type(p.collection) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", "profile.collection", "collection tablo olmalı")
+	else
+		for itemId, entry in pairs(p.collection) do
+			if type(itemId) ~= "string" or itemId == "" then
+				addIssue(errors, "INVALID_KEY", "profile.collection", "collection anahtarı boş olmayan string olmalı")
+			elseif type(entry) ~= "table" then
+				addIssue(errors, "INVALID_TYPE", "profile.collection." .. itemId, "Koleksiyon girdisi { stage = 1..4 } tablosu olmalı")
+			else
+				local st = entry.stage
+				if not isFiniteNumber(st) or math.floor(st) ~= st or st < SchemaV8.MIN_COLLECTION_STAGE or st > SchemaV8.MAX_COLLECTION_STAGE then
+					addIssue(errors, "INVALID_COLLECTION_STAGE", "profile.collection." .. itemId .. ".stage", "Koleksiyon çağı 1..4 tam sayı aralığında olmalı")
+				end
+				if options.knownItemIds and not options.knownItemIds[itemId] then
+					addIssue(errors, "UNKNOWN_COLLECTION_ITEM", "profile.collection." .. itemId, "Bilinmeyen koleksiyon öğesi aktif koleksiyonda değil legacyMeta.unknownCollectionIds içinde tutulmalı")
+				end
+			end
+		end
+	end
+
+	if type(p.pity) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", "profile.pity", "pity tablo olmalı")
+	else
+		if not isNonNegInt(p.pity.goldWheel) then
+			addIssue(errors, "INVALID_NUMBER", "profile.pity.goldWheel", "pity.goldWheel >= 0 tam sayı olmalı")
+		end
+		if not isNonNegInt(p.pity.royalWheel) then
+			addIssue(errors, "INVALID_NUMBER", "profile.pity.royalWheel", "pity.royalWheel >= 0 tam sayı olmalı")
+		end
+	end
+
+	if type(p.royalSpinEntitlements) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", "profile.royalSpinEntitlements", "royalSpinEntitlements tablo olmalı")
+	else
+		for _, k in ipairs({ "freeDaily", "earned", "paid" }) do
+			if not isNonNegInt(p.royalSpinEntitlements[k]) then
+				addIssue(errors, "INVALID_NUMBER", "profile.royalSpinEntitlements." .. k, k .. " >= 0 tam sayı olmalı")
+			end
+		end
+	end
+
+	if type(p.dungeon) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", "profile.dungeon", "dungeon tablo olmalı")
+	else
+		if not isNonNegInt(p.dungeon.highestFloor) then
+			addIssue(errors, "INVALID_NUMBER", "profile.dungeon.highestFloor", "highestFloor >= 0 tam sayı olmalı")
+		end
+		if type(p.dungeon.firstClears) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", "profile.dungeon.firstClears", "firstClears tablo olmalı")
+		end
+		if type(p.dungeon.bestTimes) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", "profile.dungeon.bestTimes", "bestTimes tablo olmalı")
+		end
+	end
+
+	if type(p.duelStats) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", "profile.duelStats", "duelStats tablo olmalı")
+	else
+		for _, k in ipairs({ "wins", "losses", "draws" }) do
+			if not isNonNegInt(p.duelStats[k]) then
+				addIssue(errors, "INVALID_NUMBER", "profile.duelStats." .. k, k .. " >= 0 tam sayı olmalı")
+			end
+		end
+	end
+
+	if type(p.arenaStats) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", "profile.arenaStats", "arenaStats tablo olmalı")
+	else
+		for _, k in ipairs({ "arenaWins", "arenaLosses", "arenaDraws", "arenaMatchesPlayed" }) do
+			if not isNonNegInt(p.arenaStats[k]) then
+				addIssue(errors, "INVALID_NUMBER", "profile.arenaStats." .. k, k .. " >= 0 tam sayı olmalı")
+			end
+		end
+	end
+
+	for _, tblField in ipairs({ "equipment", "achievements", "claimedCollectionSets", "daily", "rankingCounters", "permanentUnlocks", "legacyEntitlements" }) do
+		if type(p[tblField]) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", "profile." .. tblField, tblField .. " tablo olmalı")
+		end
+	end
+
+	if type(p.legacyEntitlements) == "table" then
+		if type(p.legacyEntitlements.ironAccessFromAge3) ~= "boolean" then
+			addIssue(errors, "INVALID_TYPE", "profile.legacyEntitlements.ironAccessFromAge3", "ironAccessFromAge3 boolean olmalı")
+		end
+		if type(p.legacyEntitlements.keepRaceMigrations) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", "profile.legacyEntitlements.keepRaceMigrations", "keepRaceMigrations tablo olmalı")
+		end
+		if type(p.legacyEntitlements.battleTowerLegacyMapping) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", "profile.legacyEntitlements.battleTowerLegacyMapping", "battleTowerLegacyMapping tablo olmalı")
+		end
+	end
+
+	-- Kingdom checks
+	local k = record.kingdom
+	if options.requireKingdomId ~= false then
+		if type(k.kingdomId) ~= "string" or k.kingdomId == "" then
+			addIssue(errors, "MISSING_FIELD", "kingdom.kingdomId", "Kararlı kingdomId gerekli")
+		end
+	elseif k.kingdomId ~= nil and (type(k.kingdomId) ~= "string" or k.kingdomId == "") then
+		addIssue(errors, "INVALID_TYPE", "kingdom.kingdomId", "kingdomId boş olmayan string veya nil olmalı")
+	end
+	if not isPosInt(k.generation) then
+		addIssue(errors, "INVALID_NUMBER", "kingdom.generation", "generation >= 1 tam sayı olmalı")
+	end
+	if not isPosInt(k.keepLevel) then
+		addIssue(errors, "INVALID_NUMBER", "kingdom.keepLevel", "keepLevel >= 1 tam sayı olmalı")
+	end
+	if not isPosInt(k.plotSize) then
+		addIssue(errors, "INVALID_NUMBER", "kingdom.plotSize", "plotSize >= 1 tam sayı olmalı")
+	end
+	if not isNonNegNumber(k.lastAccountedAt) then
+		addIssue(errors, "INVALID_NUMBER", "kingdom.lastAccountedAt", "lastAccountedAt >= 0 sonlu sayı olmalı")
+	end
+	if not isNonNegNumber(k.mergeProtectionUntil) then
+		addIssue(errors, "INVALID_NUMBER", "kingdom.mergeProtectionUntil", "mergeProtectionUntil >= 0 sonlu sayı olmalı")
+	end
+
+	-- Normal resources ONLY (Wood, Stone, Food, Gold, Iron — NO IronOre, NO Shard)
+	if type(k.resources) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", "kingdom.resources", "resources tablo olmalı")
+	else
+		for _, resId in ipairs(SchemaV8.NORMAL_RESOURCES) do
+			if not isNonNegNumber(k.resources[resId]) then
+				addIssue(errors, "INVALID_NUMBER", "kingdom.resources." .. resId, resId .. " sonlu ve >= 0 olmalı")
+			end
+		end
+		for resKey in pairs(k.resources) do
+			if not NORMAL_RESOURCE_SET[resKey] then
+				addIssue(errors, "FORBIDDEN_RESOURCE_KEY", "kingdom.resources." .. tostring(resKey), "Normal kaynak cüzdanında izin verilmeyen anahtar (Shard profile.shards içindedir; IronOre V0.5'te kaldırılmıştır)")
+			end
+		end
+	end
+
+	for _, arrField in ipairs({ "buildings", "workers", "soldiers", "assignmentTemplates", "armyGroups", "constructionJobs", "trainingJobs", "monuments", "activeBuffs" }) do
+		if type(k[arrField]) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", "kingdom." .. arrField, arrField .. " tablo olmalı")
+		end
+	end
+
+	if type(k.buildings) == "table" then
+		for idx, b in ipairs(k.buildings) do
+			local bp = "kingdom.buildings[" .. tostring(idx) .. "]"
+			if type(b) ~= "table" then
+				addIssue(errors, "INVALID_TYPE", bp, "Bina kaydı tablo olmalı")
+			else
+				if type(b.buildingId) ~= "string" or b.buildingId == "" then
+					addIssue(errors, "MISSING_FIELD", bp .. ".buildingId", "Kararlı buildingId gerekli")
+				end
+				if type(b.definitionId) ~= "string" or b.definitionId == "" then
+					addIssue(errors, "MISSING_FIELD", bp .. ".definitionId", "definitionId gerekli")
+				end
+				if not isFiniteNumber(b.gx) or not isFiniteNumber(b.gz) then
+					addIssue(errors, "INVALID_COORDS", bp, "Yerel köy koordinatları (gx, gz) sonlu sayı olmalı")
+				end
+				if not isPosInt(b.level) then
+					addIssue(errors, "INVALID_NUMBER", bp .. ".level", "Bina seviyesi >= 1 tam sayı olmalı")
+				end
+			end
+		end
+	end
+
+	if type(k.assignmentTemplates) == "table" then
+		for idx, tpl in ipairs(k.assignmentTemplates) do
+			local tp = "kingdom.assignmentTemplates[" .. tostring(idx) .. "]"
+			if type(tpl) ~= "table" then
+				addIssue(errors, "INVALID_TYPE", tp, "Görev şablonu tablo olmalı")
+			else
+				if type(tpl.templateId) ~= "string" or tpl.templateId == "" then
+					addIssue(errors, "MISSING_FIELD", tp .. ".templateId", "Kararlı templateId gerekli")
+				end
+				if type(tpl.role) ~= "string" or tpl.role == "" then
+					addIssue(errors, "MISSING_FIELD", tp .. ".role", "role gerekli")
+				end
+				if tpl.resolutionState ~= nil and not VALID_TEMPLATE_RESOLUTION_STATES[tpl.resolutionState] then
+					addIssue(errors, "INVALID_ENUM", tp .. ".resolutionState", "resolutionState Active|SuspendedExternal|Unresolved olmalı")
+				end
+			end
+		end
+	end
+
+	if type(k.constructionJobs) == "table" then
+		for idx, job in ipairs(k.constructionJobs) do
+			local jp = "kingdom.constructionJobs[" .. tostring(idx) .. "]"
+			if type(job) ~= "table" then
+				addIssue(errors, "INVALID_TYPE", jp, "İnşaat işi tablo olmalı")
+			else
+				if type(job.jobId) ~= "string" or job.jobId == "" then
+					addIssue(errors, "MISSING_FIELD", jp .. ".jobId", "jobId gerekli")
+				end
+				if type(job.jobType) ~= "string" or job.jobType == "" then
+					addIssue(errors, "MISSING_FIELD", jp .. ".jobType", "jobType gerekli")
+				end
+				if type(job.targetBuildingId) ~= "string" or job.targetBuildingId == "" then
+					addIssue(errors, "MISSING_FIELD", jp .. ".targetBuildingId", "targetBuildingId gerekli")
+				end
+				if type(job.status) ~= "string" or job.status == "" then
+					addIssue(errors, "MISSING_FIELD", jp .. ".status", "status gerekli")
+				end
+				if not isNonNegNumber(job.remainingWork) or not isNonNegNumber(job.totalWork) then
+					addIssue(errors, "INVALID_NUMBER", jp, "remainingWork ve totalWork >= 0 sonlu sayı olmalı")
+				end
+			end
+		end
+	end
+
+	if type(k.trainingJobs) == "table" then
+		for idx, job in ipairs(k.trainingJobs) do
+			local jp = "kingdom.trainingJobs[" .. tostring(idx) .. "]"
+			if type(job) ~= "table" then
+				addIssue(errors, "INVALID_TYPE", jp, "Eğitim işi tablo olmalı")
+			else
+				if type(job.jobId) ~= "string" or job.jobId == "" then
+					addIssue(errors, "MISSING_FIELD", jp .. ".jobId", "jobId gerekli")
+				end
+				if type(job.jobType) ~= "string" or job.jobType == "" then
+					addIssue(errors, "MISSING_FIELD", jp .. ".jobType", "jobType gerekli")
+				end
+				if type(job.status) ~= "string" or job.status == "" then
+					addIssue(errors, "MISSING_FIELD", jp .. ".status", "status gerekli")
+				end
+				if not isNonNegNumber(job.remainingDuration) or not isNonNegNumber(job.totalDuration) then
+					addIssue(errors, "INVALID_NUMBER", jp, "remainingDuration ve totalDuration >= 0 sonlu sayı olmalı")
+				end
+			end
+		end
+	end
+
+	if type(k.buffInventory) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", "kingdom.buffInventory", "buffInventory tablo olmalı")
+	else
+		for buffId, qty in pairs(k.buffInventory) do
+			if not isNonNegInt(qty) then
+				addIssue(errors, "INVALID_NUMBER", "kingdom.buffInventory." .. tostring(buffId), "İksir adedi >= 0 tam sayı olmalı")
+			end
+		end
+	end
+
+	if type(k.activeBuffs) == "table" then
+		for idx, ab in ipairs(k.activeBuffs) do
+			local ap = "kingdom.activeBuffs[" .. tostring(idx) .. "]"
+			if type(ab) ~= "table" then
+				addIssue(errors, "INVALID_TYPE", ap, "Aktif buff tablo olmalı")
+			else
+				if type(ab.buffId) ~= "string" or ab.buffId == "" then
+					addIssue(errors, "MISSING_FIELD", ap .. ".buffId", "buffId gerekli")
+				end
+				if not isNonNegNumber(ab.remainingOnlineSeconds) then
+					addIssue(errors, "INVALID_NUMBER", ap .. ".remainingOnlineSeconds", "remainingOnlineSeconds >= 0 sonlu sayı olmalı")
+				end
+			end
+		end
+	end
+
+	for _, tblField in ipairs({ "wall", "skillTree", "offlineSnapshot", "marketQuota" }) do
+		if type(k[tblField]) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", "kingdom." .. tblField, tblField .. " tablo olmalı")
+		end
+	end
+
+	-- Pending rewards validation (R3.1-C + U05 #13)
+	if type(k.pendingRewards) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", "kingdom.pendingRewards", "pendingRewards tablo olmalı")
+	else
+		if type(k.pendingRewards.normal) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", "kingdom.pendingRewards.normal", "pendingRewards.normal tablo olmalı")
+		else
+			if #k.pendingRewards.normal > SchemaV8.PENDING_REWARD_QUOTA_NORMAL then
+				addIssue(errors, "QUOTA_EXCEEDED", "kingdom.pendingRewards.normal", string.format("Normal bekleyen ödül kotası aşıldı (%d > %d)", #k.pendingRewards.normal, SchemaV8.PENDING_REWARD_QUOTA_NORMAL))
+			end
+			for idx, entry in ipairs(k.pendingRewards.normal) do
+				validatePendingRewardEntry(entry, "kingdom.pendingRewards.normal[" .. tostring(idx) .. "]", "normal", errors)
+			end
+		end
+		if type(k.pendingRewards.paid) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", "kingdom.pendingRewards.paid", "pendingRewards.paid tablo olmalı")
+		else
+			for idx, entry in ipairs(k.pendingRewards.paid) do
+				validatePendingRewardEntry(entry, "kingdom.pendingRewards.paid[" .. tostring(idx) .. "]", "paid", errors)
+			end
+		end
+	end
+
+	-- Operations checks
+	local op = record.operations
+	if type(op.sessionFence) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", "operations.sessionFence", "sessionFence tablo olmalı")
+	else
+		if not isNonNegNumber(op.sessionFence.sessionLockExpiresAt) then
+			addIssue(errors, "INVALID_NUMBER", "operations.sessionFence.sessionLockExpiresAt", "sessionLockExpiresAt >= 0 sonlu sayı olmalı")
+		end
+		if not isNonNegInt(op.sessionFence.fenceGeneration) then
+			addIssue(errors, "INVALID_NUMBER", "operations.sessionFence.fenceGeneration", "fenceGeneration >= 0 tam sayı olmalı")
+		end
+	end
+	if not isNonNegInt(op.saveRevision) then
+		addIssue(errors, "INVALID_NUMBER", "operations.saveRevision", "saveRevision >= 0 tam sayı olmalı")
+	end
+	if type(op.recentTransitions) ~= "table" then
+		addIssue(errors, "INVALID_TYPE", "operations.recentTransitions", "recentTransitions tablo olmalı")
+	end
+	validateReceiptMap(op.rewardReceipts, "operations.rewardReceipts", errors)
+	validateReceiptMap(op.duelReceipts, "operations.duelReceipts", errors)
+	validateReceiptMap(op.purchaseReceipts, "operations.purchaseReceipts", errors)
+
+	-- Size diagnostics warning
+	local sizeInfo = SchemaV8.EstimateSerializedSize(record)
+	if sizeInfo.overWarnLimit then
+		addIssue(warnings, "RECORD_SIZE_WARN", "record", string.format("Kayıt boyutu uyarı eşiğini aştı (%d > %d bayt)", sizeInfo.bytes, SchemaV8.DATASTORE_VALUE_WARN_BYTE_LIMIT))
+	end
+	if sizeInfo.overHardLimit then
+		addIssue(errors, "RECORD_SIZE_HARD_LIMIT", "record", string.format("Kayıt boyutu DataStore tavanını aştı (%d > %d bayt)", sizeInfo.bytes, SchemaV8.DATASTORE_VALUE_HARD_BYTE_LIMIT))
+	end
+	if sizeInfo.quarantineOverSoftLimit then
+		addIssue(warnings, "QUARANTINE_SOFT_LIMIT", "legacyMeta", "Karantina boyutu 64 KiB yumuşak sınırını aştı")
+	end
+
+	return #errors == 0, errors, warnings
+end
+
+-- ============================================================================
+-- Lossless, Idempotent Normalization (R3.1-B §3.4 / R3.1-D)
+-- ============================================================================
+
+local function quarantineField(
+	unmapped: { [string]: any },
+	pathKey: string,
+	rawValue: any,
+	softLimit: number,
+	state: { bytes: number, truncated: boolean }
+)
+	if unmapped[pathKey] ~= nil then
+		return
+	end
+	local copyVal = deepCopy(rawValue)
+	local addedBytes = estimateJsonBytes(pathKey) + 2 + estimateJsonBytes(copyVal)
+	if state.bytes + addedBytes > softLimit then
+		state.truncated = true
+		return
+	end
+	unmapped[pathKey] = copyVal
+	state.bytes += addedBytes
+end
+
+-- Normalizes an existing Schema v8 record idempotently WITHOUT generating random IDs,
+-- WITHOUT migrating v1..v7 records, WITHOUT converting corrupt records into zero players,
+-- WITHOUT clipping valid high legacy numbers, and WITHOUT silently dropping unknown fields.
+function SchemaV8.NormalizeRecord(
+	rawRecord: any,
+	opts: {
+		knownItemIds: { [string]: boolean }?,
+		quarantineSoftByteLimit: number?,
+	}?
+): (any?, string?, { sanitizedNumbers: number, quarantinedFields: number, quarantinedCollections: number }?)
+	local verCls = SchemaV8.ClassifyRecordVersion(rawRecord)
+	if verCls.kind ~= "CurrentV8" then
+		return nil, verCls.reason or "Schema v8 kaydı gerekli", nil
+	end
+
+	-- Reject corrupt non-table mandatory sections instead of silently zeroing the player
+	for _, sec in ipairs({ "profile", "kingdom", "operations", "legacyMeta" }) do
+		if rawRecord[sec] ~= nil and type(rawRecord[sec]) ~= "table" then
+			return nil, string.format("CorruptSection: '%s' tablo biçiminde değil", sec), nil
+		end
+	end
+
+	local options = if type(opts) == "table" then opts else {}
+	local softLimit = if isPosInt(options.quarantineSoftByteLimit)
+		then options.quarantineSoftByteLimit :: number
+		else SchemaV8.LEGACY_QUARANTINE_SOFT_BYTE_LIMIT
+
+	-- Start from clean structural defaults (zero random IDs generated)
+	local out = SchemaV8.CreateDefaultRecord(nil)
+	local diag = {
+		sanitizedNumbers = 0,
+		quarantinedFields = 0,
+		quarantinedCollections = 0,
+	}
+
+	-- STEP 1: Preserve existing legacyMeta & capture ALL unknown raw fields BEFORE any lossy sanitization
+	local rawLegacy = if type(rawRecord.legacyMeta) == "table" then rawRecord.legacyMeta else {}
+	local unmapped: { [string]: any } = if type(rawLegacy.unmappedFields) == "table"
+		then deepCopy(rawLegacy.unmappedFields)
+		else {}
+	local unknownCol: { [string]: any } = if type(rawLegacy.unknownCollectionIds) == "table"
+		then deepCopy(rawLegacy.unknownCollectionIds)
+		else {}
+	local qState = {
+		bytes = estimateJsonBytes(unmapped) + estimateJsonBytes(unknownCol),
+		truncated = if type(rawLegacy.quarantineReport) == "table" and rawLegacy.quarantineReport.truncated == true then true else false,
+	}
+
+	-- Unknown top-level keys
+	for k, v in pairs(rawRecord) do
+		if not TOP_LEVEL_KEYS[k] then
+			quarantineField(unmapped, "root." .. tostring(k), v, softLimit, qState)
+			diag.quarantinedFields += 1
+		end
+	end
+
+	local rawP = if type(rawRecord.profile) == "table" then rawRecord.profile else {}
+	local rawK = if type(rawRecord.kingdom) == "table" then rawRecord.kingdom else {}
+	local rawO = if type(rawRecord.operations) == "table" then rawRecord.operations else {}
+
+	for k, v in pairs(rawP) do
+		if not PROFILE_KEYS[k] then
+			quarantineField(unmapped, "profile." .. tostring(k), v, softLimit, qState)
+			diag.quarantinedFields += 1
+		end
+	end
+	for k, v in pairs(rawK) do
+		if not KINGDOM_KEYS[k] then
+			quarantineField(unmapped, "kingdom." .. tostring(k), v, softLimit, qState)
+			diag.quarantinedFields += 1
+		end
+	end
+	for k, v in pairs(rawO) do
+		if not OPERATIONS_KEYS[k] then
+			quarantineField(unmapped, "operations." .. tostring(k), v, softLimit, qState)
+			diag.quarantinedFields += 1
+		end
+	end
+
+	-- Helper to track sanitized invalid numbers without clipping valid large legacy values
+	local function normNonNegInt(v: any, defaultVal: number): number
+		if v ~= nil and (not isFiniteNumber(v) or v < 0) then
+			diag.sanitizedNumbers += 1
+		end
+		return sanitizeNonNegInt(v, defaultVal)
+	end
+	local function normPosInt(v: any, defaultVal: number): number
+		if v ~= nil and (not isFiniteNumber(v) or v < 1) then
+			diag.sanitizedNumbers += 1
+		end
+		return sanitizePosInt(v, defaultVal)
+	end
+	local function normNonNegNum(v: any, defaultVal: number): number
+		if v ~= nil and (not isFiniteNumber(v) or v < 0) then
+			diag.sanitizedNumbers += 1
+		end
+		return sanitizeNonNegNum(v, defaultVal)
+	end
+
+	-- STEP 2: Profile normalization (no upper-cap clipping of valid legacy progress)
+	out.profile.mergeCount = normNonNegInt(rawP.mergeCount, 0)
+	out.profile.kingLevel = normPosInt(rawP.kingLevel, 1)
+	out.profile.kingXP = normNonNegInt(rawP.kingXP, 0)
+	out.profile.activeRaceId = sanitizeOptionalString(rawP.activeRaceId)
+	out.profile.activeKingId = sanitizeOptionalString(rawP.activeKingId)
+	out.profile.equipment = if type(rawP.equipment) == "table" then deepCopy(rawP.equipment) else {}
+	out.profile.shards = normNonNegInt(rawP.shards, 0)
+
+	if type(rawP.collection) == "table" then
+		for itemId, entry in pairs(rawP.collection) do
+			if type(itemId) == "string" and itemId ~= "" then
+				local isUnknown = (options.knownItemIds ~= nil and not options.knownItemIds[itemId])
+				if isUnknown then
+					quarantineField(unknownCol, itemId, entry, softLimit, qState)
+					diag.quarantinedCollections += 1
+				elseif type(entry) == "table" and isFiniteNumber(entry.stage) and math.floor(entry.stage) == entry.stage
+					and entry.stage >= SchemaV8.MIN_COLLECTION_STAGE and entry.stage <= SchemaV8.MAX_COLLECTION_STAGE
+				then
+					out.profile.collection[itemId] = { stage = entry.stage }
+				else
+					-- Preserve malformed stage/boolean entry in quarantine rather than silently deleting
+					quarantineField(unknownCol, itemId, entry, softLimit, qState)
+					diag.quarantinedCollections += 1
+				end
+			end
+		end
+	end
+
+	if type(rawP.pity) == "table" then
+		out.profile.pity.goldWheel = normNonNegInt(rawP.pity.goldWheel, 0)
+		out.profile.pity.royalWheel = normNonNegInt(rawP.pity.royalWheel, 0)
+	end
+	if type(rawP.royalSpinEntitlements) == "table" then
+		out.profile.royalSpinEntitlements.freeDaily = normNonNegInt(rawP.royalSpinEntitlements.freeDaily, 0)
+		out.profile.royalSpinEntitlements.earned = normNonNegInt(rawP.royalSpinEntitlements.earned, 0)
+		out.profile.royalSpinEntitlements.paid = normNonNegInt(rawP.royalSpinEntitlements.paid, 0)
+		out.profile.royalSpinEntitlements.lastDailyGrantKey = sanitizeOptionalString(rawP.royalSpinEntitlements.lastDailyGrantKey)
+	end
+	if type(rawP.dungeon) == "table" then
+		out.profile.dungeon.highestFloor = normNonNegInt(rawP.dungeon.highestFloor, 0)
+		out.profile.dungeon.firstClears = if type(rawP.dungeon.firstClears) == "table" then deepCopy(rawP.dungeon.firstClears) else {}
+		out.profile.dungeon.bestTimes = if type(rawP.dungeon.bestTimes) == "table" then deepCopy(rawP.dungeon.bestTimes) else {}
+	end
+	out.profile.achievements = if type(rawP.achievements) == "table" then deepCopy(rawP.achievements) else {}
+	out.profile.claimedCollectionSets = if type(rawP.claimedCollectionSets) == "table" then deepCopy(rawP.claimedCollectionSets) else {}
+
+	if type(rawP.duelStats) == "table" then
+		out.profile.duelStats.wins = normNonNegInt(rawP.duelStats.wins, 0)
+		out.profile.duelStats.losses = normNonNegInt(rawP.duelStats.losses, 0)
+		out.profile.duelStats.draws = normNonNegInt(rawP.duelStats.draws, 0)
+	end
+	if type(rawP.arenaStats) == "table" then
+		local aw = normNonNegInt(rawP.arenaStats.arenaWins, 0)
+		local al = normNonNegInt(rawP.arenaStats.arenaLosses, 0)
+		local ad = normNonNegInt(rawP.arenaStats.arenaDraws, 0)
+		local amp = math.max(normNonNegInt(rawP.arenaStats.arenaMatchesPlayed, 0), aw + al + ad)
+		out.profile.arenaStats.arenaWins = aw
+		out.profile.arenaStats.arenaLosses = al
+		out.profile.arenaStats.arenaDraws = ad
+		out.profile.arenaStats.arenaMatchesPlayed = amp
+	end
+	if type(rawP.daily) == "table" then
+		out.profile.daily.loginStreakDay = normNonNegInt(rawP.daily.loginStreakDay, 0)
+		out.profile.daily.lastClaimDayKey = sanitizeOptionalString(rawP.daily.lastClaimDayKey)
+		out.profile.daily.claimedDays = if type(rawP.daily.claimedDays) == "table" then deepCopy(rawP.daily.claimedDays) else {}
+	end
+	out.profile.rankingCounters = if type(rawP.rankingCounters) == "table" then deepCopy(rawP.rankingCounters) else {}
+	out.profile.permanentUnlocks = if type(rawP.permanentUnlocks) == "table" then deepCopy(rawP.permanentUnlocks) else {}
+
+	if type(rawP.legacyEntitlements) == "table" then
+		local le = rawP.legacyEntitlements
+		out.profile.legacyEntitlements.ironAccessFromAge3 = le.ironAccessFromAge3 == true
+		out.profile.legacyEntitlements.keepRaceMigrations = if type(le.keepRaceMigrations) == "table" then deepCopy(le.keepRaceMigrations) else {}
+		if type(le.battleTowerLegacyMapping) == "table" then
+			out.profile.legacyEntitlements.battleTowerLegacyMapping = {
+				v03HighestTowerFloor = normNonNegInt(le.battleTowerLegacyMapping.v03HighestTowerFloor, 0),
+				v03FirstClears = if type(le.battleTowerLegacyMapping.v03FirstClears) == "table" then deepCopy(le.battleTowerLegacyMapping.v03FirstClears) else {},
+				equivalenceVerifiedInR16 = le.battleTowerLegacyMapping.equivalenceVerifiedInR16 == true,
+			}
+		end
+	end
+
+	-- STEP 3: Kingdom normalization (never invents random kingdomId; quarantines unexpected resource keys)
+	out.kingdom.kingdomId = sanitizeOptionalString(rawK.kingdomId)
+	out.kingdom.generation = normPosInt(rawK.generation, 1)
+	out.kingdom.keepLevel = normPosInt(rawK.keepLevel, 1)
+	out.kingdom.plotSize = normPosInt(rawK.plotSize, 12)
+	out.kingdom.buildings = if type(rawK.buildings) == "table" then deepCopy(rawK.buildings) else {}
+	if type(rawK.wall) == "table" then
+		out.kingdom.wall = {
+			level = normNonNegInt(rawK.wall.level, 0),
+			hp = normNonNegNum(rawK.wall.hp, 0),
+			maxHp = normNonNegNum(rawK.wall.maxHp, 0),
+			gates = if type(rawK.wall.gates) == "table" then deepCopy(rawK.wall.gates) else {},
+		}
+	end
+	out.kingdom.skillTree = if type(rawK.skillTree) == "table" then deepCopy(rawK.skillTree) else {}
+
+	if type(rawK.resources) == "table" then
+		for _, resId in ipairs(SchemaV8.NORMAL_RESOURCES) do
+			out.kingdom.resources[resId] = normNonNegNum(rawK.resources[resId], 0)
+		end
+		for resKey, resVal in pairs(rawK.resources) do
+			if not NORMAL_RESOURCE_SET[resKey] then
+				quarantineField(unmapped, "kingdom.resources." .. tostring(resKey), resVal, softLimit, qState)
+				diag.quarantinedFields += 1
+			end
+		end
+	end
+
+	out.kingdom.workers = if type(rawK.workers) == "table" then deepCopy(rawK.workers) else {}
+	out.kingdom.soldiers = if type(rawK.soldiers) == "table" then deepCopy(rawK.soldiers) else {}
+	out.kingdom.assignmentTemplates = if type(rawK.assignmentTemplates) == "table" then deepCopy(rawK.assignmentTemplates) else {}
+	out.kingdom.armyGroups = if type(rawK.armyGroups) == "table" then deepCopy(rawK.armyGroups) else {}
+	out.kingdom.constructionJobs = if type(rawK.constructionJobs) == "table" then deepCopy(rawK.constructionJobs) else {}
+	out.kingdom.trainingJobs = if type(rawK.trainingJobs) == "table" then deepCopy(rawK.trainingJobs) else {}
+	out.kingdom.monuments = if type(rawK.monuments) == "table" then deepCopy(rawK.monuments) else {}
+	if type(rawK.buffInventory) == "table" then
+		for buffId, qty in pairs(rawK.buffInventory) do
+			if type(buffId) == "string" and buffId ~= "" then
+				out.kingdom.buffInventory[buffId] = normNonNegInt(qty, 0)
+			end
+		end
+	end
+	out.kingdom.activeBuffs = if type(rawK.activeBuffs) == "table" then deepCopy(rawK.activeBuffs) else {}
+	if type(rawK.offlineSnapshot) == "table" then
+		local osnap = rawK.offlineSnapshot
+		out.kingdom.offlineSnapshot.capturedAt = normNonNegNum(osnap.capturedAt, 0)
+		out.kingdom.offlineSnapshot.passiveGoldPerMin = normNonNegNum(osnap.passiveGoldPerMin, 0)
+		out.kingdom.offlineSnapshot.keepLevel = normPosInt(osnap.keepLevel, out.kingdom.keepLevel)
+		out.kingdom.offlineSnapshot.foodWasZero = osnap.foodWasZero == true
+		if type(osnap.ratesPerMin) == "table" then
+			for _, resId in ipairs(SchemaV8.NORMAL_RESOURCES) do
+				out.kingdom.offlineSnapshot.ratesPerMin[resId] = normNonNegNum(osnap.ratesPerMin[resId], 0)
+			end
+		end
+	end
+	out.kingdom.lastAccountedAt = normNonNegNum(rawK.lastAccountedAt, 0)
+	if type(rawK.pendingRewards) == "table" then
+		out.kingdom.pendingRewards.normal = if type(rawK.pendingRewards.normal) == "table" then deepCopy(rawK.pendingRewards.normal) else {}
+		out.kingdom.pendingRewards.paid = if type(rawK.pendingRewards.paid) == "table" then deepCopy(rawK.pendingRewards.paid) else {}
+	end
+	if type(rawK.marketQuota) == "table" then
+		out.kingdom.marketQuota = {
+			priceEpoch = normNonNegInt(rawK.marketQuota.priceEpoch, 0),
+			stockEpoch = normNonNegInt(rawK.marketQuota.stockEpoch, 0),
+			stockVersion = normNonNegInt(rawK.marketQuota.stockVersion, 0),
+			personalRefreshId = sanitizeOptionalString(rawK.marketQuota.personalRefreshId),
+			purchasedCounts = if type(rawK.marketQuota.purchasedCounts) == "table" then deepCopy(rawK.marketQuota.purchasedCounts) else {},
+		}
+	end
+	out.kingdom.mergeProtectionUntil = normNonNegNum(rawK.mergeProtectionUntil, 0)
+
+	-- STEP 4: Operations normalization
+	if type(rawO.sessionFence) == "table" then
+		out.operations.sessionFence = {
+			sessionId = sanitizeOptionalString(rawO.sessionFence.sessionId),
+			sessionLockExpiresAt = normNonNegNum(rawO.sessionFence.sessionLockExpiresAt, 0),
+			serverWorldRunId = sanitizeOptionalString(rawO.sessionFence.serverWorldRunId),
+			fenceGeneration = normNonNegInt(rawO.sessionFence.fenceGeneration, 0),
+		}
+	end
+	out.operations.saveRevision = normNonNegInt(rawO.saveRevision, 0)
+	out.operations.recentTransitions = if type(rawO.recentTransitions) == "table" then deepCopy(rawO.recentTransitions) else {}
+	out.operations.rewardReceipts = if type(rawO.rewardReceipts) == "table" then deepCopy(rawO.rewardReceipts) else {}
+	out.operations.duelReceipts = if type(rawO.duelReceipts) == "table" then deepCopy(rawO.duelReceipts) else {}
+	out.operations.purchaseReceipts = if type(rawO.purchaseReceipts) == "table" then deepCopy(rawO.purchaseReceipts) else {}
+
+	-- STEP 5: LegacyMeta & Quarantine finalization (idempotent report)
+	out.legacyMeta.migrationSourceVersion = if isPosInt(rawLegacy.migrationSourceVersion) then rawLegacy.migrationSourceVersion else nil
+	out.legacyMeta.migrationPolicyVersion = sanitizeOptionalString(rawLegacy.migrationPolicyVersion)
+	out.legacyMeta.migratedAt = if isNonNegNumber(rawLegacy.migratedAt) then rawLegacy.migratedAt else nil
+	out.legacyMeta.v03Age = if isPosInt(rawLegacy.v03Age) then rawLegacy.v03Age else nil
+	out.legacyMeta.v03IronOre = if isNonNegNumber(rawLegacy.v03IronOre) then rawLegacy.v03IronOre else nil
+	out.legacyMeta.v03Smelters = if type(rawLegacy.v03Smelters) == "table" then deepCopy(rawLegacy.v03Smelters) else {}
+	out.legacyMeta.v03PendingOutputs = if type(rawLegacy.v03PendingOutputs) == "table" then deepCopy(rawLegacy.v03PendingOutputs) else {}
+	out.legacyMeta.v03KeepVariants = if type(rawLegacy.v03KeepVariants) == "table" then deepCopy(rawLegacy.v03KeepVariants) else {}
+	out.legacyMeta.v03ActiveKeepVariant = sanitizeOptionalString(rawLegacy.v03ActiveKeepVariant)
+	out.legacyMeta.v03HighestTowerFloor = if isNonNegInt(rawLegacy.v03HighestTowerFloor) then rawLegacy.v03HighestTowerFloor else nil
+	out.legacyMeta.v03EncounterFirstClears = if type(rawLegacy.v03EncounterFirstClears) == "table" then deepCopy(rawLegacy.v03EncounterFirstClears) else {}
+	out.legacyMeta.v03RemovedSkills = if type(rawLegacy.v03RemovedSkills) == "table" then deepCopy(rawLegacy.v03RemovedSkills) else {}
+	out.legacyMeta.v03WorldRunId = sanitizeOptionalString(rawLegacy.v03WorldRunId)
+	out.legacyMeta.v03CivilizationRunId = sanitizeOptionalString(rawLegacy.v03CivilizationRunId)
+	out.legacyMeta.unknownCollectionIds = unknownCol
+	out.legacyMeta.unmappedFields = unmapped
+
+	local unmappedCount = 0
+	for _ in pairs(unmapped) do
+		unmappedCount += 1
+	end
+	local unknownColCount = 0
+	for _ in pairs(unknownCol) do
+		unknownColCount += 1
+	end
+	out.legacyMeta.quarantineReport = {
+		preservedFieldCount = unmappedCount,
+		unknownCollectionCount = unknownColCount,
+		estimatedBytes = estimateJsonBytes(unmapped) + estimateJsonBytes(unknownCol),
+		truncated = qState.truncated,
+		softByteLimit = softLimit,
+	}
+
+	return out, nil, diag
+end
+
+return SchemaV8

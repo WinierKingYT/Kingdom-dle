@@ -1118,6 +1118,7 @@ Config.RNG = {
 	SOLDIER_VARIANTS = ContentCatalog.SOLDIER_VARIANTS,
 	BUILDING_VARIANTS = ContentCatalog.BUILDING_VARIANTS,
 	TABLES = ContentCatalog.TABLES,
+	GetStarterCollection = ContentCatalog.GetStarterCollection,
 }
 
 function Config.GetContentDef(contentId: string): any?

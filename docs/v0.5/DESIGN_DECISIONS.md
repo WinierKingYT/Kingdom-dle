@@ -169,6 +169,25 @@
 | R10-11 | Merge koruması boyunca yeni fetih kısıtlanır. | O |
 | R10-12 | V0.5 olarak konsolide et; V0.3 kodunu aşamalı dönüştür. | O |
 
+## R3.1 — Onaylanan Migrasyon, Merge ve Bekleyen Ödül Politikaları (`U02` / `U03` / `U05`, 2026-12-13)
+Ayrıntılı eşleme ve R3.2 dönüşüm manifestosu: [MIGRATION_POLICY.md](MIGRATION_POLICY.md) · [SCHEMA_V8_SPECIFICATION.md](SCHEMA_V8_SPECIFICATION.md).
+
+| ID | Karar | Durum |
+|---|---|---|
+| U02-01 | Eski `Age 1 → Kale Lv.1`, `Age 2 → Kale Lv.3`, `Age 3 → Kale Lv.5`. | O |
+| U02-02 | Eski `Age 3` kazanılmış Demir erişimi kalıcı legacy entitlement olarak korunur; `mergeCount` artırılmaz. | O |
+| U02-03 | `IronOre` `3 cevher → 1 Demir` oranıyla dönüştürülür; kalan yukarı yuvarlanır (`ceil`); ek Odun kesilmez. | O |
+| U02-04 | `IronSmelter` kaldırılır; doğrulanabilir yatırım maliyeti tamamen iade edilir. | O |
+| U02-05 | Girdileri tüketilmiş üretim döngülerinin kazanılmış tarif çıktısı 1 kez teslim edilir; `OutputPending` kaybolmaz; daha önce teslim edilmiş çıktılar tekrar verilmez. | O |
+| U02-06 | Kaldırılan `SmeltingEfficiency` ve `SmelterCapacity` yeteneklerinin doğrulanabilir yatırım maliyetleri iade edilir. | O |
+| U02-07 | Eski Keep eşlemesi: `Standard → İnsan`, `Economy → Cüce`, `Military → Ork`; başlangıç koleksiyon çağı `1`; eski sahiplik ve seçim korunur (kesin ırk katalog/statları R8). | O |
+| U02-08 | Eski `BattleTower` için birebir kat eşlemesi hedeflenir (gerçek eşdeğerlik R16'da doğrulanır); eski first-clear ve teslim kimlikleri korunur. | O |
+| U03-01 | Bekleyen normal kaynak ödülleri Merge sırasında sıfırlanır; Shard, koleksiyonlar, ücretli teslim hakları ve korumalı migrasyon tazminatları korunur (karışık ödüllerde `SplitOnMerge`). | O |
+| U03-02 | İksir envanteri ve aktif iksirlerin kalan çevrimiçi süreleri Merge sırasında korunur. | O |
+| U03-03 | Merge sırasında NPC eğitim kuyruğu sıfırlanır ve ödenmiş bedeller iade edilmez; inşaat kuyruğu korunur. | O |
+| U03-04 | Merge sonrası NPC görev doldurma önceliği: `Gıda → Odun → Taş → Demir → Diğer kayıtlı görevler`; kayıtlı olmayan yeni görev kendiliğinden oluşturulmaz. | O |
+| U05-01 | Normal özel ödüllerde `50` kayıtlık kota, süre aşımı olmaması (`expiresAt = nil`) ve güvenli kısmi teslim; ücretli teslim hakları normal kotadan ayrıdır ve kaybolmaz. | O |
+
 ## Devralınan diğer hükümler
 - Mobil Basit mod varsayılan, Komutan modu isteğe bağlı; aynı mekanikler, beceri avantajı yaklaşık %10 hedef. Alt 5 sekme: Köy, İnşa, Ordu, Gelişim, Koleksiyon. Sıradaki hedef çubuğu, dokunmatik hedef seçimi, joystick, PC kısayolları; büyük harita için StreamingEnabled test edilerek açılır (V0.4 §7 ve Revision Notes §13).
 - Ordu bakım maliyeti, meslek/yorulma, komşuluk bonusu, tohum/mutasyon ve genel boş işçi otomatik iş arama yok. Merge sonrası kayıtlı görev doldurma, genel otomatik iş aramadan farklıdır.

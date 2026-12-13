@@ -1,6 +1,6 @@
 # Idle Kingdoms V0.5 — R2 & R3 Ayrıntılı Uygulama Planı (`R2_R3_IMPLEMENTATION_PLAN.md`)
 
-**Tarih:** 2026-12-09 · **Durum:** R1 teknik denetimi onaylandı; `development/v0.5` dalında R2.0 uygulama kapsamı onaylandı (R2.1 ve R3 kullanıcı onayı bekler).  
+**Tarih:** 2026-12-13 · **Durum:** Faz R2 (`R2.0`–`R2.3`) ve Faz R3 `R3.0` (`17548ed`) + **`R3.1` (Schema v8 Veri Sözleşmesi)** offline/statik düzeyde tamamlandı; `U02/U03/U05` 13 politika kararı onaylandı (`R3.2` kullanıcı onayı bekler; aktif şema hâlâ `SCHEMA_VERSION = 7`).  
 **Referans:** `v0.3-mechanics-baseline` (`24797e1`) · Freeze (`7212bc7`) · **Geliştirme Dalı:** `development/v0.5`.
 
 ---
@@ -12,11 +12,9 @@
    - V0.5 geliştirmeleri `7212bc7` üzerinden açılan `development/v0.5` dalında aşamalı yürütülür; kullanıcı onayı olmadan `main`'e merge yapılmaz.
 2. **V0.5 Doküman Entegrasyonu (TAMAMLANDI — R1 Kapanışı):**
    - 10 paket dosyası `docs/v0.5/` altına eklendi; mevcut 17 V0.3 dokümanı (`docs/SYSTEM_DEPENDENCY_MAP.md`, `docs/DECISIONS.md`, `docs/TEST_BACKLOG.md`, `docs/BALANCE_BACKLOG.md` dahil) silinmeden ve üzerine yazılmadan korundu.
-3. **R3 Migrasyon Blocker Kararları (`DEFERRED_FEATURES.md` `U02`, `U03`, `U05`):**
-   - R2 (saf modülerleştirme) için açık denge kararı gerekmez.
-   - **R3.1–R3.3** kodlamasından önce şu açık politikaların onaylanması gerekir (varsayım yapılmayacaktır):
-     - **`U02` (Eski Kayıt Dönüşümü):** (a) Eski `Age 3` oyuncularının yeni `Merge 1` Demir şartıyla çatışmasında `legacyMeta` koruma / tazmin politikası; (b) `IronOre` ve `IronSmelter` / `pendingOutputs` dönüştürme veya karantina oranı; (c) `KEEP_VARIANTS` (`Standard`/`Economy`/`Military`) → yeni Irk ID eşlemesi; (d) `BattleTower` 5 kat (`highestTowerFloor` + `encounterFirstClears`) → 10 katlı Dungeon eşlemesi; (e) Kaldırılan `SmeltingEfficiency`/`SmelterCapacity` skill'leri için koruma/iade politikası.
-     - **`U03` / `U05` (Pending Ödül Kotası & Merge Politikası):** Ücretsiz `pendingRewards` üst kotası ve Merge anında bekleyen normal kaynak ödüllerinin davranışı.
+3. **R3 Migrasyon Blocker Kararları (`DEFERRED_FEATURES.md` `U02`, `U03`, `U05` — ONAYLANDI 2026-12-13):**
+   - Kullanıcı `U02` (8 karar), `U03` (4 karar) ve `U05` (1 karar) olmak üzere **13 politikanın tamamını** onayladı (bkz. [MIGRATION_POLICY.md](v0.5/MIGRATION_POLICY.md)).
+   - Gerçek V0.3 Keep varyant kimlikleri `Standard`, `Economy`, `Military` olup sırasıyla `İnsan`, `Cüce`, `Ork` (stage 1) olarak eşlenecektir. Henüz onaylanmamış sayısal denge parametreleri (`U01`, `U04`, `U06–U27`) açık tutulmaya devam eder.
 4. **Değişmez Güvenlik Kuralları:**
    - Tüm **9** üretim güvenlik bayrağı (`8` prod gate + `ALLOW_DEPLETABLE`) `false` kalır.
    - Yeni premium satış/ürün açılmaz (`R23`'e kadar kapalı).
@@ -87,8 +85,9 @@
   5. Geçiş sonrası `SavePlayer` ve temiz `LoadPlayer` yeniden yüklemesi.
   6. İşlenmiş düello kimliklerinin (`recentDuelIds`, mod-kapsamlı `ArmyDuel:` / `CollectionArena:` anahtarları dahil) korunması ve mükerrer sonuçların reddedilmesi.
 
-### R3.1 — Hedef `Schema v8` Sözleşmesi (`profile + kingdom + operations`)
-- **Kapsam:** `SCHEMA_VERSION = 8` tanımı (`Services/Persistence/SchemaV8.luau` + `ProfileSanitizer.luau`):
+### R3.1 — Hedef `Schema v8` Sözleşmesi (`profile + kingdom + operations + legacyMeta`) — **TAMAMLANDI (İzole, Aktif Şema Hâlâ v7)**
+- **Kapsam:** [SchemaV8.luau](../src/ServerScriptService/Services/Persistence/SchemaV8.luau) (`SCHEMA_VERSION = 8`, aktif çalışma zamanına bağlanmadı — `SchemaMigrations.SCHEMA_VERSION = 7` korundu), [SCHEMA_V8_SPECIFICATION.md](v0.5/SCHEMA_V8_SPECIFICATION.md), [MIGRATION_POLICY.md](v0.5/MIGRATION_POLICY.md), `R3.1-H` tek kanonik starter resolver (`Config.RNG.GetStarterCollection`) ve [schema_v8_contract_tests.luau](../tests/offline/schema_v8_contract_tests.luau) (25 senaryo / `135/135` offline sözleşme testi PASS).
+- **Kapsam:** `SCHEMA_VERSION = 8` tanımı (`Services/Persistence/SchemaV8.luau`):
   - **`profile`:** `mergeCount`, `kingLevel`/`kingXP` (eski `playerLevel`/`playerXP` uyumlu), `collection: { [itemId]: { stage: number } }` (+ geriye uyumlu okuma adaptörü), `activeRaceId`, `activeKingId`, `equipment`, `shards`, `pity: { goldWheel, royalWheel }`, `royalSpinEntitlements`, `dungeon: { highestFloor, firstClears, bestTimes }`, `achievements`, `claimedCollectionSets`, `duelStats`, `arenaStats`, `daily`, `rankingCounters`, `permanentUnlocks`.
   - **`kingdom`:** kararlı **`kingdomId`** (Merge'de değişmez), `generation`, `keepLevel` (varsayılan `1`), `plotSize` (varsayılan `12`), `buildings` (yerel `gx, gz, level, variantId`), `wall`, `skillTree`, `resources` (W/S/F/G/Iron), `workers`, `soldiers`, `assignmentTemplates`, `armyGroups`, `constructionJobs`, `trainingJobs`, `monuments`, `buffInventory`, `activeBuffs`, `offlineSnapshot`, `lastAccountedAt`, `pendingRewards`, `marketQuota`, `mergeProtectionUntil`.
   - **`operations`:** `sessionFence` (`sessionId`, `sessionLockExpiresAt`, `serverWorldRunId`), `saveRevision`, `recentTransitions`, `rewardReceipts`, `duelReceipts`, `purchaseReceipts` (kalıcı, kısa FIFO ile silinmeyen yapı).

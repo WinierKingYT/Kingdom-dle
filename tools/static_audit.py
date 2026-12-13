@@ -684,6 +684,65 @@ def extract_persistence_audit(files: dict[str, list[str]]) -> dict:
     }
 
 
+def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
+    sm_rel = "src/ServerScriptService/Services/Persistence/SchemaMigrations.luau"
+    v8_rel = "src/ServerScriptService/Services/Persistence/SchemaV8.luau"
+    ps_rel = "src/ServerScriptService/Services/Persistence/ProfileSanitizer.luau"
+
+    sm_text = "\n".join(files.get(sm_rel, []))
+    v8_lines = files.get(v8_rel, [])
+    v8_text = "\n".join(v8_lines)
+    ps_text = "\n".join(files.get(ps_rel, []))
+
+    active_v7 = "SchemaMigrations.SCHEMA_VERSION = 7" in sm_text
+    v8_defined = v8_rel in files and "SchemaV8.SCHEMA_VERSION = 8" in v8_text
+
+    runtime_importers = []
+    for rel, lines in sorted(files.items()):
+        if rel == v8_rel:
+            continue
+        for idx, line in enumerate(lines, 1):
+            s = line.strip()
+            if s.startswith("--"):
+                continue
+            if "require(" in s and "SchemaV8" in s:
+                runtime_importers.append(f"{rel}:{idx}")
+
+    datastore_calls = []
+    hardcoded_starters = []
+    for idx, line in enumerate(v8_lines, 1):
+        s = line.strip()
+        if s.startswith("--"):
+            continue
+        if any(tok in s for tok in ("DataStoreService", ":UpdateAsync(", ":GetAsync(", ":SetAsync(")):
+            datastore_calls.append(f"{v8_rel}:{idx}")
+        if any(tok in s for tok in ('"StandardArcher"', '"StandardMage"', '"WoodenSword"', '"LeatherArmor"')):
+            hardcoded_starters.append(f"{v8_rel}:{idx}")
+
+    starter_dups_removed = (
+        "BASE_STARTER_IDS" not in ps_text
+        and "FALLBACK_DEFAULT_VARIANT_IDS" not in ps_text
+    )
+
+    isolated = (
+        active_v7
+        and v8_defined
+        and not runtime_importers
+        and not datastore_calls
+        and not hardcoded_starters
+        and starter_dups_removed
+    )
+    return {
+        "active_v7": active_v7,
+        "v8_defined": v8_defined,
+        "runtime_importers": runtime_importers,
+        "datastore_calls": datastore_calls,
+        "hardcoded_starters": hardcoded_starters,
+        "starter_dups_removed": starter_dups_removed,
+        "isolated": isolated,
+    }
+
+
 def build_snapshot(skip_rojo: bool = False) -> dict:
     files = collect_files()
     rojo = {"exit_code": 0, "skipped": True} if skip_rojo else run_rojo_build()
@@ -699,6 +758,7 @@ def build_snapshot(skip_rojo: bool = False) -> dict:
         "combat": extract_combat_audit(files),
         "hud": extract_hud_audit(files, remotes["created"]),
         "persistence": extract_persistence_audit(files),
+        "schema_v8_isolation": extract_schema_v8_isolation(files),
         "line_counts": {k: len(v) for k, v in files.items()},
     }
 
@@ -913,6 +973,16 @@ def main() -> int:
         or p["unexpected_loops"]
         or not all(p["invariants"].values())
     ):
+        ok = False
+
+    v8i = snap["schema_v8_isolation"]
+    print(
+        f"Schema v8 isolation: active_v7={v8i['active_v7']}, v8_defined={v8i['v8_defined']}, "
+        f"runtime_importers={len(v8i['runtime_importers'])}, datastore_calls={len(v8i['datastore_calls'])}, "
+        f"hardcoded_starters={len(v8i['hardcoded_starters'])}, starter_dups_removed={v8i['starter_dups_removed']}, "
+        f"isolated={v8i['isolated']}"
+    )
+    if not v8i["isolated"]:
         ok = False
 
     if args.compare:

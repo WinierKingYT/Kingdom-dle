@@ -1082,3 +1082,16 @@
   - **Kalıcı Offline Lune Testleri (`1355/1355` PASS):** Önceki 16 paket (`1310/1310`) + yeni [r20_final_acceptance_tests.luau](../tests/offline/r20_final_acceptance_tests.luau) (**`45/45` PASS**).
   - **Dry-Run, Simülasyon, Rojo & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `r20c_balance_and_perf_sim` exit=0; `default.project.json` + `v05_test.project.json` (`IdleKingdoms_V05_MemoryTest.rbxlx`) `Rojo exit=0`; `cycles=0`, `duplicates=0`, `9/9` bayrak `false`, aktif v7 `update_async=5`, `runtime_importers=0`, `ds_forbidden=0`, `isolated=True`, **`Baseline comparison diffs=0`**.
 - **Sıradaki Aşama:** Kullanıcının `IdleKingdoms_V05_MemoryTest.rbxlx` üzerinde canlı Studio Play (tekli & 2P/8P) ve onaylı `IsolatedDataStoreTest` doğrulamaları + `U01/U04/U06–U26` denge onayı. **R21 başlatılmadı**; `main` (`7212bc7`) ve `v0.3-mechanics-baseline` (`24797e1`) korundu.
+
+---
+
+## 54. V0.5 R21 Özgün, Katmanlı Crownwood Roblox GUI Tasarım Paketi (`development/v0.5`, 2026-12-14)
+
+- **Aktif Şema & Güvenlik İzolasyonu:** `default.project.json`, aktif v7 `HUD/` ve `SchemaMigrations.SCHEMA_VERSION = 7` **dokunulmadan korundu** (`runtime_importers = 0`, `9/9` güvenlik bayrağı `false`, `Baseline comparison diffs = 0`). Açık bulut v7 Studio oturumuna (`placeId: 87777069132474`) dokunulmadı.
+- **Seçilen Sanat Yönü:** 3 özgün konsept (`concept_a_crownwood.png`, `concept_b_royal_cartography.png`, `concept_c_artisan_kingdom.png`) + `hud_mockup_crownwood_1080p.png` karşılaştırılarak **Crownwood — Krallık El İşçiliği** seçildi.
+- **Katmanlı Görsel Varlıklar (`assets/ui/`):** 7 el boyaması sprite sayfası (`Nano Banana`) + `tools/process_ui_assets.py` ile **85 şeffaf RGBA PNG** (paneller, butonlar, 6 nadirlik çerçevesi, 4 çağ arması, 6 kaynak, 16 bina, 16 asker/komut/formasyon, 16 sistem/iksir, 3 çark, 6 portre/ırk arması) + 2 R22 2D stil referans sayfası üretildi ve `assets/ui/manifest.json` ile kaydedildi (`0` uydurma `rbxassetid://`, `LocalSourceReady_NotUploadedToRoblox`).
+- **Crownwood GUI Uygulaması (`v05_test_src/Client/CrownwoodUI/`):** `DesignTokens`, `Theme`, `AssetRegistry`, `Components`, `ScreenStateController`, `CrownwoodApp` ve 8 ekran modülü (`MainHudView`, `VillageAndBuildScreens`, `KeepMergeSkillScreens`, `ArmyAndKingScreens`, `CollectionBookScreen`, `MarketWheelBuffScreens`, `WorldRaidBossDungeonScreens`, `MetaArenaSettingsScreens`) gerçek `V05GameRuntime:BuildClientSnapshot` + `V05TestRemotes` hattına bağlandı.
+- **Doğrulama Sonuçları (Offline / Statik):**
+  - `src/` `101/101`, `tests/` `19/19`, `tools/` `3/3`, `v05_test_src/` `18/18` Luau derlemesi PASS; **18 offline Lune test paketi `1397/1397` PASS** (yeni `r21_gui_system_tests.luau` `42/42` PASS); `IdleKingdoms_V05_MemoryTest.rbxlx` Rojo build `exit=0`; `tools/static_audit.py --compare r20_final_after.json` **`Baseline comparison diffs=0`**.
+  - Canlı Studio ekran görüntüleri, canlı çözünürlük görsel QA (`1366×768`..`2560×1440`) ve Roblox Asset Manager Bulk Import `NotRun` / `RuntimeVerificationPending` olarak kaydedildi.
+- **Sıradaki Aşama:** Kullanıcı onayıyla canlı Studio görsel inceleme & asset yükleme sonrası **R22** (3D modelleme). **R22, mobil deneyim ve R23 başlatılmadı.**

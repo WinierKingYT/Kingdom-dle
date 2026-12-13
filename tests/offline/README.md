@@ -67,7 +67,10 @@ lune run tests/offline/r20a_runtime_integration_tests.luau
 # 18. R20 FINAL Runtime Security (§3 12 fixes), 2P/8P Multiplayer Isolation, Foreign-Action Rejection, Rejoin <=300s, RAM Pruning & Full v7->v8->Runtime->TD01->JSON Round-Trip (45 assertions)
 lune run tests/offline/r20_final_acceptance_tests.luau
 
-# 19. R20-C Offline Analytical Balance & Performance Simulator (Tycoon/Merge pacing, 10k RNG Monte Carlo, 1P-8P tick & dirty-snapshot benchmark, A*, TD01 payload reduction)
+# 19. R21 Crownwood GUI DesignTokens, Theme, AssetRegistry<->manifest.json 1:1 (85 PNGs, 0 fabricated rbxassetid://), 9-Slice bounds, 5 Desktop Breakpoints & ScreenStateController (42 assertions)
+lune run tests/offline/r21_gui_system_tests.luau
+
+# 20. R20-C Offline Analytical Balance & Performance Simulator (Tycoon/Merge pacing, 10k RNG Monte Carlo, 1P-8P tick & dirty-snapshot benchmark, A*, TD01 payload reduction)
 lune run tools/r20c_balance_and_perf_sim.luau
 
 # 20. Offline v1–v7 -> v8 dry-run migration tool over all 13 synthetic fixtures (zero DataStore, zero mutation)

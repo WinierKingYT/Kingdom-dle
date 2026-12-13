@@ -67,3 +67,20 @@
 - R1 gerçek dosya/test eşlemesi ekler. Her ID için test dosyası/komut, fixture seed, sonuç, commit ve ortam yazılır. `NotRun` ile `Pass` ayrılır. O testi S yerine geçmez.
 - P0/P1: veri kaybı, çift ücret/ödül, session çakışması, paid receipt kaybı, cross-world mutasyon, softlock, erişim bypass, savaş izolasyon hatası. Kapatılmadan ilgili özellik üretime açılmaz. P2/P3 açık riskleri kullanıcı kararıyla izlenir.
 - Test backlog eski V0.3 kanıtlarıyla korunur; değişen davranış için önceki PASS artık V0.5 PASS değildir. Studio Play izin verilmediği sürece tüm canlı maddeler `RuntimeVerificationPending`.
+
+---
+
+## R20 FINAL — Ortam Bazlı Kabul Durum Özeti (`A01–A54`, 2026-12-14)
+
+| Aralık | Kapsam | OfflineVerified | Studio (`MemoryTest`) | Multiplayer (2P/8P) | RealDataStore (`IsolatedDataStoreTest`) | ProdGate |
+| --- | --- | --- | --- | --- | --- | --- |
+| `A01–A04` | R3 Persistence, Schema v8, Migration, DurableSettlement, Fencing & Rejoin | **PASS** | `NotRun` | `NotRun` | `NotRun` | `ProductionActivationBlocked` |
+| `A05–A08` | R4 Kale İlerlemesi, Age Kaldırma, Kalıcı Merge | **PASS** | `NotRun` | `NotRun` | `NotRun` | `ProductionActivationBlocked` |
+| `A09–A13` | R5 6-Kaynak Ekonomi, Depo, Pending Overflow, Offline & Gıda Etkisi | **PASS** | `NotRun` | `NotRun` | `NotRun` | `ProductionActivationBlocked` |
+| `A14–A15` | R6 Süreli İnşaat, İşçi Hızlandırma, Offline Tamamlama | **PASS** | `NotRun` | `NotRun` | `NotRun` | `ProductionActivationBlocked` |
+| `A16–A19` | R7 12×12→20×20 Genişleme, Kapasite, NPC Eğitim & Görev Şablonları | **PASS** | `NotRun` | `NotRun` | `NotRun` | `ProductionActivationBlocked` |
+| `A20–A32` | R8–R12 Koleksiyon, Modifiers, Dinamik Dünya/A*/Fog, Fetih, Ordu/Savaş | **PASS** | `NotRun` | `NotRun` | `NotRun` | `ProductionActivationBlocked` |
+| `A33–A53` | R13–R19 Savunma/Raid, Kral/GS, Boss/Hisar, Dungeon, Pazar/Çark/İksir, Meta, Arena | **PASS** | `NotRun` | `NotRun` | `NotRun` | `ProductionActivationBlocked` |
+| `A54` | R20-B/C/D Bütünleşik Runtime Güvenlik, 8P İzolasyon, v7→v8→TD01 Round-Trip | **PASS** | `NotRun` | `NotRun` | `NotRun` | `ProductionActivationBlocked` |
+
+> **Kanıt Ayrımı:** `OfflineVerified = PASS` yalnızca deterministik Lune VM + bellek adaptörü testlerini (`1355/1355` assertion) ve statik/Rojo derlemesini kanıtlar; canlı Roblox Studio Play, `workspace:Raycast`, çok oyunculu ağ/FPS ve gerçek DataStore testleri `NotRun` / `RuntimeVerificationPending` olarak korunur. Detaylar: [R20_FINAL_ACCEPTANCE_REPORT.md](R20_FINAL_ACCEPTANCE_REPORT.md).

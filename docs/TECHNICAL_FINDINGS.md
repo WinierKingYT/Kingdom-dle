@@ -309,3 +309,14 @@
 ### `F05 W6` Garanti Sınırı ve Açık Üretim Engelleri (`ProductionActivationBlocked`)
 - **`F05 W6` Garanti Sınırı:** İlk dayanıklı `UpdateAsync` (intent veya commit) yazılmadan önce gerçekleşen ani RAM çökmesinde kayıpsız garanti verilmez; dayanıklı intent/commit yazıldıktan sonraki kurtarma ve çift-ödül koruması deterministiktir. Canlı DataStore doğrulaması olmadan `F05 W6` üretim kapısı kapalı kalır.
 - **Üretim Aktivasyonu Engelli (`ProductionActivationBlocked`):** Canlı R20-B Studio/DataStore doğrulamaları, onaylanmamış `U01–U26` parametreleri, `F05 W6` canlı kanıtı ve `9/9` güvenlik bayrağı `false` korunmaktadır.
+
+---
+
+### R20 FINAL Güncellemesi (2026-12-14)
+- **Kapatılan Offline Runtime Kusurları (`V05GameRuntime.luau`):**
+  - 12 §3 güvenlik/entegrasyon boşluğu (node bazlı `GatherResource`, gerçek `AssignWorker`, adım kapılı `ExploreMove`, sunucu otoriteli RNG/epoch/dayKey/raid/safeVillage, transient flush, 60 sn TTL yenileme, otomatik zamanlayıcılar, otomatik 2P Arena kaydı, sanitize + dirty-throttled snapshot, izole debug kapısı).
+  - Çok oyunculu yabancı oyuncu sahiplik reddi (`Raid Warn/Start/Resolve`, `BuildExternal Complete`, `Dungeon Complete`).
+  - `migrationHook` → `SchemaV8Migration.MigrateToV8` imza onarımı, `DisconnectPlayer` `ReleaseSession` → `OnPlayerDisconnected` kilit sıralaması, RAM temizliği `.state` alanı onarımı.
+- **Açık Canlı Doğrulama & Denge Riskleri:**
+  - `F05` (canlı Roblox DataStore çökme/timeout penceresi), canlı Studio Play / 2P–8P FPS / `workspace:Raycast` ve `IsolatedDataStoreTest` doğrulamaları `NotRun` / `RuntimeVerificationPending` olarak açıktır.
+  - `U01` vs `U04` gözlemi: Temel M0 Altın depo tavanı `4,000`, Merge 1 ücreti `10,000`'dir (Hazine yükseltmesi gerektirir); tüm `U01/U04/U06–U26` değerleri `PROVISIONAL_UNAPPROVED = true` korunmaktadır.

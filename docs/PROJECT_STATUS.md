@@ -1064,3 +1064,21 @@
   - **Kalıcı Offline Lune Testleri (`1310/1310` PASS):** Önceki 15 paket (`1278/1278` — `durable_settlement` `145`, `r13_r19` `78`) + yeni [r20a_runtime_integration_tests.luau](../tests/offline/r20a_runtime_integration_tests.luau) (**`32/32` PASS** — 15 senaryo + derin `SchemaV8.NormalizeRecord` & JSON round-trip alan eşitliği).
   - **Rojo & Statik Denetim:** `default.project.json` `Rojo exit=0` + `v05_test.project.json` `Rojo exit=0`, `cycles=0`, `duplicates=0`, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r20a_defined=True`, `runtime_importers=0`, `ds_forbidden=0`, `isolated=True`, `Baseline comparison diffs=0`.
 - **Sıradaki Aşama:** Kullanıcı onayıyla **R20-B** (İzole Studio Canlı Play & Çok Oyunculu Doğrulama). **R20-B başlatılmadı.**
+
+---
+
+## 53. V0.5 R20 FINAL — Oynanabilir Prototip, Denge, Performans ve Bütünleşik Kabul (`development/v0.5`, 2026-12-14)
+
+- **Aktif Şema & Güvenlik İzolasyonu:** `default.project.json` ve `SchemaMigrations.SCHEMA_VERSION = 7` **dokunulmadan korundu** (`runtime_importers = 0`, `9/9` güvenlik bayrağı `false`, `Baseline comparison diffs = 0`). Açık bulut v7 Roblox Studio oturumuna (`placeId: 87777069132474`) dokunulmadı; yerel gitignored `IdleKingdoms_V05_MemoryTest.rbxlx` kullanıcı için üretildi.
+- **R20 FINAL Commitleri (`development/v0.5`):**
+  - `831004b` — `fix(runtime): close remaining gameplay integration gaps` (12 §3 güvenlik & entegrasyon sertleştirmesi: node bazlı `GatherResource`, gerçek `AssignWorker`, adım kapılı `ExploreMove`, sunucu otoriteli RNG/epoch/dayKey/raid/safeVillage, transient flush, `JoinOrRejoinPlayer` + 60 sn TTL yenileme, restart-safe `operationId`, otomatik sunucu zamanlayıcıları, otomatik iki oyunculu Arena kaydı, sanitize + dirty-throttled snapshot, izole debug kapısı).
+  - `9131bdc` — `feat(prototype): implement playable isolated studio world` (`V05WorkspaceBuilder.luau`, `V05CameraController.client.luau`, `MemoryTest` vs fail-closed opt-in `IsolatedDataStoreTest` `V05TestBootstrap.server.luau`, 5 sekmeli 16 akışlı `V05PrototypeHUD.client.luau`).
+  - `cdcdf74` — `fix(gameplay): resolve studio and multiplayer regressions` (Raid `Warn`/`Start`, `BuildExternal Complete`, `Dungeon Complete` yabancı oyuncu reddi; `ExpandPlot`/`ClaimPendingReward` bağlantısı; HUD aksiyon/snapshot hizalama; 600 sn RAM temizliği).
+  - `8fb3b42` — `perf(balance): measure and optimize gameplay systems` (`tools/r20c_balance_and_perf_sim.luau`: Kale/Merge temposu, 10.000 çevirme RNG Monte Carlo, 1P–8P offline tick/dirty-snapshot ölçümü, 100× A* `0.197 ms`, `TD01` 180-receipt `14,725 -> 2,164 bayt` %85.3 azalma).
+  - `bb00b01` — `fix(qa): close verified persistence and gameplay blockers` (`V05GameRuntime` `migrationHook` → `MigrateToV8`, `DisconnectPlayer` `ReleaseSession` sıralaması, RAM temizliği `.state` onarımı + [r20_final_acceptance_tests.luau](../tests/offline/r20_final_acceptance_tests.luau) `45/45` PASS).
+  - Son commit — `chore(r20): finalize integrated acceptance and documentation` ([R20_FINAL_ACCEPTANCE_REPORT.md](v0.5/R20_FINAL_ACCEPTANCE_REPORT.md), `ACCEPTANCE_CRITERIA.md`, `PROJECT_STATUS.md`, `TECHNICAL_FINDINGS.md`, `TEST_BACKLOG.md`, `tests/offline/README.md`).
+- **R20 FINAL Doğrulama Sonuçları (Offline / Statik — Canlı Studio/DataStore Değildir):**
+  - **Luau Bayt-Kod Derlemesi (`lune 0.10.5`):** `src/` **`101/101`**, `tests/` **`18/18`**, `tools/` **`3/3`**, `v05_test_src/` **`4/4`** PASS.
+  - **Kalıcı Offline Lune Testleri (`1355/1355` PASS):** Önceki 16 paket (`1310/1310`) + yeni [r20_final_acceptance_tests.luau](../tests/offline/r20_final_acceptance_tests.luau) (**`45/45` PASS**).
+  - **Dry-Run, Simülasyon, Rojo & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `r20c_balance_and_perf_sim` exit=0; `default.project.json` + `v05_test.project.json` (`IdleKingdoms_V05_MemoryTest.rbxlx`) `Rojo exit=0`; `cycles=0`, `duplicates=0`, `9/9` bayrak `false`, aktif v7 `update_async=5`, `runtime_importers=0`, `ds_forbidden=0`, `isolated=True`, **`Baseline comparison diffs=0`**.
+- **Sıradaki Aşama:** Kullanıcının `IdleKingdoms_V05_MemoryTest.rbxlx` üzerinde canlı Studio Play (tekli & 2P/8P) ve onaylı `IsolatedDataStoreTest` doğrulamaları + `U01/U04/U06–U26` denge onayı. **R21 başlatılmadı**; `main` (`7212bc7`) ve `v0.3-mechanics-baseline` (`24797e1`) korundu.

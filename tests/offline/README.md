@@ -64,10 +64,16 @@ lune run tests/offline/r13_r19_part3_tests.luau
 # 17. R20-A Unified V05GameRuntime 15-Scenario Integration, B1-B6, R3.4-F02, TD01 Epoch Rollover, P2-R01 Crash Recovery & Deep SchemaV8 JSON Round-Trip (32 assertions)
 lune run tests/offline/r20a_runtime_integration_tests.luau
 
-# 18. Offline v1–v7 -> v8 dry-run migration tool over all 13 synthetic fixtures (zero DataStore, zero mutation)
+# 18. R20 FINAL Runtime Security (§3 12 fixes), 2P/8P Multiplayer Isolation, Foreign-Action Rejection, Rejoin <=300s, RAM Pruning & Full v7->v8->Runtime->TD01->JSON Round-Trip (45 assertions)
+lune run tests/offline/r20_final_acceptance_tests.luau
+
+# 19. R20-C Offline Analytical Balance & Performance Simulator (Tycoon/Merge pacing, 10k RNG Monte Carlo, 1P-8P tick & dirty-snapshot benchmark, A*, TD01 payload reduction)
+lune run tools/r20c_balance_and_perf_sim.luau
+
+# 20. Offline v1–v7 -> v8 dry-run migration tool over all 13 synthetic fixtures (zero DataStore, zero mutation)
 lune run tools/migrate_v8_dryrun.luau
 
-# 19. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD/Persistence/Schema v8+Migration+DurableSettlement+R4-R20A isolation checks)
+# 21. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD/Persistence/Schema v8+Migration+DurableSettlement+R4-R20A isolation checks)
 python tools/static_audit.py
 ```
 

@@ -730,6 +730,21 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     r12_cfg_rel = "src/ReplicatedStorage/Shared/CombatConfigV05.luau"
     r12_cmb_rel = "src/ServerScriptService/Services/Combat/ArmyCombatServiceV05.luau"
     r12_hud_rel = "src/StarterPlayer/StarterPlayerScripts/HUD/WorldArmyV05PanelHelper.luau"
+    r13_cfg_rel = "src/ReplicatedStorage/Shared/DefenseConfigV05.luau"
+    r13_def_rel = "src/ServerScriptService/Services/Defense/DefenseRaidService.luau"
+    r14_cfg_rel = "src/ReplicatedStorage/Shared/KingConfigV05.luau"
+    r14_kng_rel = "src/ServerScriptService/Services/King/KingServiceV05.luau"
+    r15_cfg_rel = "src/ReplicatedStorage/Shared/WorldEventsConfigV05.luau"
+    r15_evt_rel = "src/ServerScriptService/Services/World/WorldEventsService.luau"
+    r16_cfg_rel = "src/ReplicatedStorage/Shared/DungeonConfigV05.luau"
+    r16_dng_rel = "src/ServerScriptService/Services/Dungeon/DungeonService.luau"
+    r17_cfg_rel = "src/ReplicatedStorage/Shared/MarketWheelConfigV05.luau"
+    r17_mkt_rel = "src/ServerScriptService/Services/Economy/MarketWheelBuffService.luau"
+    r18_cfg_rel = "src/ReplicatedStorage/Shared/ProgressionMetaConfigV05.luau"
+    r18_prg_rel = "src/ServerScriptService/Services/Progression/ProgressionMetaService.luau"
+    r19_cfg_rel = "src/ReplicatedStorage/Shared/ArenaConfigV05.luau"
+    r19_arn_rel = "src/ServerScriptService/Services/Arena/ArenaDuelServiceV05.luau"
+    r19_hud_rel = "src/StarterPlayer/StarterPlayerScripts/HUD/Part3V05PanelHelper.luau"
     ps_rel = "src/ServerScriptService/Services/Persistence/ProfileSanitizer.luau"
     studio_test_files = {
         "src/ServerScriptService/Services/StudioTestSuite.luau",
@@ -764,6 +779,20 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     r11_ter_lines = files.get(r11_ter_rel, [])
     r12_cfg_text = "\n".join(files.get(r12_cfg_rel, []))
     r12_cmb_lines = files.get(r12_cmb_rel, [])
+    r13_cfg_text = "\n".join(files.get(r13_cfg_rel, []))
+    r13_def_lines = files.get(r13_def_rel, [])
+    r14_cfg_text = "\n".join(files.get(r14_cfg_rel, []))
+    r14_kng_lines = files.get(r14_kng_rel, [])
+    r15_cfg_text = "\n".join(files.get(r15_cfg_rel, []))
+    r15_evt_lines = files.get(r15_evt_rel, [])
+    r16_cfg_text = "\n".join(files.get(r16_cfg_rel, []))
+    r16_dng_lines = files.get(r16_dng_rel, [])
+    r17_cfg_text = "\n".join(files.get(r17_cfg_rel, []))
+    r17_mkt_lines = files.get(r17_mkt_rel, [])
+    r18_cfg_text = "\n".join(files.get(r18_cfg_rel, []))
+    r18_prg_lines = files.get(r18_prg_rel, [])
+    r19_cfg_text = "\n".join(files.get(r19_cfg_rel, []))
+    r19_arn_lines = files.get(r19_arn_rel, [])
     ps_text = "\n".join(files.get(ps_rel, []))
 
     active_v7 = "SchemaMigrations.SCHEMA_VERSION = 7" in sm_text
@@ -829,6 +858,24 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         and "PROVISIONAL_UNAPPROVED = true" in r12_cfg_text
         and "ENABLED_IN_PRODUCTION = false" in r12_cfg_text
     )
+    r13_r19_defined = (
+        all(
+            rel in files
+            for rel in (
+                r13_cfg_rel, r13_def_rel, r14_cfg_rel, r14_kng_rel,
+                r15_cfg_rel, r15_evt_rel, r16_cfg_rel, r16_dng_rel,
+                r17_cfg_rel, r17_mkt_rel, r18_cfg_rel, r18_prg_rel,
+                r19_cfg_rel, r19_arn_rel, r19_hud_rel,
+            )
+        )
+        and all(
+            "PROVISIONAL_UNAPPROVED = true" in txt and "ENABLED_IN_PRODUCTION = false" in txt
+            for txt in (
+                r13_cfg_text, r14_cfg_text, r15_cfg_text, r16_cfg_text,
+                r17_cfg_text, r18_cfg_text, r19_cfg_text,
+            )
+        )
+    )
 
     runtime_importers = []
     studio_test_importers = []
@@ -843,6 +890,13 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         r10_cfg_rel, r10_wld_rel,
         r11_cfg_rel, r11_ter_rel,
         r12_cfg_rel, r12_cmb_rel, r12_hud_rel,
+        r13_cfg_rel, r13_def_rel,
+        r14_cfg_rel, r14_kng_rel,
+        r15_cfg_rel, r15_evt_rel,
+        r16_cfg_rel, r16_dng_rel,
+        r17_cfg_rel, r17_mkt_rel,
+        r18_cfg_rel, r18_prg_rel,
+        r19_cfg_rel, r19_arn_rel, r19_hud_rel,
     }
     v8_tokens = (
         "SchemaV8",
@@ -874,6 +928,21 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         "CombatConfigV05",
         "ArmyCombatServiceV05",
         "WorldArmyV05PanelHelper",
+        "DefenseConfigV05",
+        "DefenseRaidService",
+        "KingConfigV05",
+        "KingServiceV05",
+        "WorldEventsConfigV05",
+        "WorldEventsService",
+        "DungeonConfigV05",
+        "DungeonService",
+        "MarketWheelConfigV05",
+        "MarketWheelBuffService",
+        "ProgressionMetaConfigV05",
+        "ProgressionMetaService",
+        "ArenaConfigV05",
+        "ArenaDuelServiceV05",
+        "Part3V05PanelHelper",
     )
     for rel, lines in sorted(files.items()):
         if rel in isolated_v8_all:
@@ -919,6 +988,13 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         (r10_wld_rel, r10_wld_lines),
         (r11_ter_rel, r11_ter_lines),
         (r12_cmb_rel, r12_cmb_lines),
+        (r13_def_rel, r13_def_lines),
+        (r14_kng_rel, r14_kng_lines),
+        (r15_evt_rel, r15_evt_lines),
+        (r16_dng_rel, r16_dng_lines),
+        (r17_mkt_rel, r17_mkt_lines),
+        (r18_prg_rel, r18_prg_lines),
+        (r19_arn_rel, r19_arn_lines),
     ):
         for idx, line in enumerate(lines, 1):
             s = line.strip()
@@ -945,6 +1021,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         and r6_defined
         and r7_defined
         and r8_r12_defined
+        and r13_r19_defined
         and not runtime_importers
         and not datastore_calls
         and not ds_forbidden_bindings
@@ -963,6 +1040,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         "r6_defined": r6_defined,
         "r7_defined": r7_defined,
         "r8_r12_defined": r8_r12_defined,
+        "r13_r19_defined": r13_r19_defined,
         "ds_update_async_count": ds_update_async_count,
         "ds_forbidden_bindings": ds_forbidden_bindings,
         "runtime_importers": runtime_importers,
@@ -1211,7 +1289,7 @@ def main() -> int:
     print(
         f"Schema v8 isolation: active_v7={v8i['active_v7']}, v8_defined={v8i['v8_defined']}, "
         f"mig_defined={v8i['mig_defined']}, ds_defined={v8i['ds_defined']}, sfr_defined={v8i['sfr_defined']}, "
-        f"r8_r12_defined={v8i['r8_r12_defined']}, "
+        f"r8_r12_defined={v8i['r8_r12_defined']}, r13_r19_defined={v8i['r13_r19_defined']}, "
         f"ds_update_async={v8i['ds_update_async_count']}, ds_forbidden={len(v8i['ds_forbidden_bindings'])}, "
         f"runtime_importers={len(v8i['runtime_importers'])}, studio_test_importers={len(v8i['studio_test_importers'])}, "
         f"datastore_calls={len(v8i['datastore_calls'])}, hardcoded_starters={len(v8i['hardcoded_starters'])}, "

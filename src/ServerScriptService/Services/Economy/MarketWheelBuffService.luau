@@ -107,9 +107,10 @@ function MarketWheelBuffService.ExecuteMarketTrade(
 		expectedRevision = req.expectedRevision,
 		expectedGeneration = req.expectedGeneration,
 		now = req.now,
-		spendMap = spendMap,
-		grantMap = grantMap,
-		source = "ResourceMarket:" .. req.side,
+		priceEpoch = req.serverPriceEpoch,
+		expectedPriceEpoch = req.quotedPriceEpoch,
+		giveCost = spendMap,
+		receiveGrant = grantMap,
 	}, deps, coordinator)
 end
 

@@ -282,3 +282,16 @@
 - **`P2-R01` (Çok Oyunculu Toprak/Rejoin Yarı-Commit ve Stale-Session Riski):** R11 toprak sahipliği ve 300 sn rejoin köprüsü tek sunucu içi atomik bellek durumu olarak doğrulanmıştır; canlı Roblox sunucular arası hızlı sunucu geçişi + eş zamanlı DataStore kesintisi altında yarı-commit/bayat oturum yarışları canlı ortamda henüz doğrulanmamıştır (`RuntimeVerificationPending`).
 - **`P2-R02` (R10–R12 Canlı Roblox Fizik, Replikasyon ve FPS):** Offline Lune VM mikro-ölçümleri (`world81`, `astar50`, `mod1000`, `combat500`) yalnızca Lua mantık maliyetini ölçer; canlı Roblox `workspace:Raycast`, `Humanoid` hareketi, 8 oyunculu istemci replikasyonu ve mobil FPS garantisi **değildir**.
 - **Üretim Aktivasyonu Engelli (`ProductionActivationBlocked`):** `SchemaMigrations.SCHEMA_VERSION = 7` ve `9/9` güvenlik bayrağı `false` olarak korunur; `F05 W6`, `R3.3.1-TD01`, `R3.4-F02` ve onaylanmamış `U01–U15` kapanmadan v8 aktivasyonu yapılamaz.
+
+---
+
+## PART 3 (P3-G0 & R13–R19) Teknik Bulguları ve Kapanışlar (`development/v0.5`, 2026-12-13)
+
+### Kapatılan P3-G0 Entegrasyon Bulguları (`OfflineVerified`)
+- **`P3-G0-1` (Yetkili Savaş & Fetih Bağlantısı):** `TerritoryConquestService.ResolveConquest` artık `serverVerified = true` boolean'ını reddeder; yalnızca `ArmyCombatServiceV05.GetAuthoritativeBattleRecord` ve `ProgressionResolver` (+ R9) toprak kapasitesi ile fetih gerçekleştirir.
+- **`P3-G0-2` (Süreli Dış Yapı İnşaatı):** `StartExternalConstruction`/`CompleteExternalConstruction` R5 `CommitAtomicSpend` + inşaat slotu + `ownershipGeneration` ile bağlandı.
+- **`P3-G0-3` (Gerçek SessionFenceRejoin Rejoin Köprüsü):** Salt `sessionId` string kabulü kaldırıldı; `SessionFenceRejoin.CreateRejoinRegistry` + `ValidateSessionAuthority` zorunlu kılındı.
+- **`P3-G0-4` (Dayanıklı Ölüm & Gerçek R7 Otomatik Yenileme):** `ProcessUnitDeath` adapter + fence verildiğinde `operations.rewardReceipts` dedup ile kalıcı silim yapar; `TryPaidAutoReplenish` doğrudan `VillageNpcService.StartTraining` kullanır (yetersiz kaynakta `PendingResources` güvenli bekleme).
+
+### Korunan Açık Riskler ve Üretim Aktivasyon Engelleri (`ProductionActivationBlocked`)
+- **`F05 W6`**, **`R3.3.1-TD01`** (`rewardReceipts` büyüme baskısı — R13–R18 işlemleri dahil), **`R3.4-F02`**, **`P2-R01`** (kalıcı oyuncu harcaması vs geçici dünya sahipliği yarı-commit riski), **`U01–U26`** (tümü `PROVISIONAL_UNAPPROVED = true`, `ENABLED_IN_PRODUCTION = false`), canlı `OrderedDataStore` & `MarketplaceService.ProcessReceipt` kapalı tutumu ve tüm **`RuntimeVerificationPending`** canlı Studio/DataStore maddeleri.

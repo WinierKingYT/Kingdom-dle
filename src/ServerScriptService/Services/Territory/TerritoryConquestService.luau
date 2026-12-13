@@ -347,13 +347,13 @@ function TerritoryConquestService.StartExternalConstruction(
 		if deps.adapter and request.expectedSessionId then
 			local spendRes = deps.EconomyLedgerService.CommitAtomicSpend(deps.adapter, {
 				operationId = operationId,
+				spendKind = "ExternalConstruction:" .. structureType,
 				userId = userId,
 				expectedSessionId = request.expectedSessionId,
 				expectedRevision = request.expectedRevision,
 				expectedGeneration = request.expectedGeneration or record.kingdom.generation or 1,
 				now = now,
-				costMap = def.cost,
-				source = "ExternalConstruction:" .. structureType,
+				cost = def.cost,
 			}, deps, deps.coordinator)
 			if spendRes.status ~= "Committed" then
 				return false, { code = "AtomicSpendFailed", detail = spendRes }

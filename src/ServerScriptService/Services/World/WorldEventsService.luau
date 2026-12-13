@@ -378,7 +378,7 @@ function WorldEventsService.DistributeBossRewards(
 					expectedGeneration = fence.expectedGeneration,
 					now = now,
 					source = "WorldBoss:" .. boss.bossType,
-					grant = {
+					immutableOutcome = {
 						resources = { Gold = goldShare },
 						shards = shardShare,
 					},

@@ -1025,3 +1025,25 @@
   - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r8_r12_defined=True`, `runtime_importers=0`, `ds_forbidden=0`, `isolated=True`, `Baseline comparison diffs=0`.
   - **A20–A32 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`**.
 - **Sıradaki Aşama:** Kullanıcı onayıyla **R13** (Surlar, Kapılar ve Köy Savunması). R13 başlatılmadı; `main` (`7212bc7`) ve `v0.3-mechanics-baseline` (`24797e1`) korundu.
+
+---
+
+## 51. V0.5 PART 3 — P3-G0 ve R13–R19 Birleşik Mekanik Paketi (`development/v0.5`, 2026-12-13)
+
+- **Aktif Şema & Güvenlik İzolasyonu:** `SchemaMigrations.SCHEMA_VERSION = 7` **aktif kayıt formatı olarak korundu**; aktif v7 servisleri veya HUD modülleri değiştirilmedi (`runtime_importers = 0`, `9/9` güvenlik bayrağı `false`, canlı `OrderedDataStore` / `MarketplaceService.ProcessReceipt` KAPALI). Tüm `U16–U26` yapılandırmaları `PROVISIONAL_UNAPPROVED = true`, `ENABLED_IN_PRODUCTION = false` işaretlidir.
+- **Aşama Commitleri (`development/v0.5`):**
+  - **P3-G0 (PART 2 Kritik Kapanış):** `3a646b1` — Yetkili savaş kaydı, ProgressionResolver toprak kapasitesi, süreli dış yapı inşaatı, R3 `SessionFenceRejoin` tabanlı rejoin köprüsü, dayanıklı asker ölümü + gerçek R7 otomatik yenileme, A20–A32 numaralandırma düzeltmesi.
+  - **R13 (Savunma & Raid):** `882c77f` — `DefenseConfigV05.luau`, `DefenseRaidService.luau`.
+  - **R14 (Kral & GS):** `c0398eb` — `KingConfigV05.luau`, `KingServiceV05.luau`.
+  - **R15 (Dünya Bossları & Hisar):** `d82ba94` — `WorldEventsConfigV05.luau`, `WorldEventsService.luau`.
+  - **R16 (Dungeon & Sweep):** `6d1558d` — `DungeonConfigV05.luau`, `DungeonService.luau`.
+  - **R17 (Pazar, Çarklar, Pity, Özel Bina & İksirler):** `94894cc` — `MarketWheelConfigV05.luau`, `MarketWheelBuffService.luau`.
+  - **R18 (Anıt, Başarım, Günlük & Sıralamalar):** `82bd72b` — `ProgressionMetaConfigV05.luau`, `ProgressionMetaService.luau`.
+  - **R19 (Arena, Düello & PART 3 HUD):** `ffc433b` — `ArenaConfigV05.luau`, `ArenaDuelServiceV05.luau`, `Part3V05PanelHelper.luau`.
+  - **Bütünleşik Doğrulama & Dokümantasyon:** [PART3_R13_R19_SPEC.md](v0.5/PART3_R13_R19_SPEC.md), [r13_r19_part3_tests.luau](../tests/offline/r13_r19_part3_tests.luau), `tools/static_audit.py`.
+- **PART 3 Doğrulama Sonuçları (Offline / Statik — Canlı Studio/DataStore Değildir):**
+  - **Luau Bayt-Kod Derlemesi (`lune 0.10.5`):** `src/` **`99/99`**, `tests/` **`16/16`**, `tools/` **`2/2`** PASS.
+  - **Kalıcı Offline Lune Testleri (`1275/1275` PASS):** Önceki 14 paket (`1199/1199`, `r8_r12_part2_tests` P3-G0 ile `116/116`) + yeni [r13_r19_part3_tests.luau](../tests/offline/r13_r19_part3_tests.luau) (**`76/76` PASS** — gerçek public API R4–R19 E2E + `CommitPersistentMerge` + mock adapter yeniden yükleme + `SchemaV8.ValidateRecord` & `NormalizeRecord` PASS).
+  - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r13_r19_defined=True`, `runtime_importers=0`, `ds_forbidden=0`, `isolated=True`, `Baseline comparison diffs=0`.
+  - **A33–A53 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`**.
+- **Sıradaki Aşama:** Kullanıcı onayıyla **R20** (Bütünleşik Canlı QA ve Denge Doğrulaması). **R20 başlatılmadı**; `main` (`7212bc7`) ve `v0.3-mechanics-baseline` (`24797e1`) korundu.

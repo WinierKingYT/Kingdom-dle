@@ -1,8 +1,8 @@
 # Idle Kingdoms V0.5 — Schema v8 Veri Sözleşmesi ve Sahiplik Spesifikasyonu (`SCHEMA_V8_SPECIFICATION.md`)
 
-**Tarih:** 2026-12-13 · **Aşama:** R3.1 (Yalnızca Sözleşme Tanımı — **Henüz Aktif Değil**)  
-**Referans Modül:** [SchemaV8.luau](../../src/ServerScriptService/Services/Persistence/SchemaV8.luau) (`SchemaV8.SCHEMA_VERSION = 8`)  
-**Aktif Çalışma Zamanı Şeması:** `SchemaMigrations.SCHEMA_VERSION = 7` (**değiştirilmedi**; `PlayerStateService`, `SessionLockStore` ve `SchemaMigrations` `SchemaV8`'i `require` etmez).  
+**Tarih:** 2026-12-13 · **Aşama:** R3.1 / **R3.1.1 Güvenlik Kapanışı** / **R3.2 Migrasyon Motoru** (**Henüz Aktif Değil**)  
+**Referans Modüller:** [SchemaV8.luau](../../src/ServerScriptService/Services/Persistence/SchemaV8.luau) (`SCHEMA_VERSION = 8`) · [SchemaV8Migration.luau](../../src/ServerScriptService/Services/Persistence/SchemaV8Migration.luau)  
+**Aktif Çalışma Zamanı Şeması:** `SchemaMigrations.SCHEMA_VERSION = 7` (**değiştirilmedi**; `src/` içinde hiçbir çalışma zamanı dosyası `SchemaV8` veya `SchemaV8Migration` modüllerini `require` etmez).  
 **Politika Sürümü:** `V0.5-R3.1-U02-U03-U05` · **İlgili Belge:** [MIGRATION_POLICY.md](MIGRATION_POLICY.md)
 
 ---
@@ -107,10 +107,11 @@ Her bekleyen ödül kaydı:
 |---|---|---|---|---|---|
 | `NormalResource` | `normal` | Evet (maks `50`) | Yok (`nil`) | `ResetOnMerge` (karışık ise `SplitOnMerge`) | Kota dolunca eski ödül silinmez |
 | `ShardOrCollection` | `normal` | Evet (maks `50`) | Yok (`nil`) | `PreserveOnMerge` | Kota dolunca eski ödül silinmez |
-| `ProtectedMigrationCompensation` | `normal` | Evet (maks `50`, tahliye muaf) | Yok (`nil`) | `PreserveOnMerge` | Tahliyeden muaf (`exemptFromEviction = true`) |
+| `ProtectedMigrationCompensation` | `normal` | **Hayır (50 normal kotasından muaf)** | Yok (`nil`) | `PreserveOnMerge` | Tahliyeden ve 50 kotasından muaf (`exemptFromEviction = true`) |
 | `PaidEntitlement` | `paid` | **Hayır (ayrı kanal)** | Yok (`nil`) | `PreserveOnMerge` | Asla normal kotadan etkilenmez veya düşmez |
 
-- **Kısmi Teslimat:** `rewardId` kısmi teslimatta değişmez; `0 <= remaining <= items` değişmezi `ValidateRecord` ile doğrulanır.
+- **Kısmi Teslimat & `deliveryState` (`R3.1-F04`):** `rewardId` kısmi teslimatta değişmez ve hem `normal` hem `paid` kanalları boyunca tekildir (`DUPLICATE_REWARD_ID`). `remaining`, `items` içinde tanımlı olmayan hiçbir kaynak/shard/koleksiyon/hak içeremez (`REMAINING_UNDECLARED_GRANT`); `0 <= remaining <= items` ve açık `deliveryState` (`Unclaimed | PartiallyDelivered | FullyDelivered`) tutarlılığı `ValidateRecord` ile doğrulanır.
+- **Fail-Closed Güvenlik Garantileri (`R3.1-F01`–`F03`):** Karantina boyut aşımı (`QuarantineLimitExceeded`), çakışan karantina anahtarı (`QuarantineKeyCollision`), önceden kesilmiş kayıt (`QuarantinePreviouslyTruncated`), eksik zorunlu bölüm/kritik alan (`MissingMandatorySection` / `MissingCriticalField`) ve iç içe alt tablolardaki bilinmeyen anahtarlar fail-closed ve kayıpsız olarak yönetilir; eski koordinatsız binalar sahte koordinat üretilmeden `pendingPlacement = true` olarak korunur.
 - **Karışık Ödüller (`SplitOnMerge`):** Aynı ödülde hem normal kaynak (`items.resources`) hem korumalı Shard/koleksiyon (`items.shards` / `collectionIds` / `entitlements`) varsa `ClassifyPendingReward` `mergePolicy = "SplitOnMerge"` döner; Merge yalnızca `normalResetKeys = { "resources" }` kısmını sıfırlayabilir, `protectedPreserveKeys` aynı `rewardId` ile korunur.
 
 ---

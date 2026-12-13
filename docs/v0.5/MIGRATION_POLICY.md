@@ -1,7 +1,7 @@
 # Idle Kingdoms V0.5 — Onaylanan Migrasyon, Merge ve Bekleyen Ödül Politikası (`MIGRATION_POLICY.md`)
 
 **Tarih:** 2026-12-13 · **Politika Sürümü:** `V0.5-R3.1-U02-U03-U05`  
-**Durum:** Aşağıdaki **13 kararın tamamı kullanıcı tarafından onaylanmıştır.** R3.1'de veri sözleşmesi ve dokümantasyon kilitlenmiştir; gerçek `v1..v7 → v8` dönüşüm kodu **R3.2** aşamasında uygulanacaktır.
+**Durum:** 13 kararın tamamı kullanıcı tarafından onaylanmıştır. **R3.1.1 güvenlik kapanışı (`R3.1-F01..F04`)** ve **R3.2 deterministik `v1..v7 → v8` migrasyon motoru** ([SchemaV8Migration.luau](../../src/ServerScriptService/Services/Persistence/SchemaV8Migration.luau), [migrate_v8_dryrun.luau](../../tools/migrate_v8_dryrun.luau), [schema_v8_migration_tests.luau](../../tests/offline/schema_v8_migration_tests.luau)) offline düzeyde tamamlanmıştır. **Aktif çalışma zamanı şeması hâlâ `SCHEMA_VERSION = 7`'dir.**
 
 > **Düzeltme Notu:** R3.0 raporundaki `U02/U03/U05` etiket karışıklığı ve hatalı Keep varyant isimleri (`StoneKeep`/`RoyalCastle`) düzeltilmiştir. Gerçek V0.3 `ContentCatalog.KEEP_VARIANTS` kimlikleri **`Standard`**, **`Economy`** ve **`Military`** şeklindedir.
 
@@ -80,10 +80,12 @@ R3.2 migrasyon motoru her dönüştürülen fixture/kayıt için aşağıdaki sa
 
 ---
 
-## 5. R3.2 Planlanan Migrasyon Test Matrisi (Henüz Kodlanmadı)
+## 5. R3.2 Uygulanan Migrasyon Test Matrisi & R3.3 Bağımlılıkları
 
-1. **13 Mevcut `v1..v7` Fixture Kuru Çalışması:** `tests/offline/fixtures/schema_v1_v7_fixtures.luau` içindeki tüm v1–v7 kayıtlarının sıfır kayıpla (`unaccountedLossCount == 0`) v8'e dönüşümü.
-2. **İdempotence:** `MigrateToV8(MigrateToV8(rec)) == MigrateToV8(rec)` (kararlı `kingdomId`, çift iade veya çift çıktı yok).
-3. **`U02` Edge-Case Testleri:** `Age 1/2/3`, `IronOre = 0, 1, 2, 3, 4, 7` (`ceil(n/3)`), çoklu `IronSmelter`, `inputsConsumed` + `OutputPending` + önceden teslim edilmiş `lastDeliveredJobId` (çift teslim yok), `SmeltingEfficiency Lv.1..5` + `SmelterCapacity Lv.1..2` tam iade toplamı, `Standard`/`Economy`/`Military` sahiplik/aktif seçim korunumu, `BattleTower` 5 kat + `firstClears` korunumu.
-4. **Gelecek Sürüm & Bozuk Kayıt Reddi:** `v9`, `v99` ve non-table kayıtların reddi; mevcut kaydın üzerine yazılmaması.
-5. **Bilinmeyen Alan & Koleksiyon Karantinası:** Ham bilinmeyen alanların kayıplı sanitizasyon öncesi `legacyMeta.unmappedFields` / `unknownCollectionIds` içine alınması.
+- **Offline Dry-Run (`lune run tools/migrate_v8_dryrun.luau`):** `total=13`, `migrated_ok=10` (tüm v1–v7 geçerli fixture'larda `unaccountedLossCount = 0`, `idem = PASS`), `expected_rejected=3` (`corrupt_non_table`, `v7_corrupt_and_missing_fields`, `v99_unsupported_future`), `unexpected_failures=0`.
+- **Offline Migrasyon Test Paketi (`lune run tests/offline/schema_v8_migration_tests.luau`):** `114/114 PASS` — gerçek `SkillService.GetCost` çapraz doğrulaması (`SmeltingEfficiency Lv.5 = 750S+75I+600G`, `SmelterCapacity Lv.2 = 300W+300S+30I`), tüm üretim durumları + aynı `jobId` farklı `jobSeq`, karantina taşma reddi, gerçek `unaccountedLossCount` negatif testi.
+- **R3.3 Ödül & Makbuz Defteri Bağımlılıkları (`F05` için):**
+  1. Tek oyuncu mutasyon sıralayıcısı (`SavePlayer` / `CommitTransition` / `CommitDurableReward` / `CommitArenaResult` / `CommitPurchaseReceipt`).
+  2. `operations.rewardReceipts` / `duelReceipts` / `purchaseReceipts` büyüme bütçesi, arşivleme/sıkıştırma ve `UpdateAsync` atomik yazım sınırları.
+  3. `pendingRewards.normal` (50 kota) + `ProtectedMigrationCompensation` (kotadan muaf) + `pendingRewards.paid` için dayanıklı kısmi teslim & yer ayırma motoru.
+  4. Eski v7 bounded ring'den aktarılan `historicalBoundedRingOnly = true` makbuzların sınırlı kapsamının korunması (tüm tarihsel işlemlerin bilindiği varsayılmaz).

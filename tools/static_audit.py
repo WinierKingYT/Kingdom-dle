@@ -687,37 +687,46 @@ def extract_persistence_audit(files: dict[str, list[str]]) -> dict:
 def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     sm_rel = "src/ServerScriptService/Services/Persistence/SchemaMigrations.luau"
     v8_rel = "src/ServerScriptService/Services/Persistence/SchemaV8.luau"
+    mig_rel = "src/ServerScriptService/Services/Persistence/SchemaV8Migration.luau"
     ps_rel = "src/ServerScriptService/Services/Persistence/ProfileSanitizer.luau"
 
     sm_text = "\n".join(files.get(sm_rel, []))
     v8_lines = files.get(v8_rel, [])
     v8_text = "\n".join(v8_lines)
+    mig_lines = files.get(mig_rel, [])
+    mig_text = "\n".join(mig_lines)
     ps_text = "\n".join(files.get(ps_rel, []))
 
     active_v7 = "SchemaMigrations.SCHEMA_VERSION = 7" in sm_text
     v8_defined = v8_rel in files and "SchemaV8.SCHEMA_VERSION = 8" in v8_text
+    mig_defined = mig_rel in files and "SchemaV8Migration.TARGET_SCHEMA_VERSION = 8" in mig_text
 
     runtime_importers = []
     for rel, lines in sorted(files.items()):
-        if rel == v8_rel:
+        if rel in (v8_rel, mig_rel):
             continue
         for idx, line in enumerate(lines, 1):
             s = line.strip()
             if s.startswith("--"):
                 continue
-            if "require(" in s and "SchemaV8" in s:
+            if "require(" in s and ("SchemaV8" in s or "SchemaV8Migration" in s):
                 runtime_importers.append(f"{rel}:{idx}")
 
     datastore_calls = []
     hardcoded_starters = []
-    for idx, line in enumerate(v8_lines, 1):
-        s = line.strip()
-        if s.startswith("--"):
-            continue
-        if any(tok in s for tok in ("DataStoreService", ":UpdateAsync(", ":GetAsync(", ":SetAsync(")):
-            datastore_calls.append(f"{v8_rel}:{idx}")
-        if any(tok in s for tok in ('"StandardArcher"', '"StandardMage"', '"WoodenSword"', '"LeatherArmor"')):
-            hardcoded_starters.append(f"{v8_rel}:{idx}")
+    nondeterministic_mig_calls = []
+    for rel, lines in ((v8_rel, v8_lines), (mig_rel, mig_lines)):
+        for idx, line in enumerate(lines, 1):
+            s = line.strip()
+            if s.startswith("--"):
+                continue
+            if any(tok in s for tok in ("DataStoreService", ":UpdateAsync(", ":GetAsync(", ":SetAsync(")):
+                datastore_calls.append(f"{rel}:{idx}")
+            if any(tok in s for tok in ('"StandardArcher"', '"StandardMage"', '"WoodenSword"', '"LeatherArmor"')):
+                if rel == v8_rel:
+                    hardcoded_starters.append(f"{rel}:{idx}")
+            if rel == mig_rel and any(tok in s for tok in ("os.time(", "GenerateGUID(")):
+                nondeterministic_mig_calls.append(f"{rel}:{idx}")
 
     starter_dups_removed = (
         "BASE_STARTER_IDS" not in ps_text
@@ -727,17 +736,21 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     isolated = (
         active_v7
         and v8_defined
+        and mig_defined
         and not runtime_importers
         and not datastore_calls
         and not hardcoded_starters
+        and not nondeterministic_mig_calls
         and starter_dups_removed
     )
     return {
         "active_v7": active_v7,
         "v8_defined": v8_defined,
+        "mig_defined": mig_defined,
         "runtime_importers": runtime_importers,
         "datastore_calls": datastore_calls,
         "hardcoded_starters": hardcoded_starters,
+        "nondeterministic_mig_calls": nondeterministic_mig_calls,
         "starter_dups_removed": starter_dups_removed,
         "isolated": isolated,
     }
@@ -978,8 +991,9 @@ def main() -> int:
     v8i = snap["schema_v8_isolation"]
     print(
         f"Schema v8 isolation: active_v7={v8i['active_v7']}, v8_defined={v8i['v8_defined']}, "
-        f"runtime_importers={len(v8i['runtime_importers'])}, datastore_calls={len(v8i['datastore_calls'])}, "
-        f"hardcoded_starters={len(v8i['hardcoded_starters'])}, starter_dups_removed={v8i['starter_dups_removed']}, "
+        f"mig_defined={v8i['mig_defined']}, runtime_importers={len(v8i['runtime_importers'])}, "
+        f"datastore_calls={len(v8i['datastore_calls'])}, hardcoded_starters={len(v8i['hardcoded_starters'])}, "
+        f"nondet_mig={len(v8i['nondeterministic_mig_calls'])}, starter_dups_removed={v8i['starter_dups_removed']}, "
         f"isolated={v8i['isolated']}"
     )
     if not v8i["isolated"]:

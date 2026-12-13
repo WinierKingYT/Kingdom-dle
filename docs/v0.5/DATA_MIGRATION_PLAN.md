@@ -1,6 +1,6 @@
 # V0.5 — Veri migrasyonu ve kayıt güvenliği planı
 
-**Durum:** R1 teknik denetimi (`20ffe1e`), R3.0 profil güvenliği (`17548ed`) ve **R3.1 Schema v8 veri sözleşmesi + onaylı `U02/U03/U05` politikaları** tamamlanmıştır ([SCHEMA_V8_SPECIFICATION.md](SCHEMA_V8_SPECIFICATION.md), [MIGRATION_POLICY.md](MIGRATION_POLICY.md)). **Aktif çalışma zamanı şeması hâlâ `SCHEMA_VERSION = 7`'dir**; gerçek `v1..v7 → v8` dönüşümü R3.2'de, dayanıklı ödül/makbuz katmanı (`F05`) R3.3'te uygulanacaktır.
+**Durum:** R1 teknik denetimi (`20ffe1e`), R3.0 profil güvenliği (`17548ed`), R3.1 Schema v8 sözleşmesi (`1286f7c`), **R3.1.1 güvenlik kapanışı (`9130e40`, `R3.1-F01..F04`)** ve **R3.2 deterministik `v1..v7 → v8` migrasyon motoru + dry-run aracı** offline düzeyde tamamlanmıştır ([SCHEMA_V8_SPECIFICATION.md](SCHEMA_V8_SPECIFICATION.md), [MIGRATION_POLICY.md](MIGRATION_POLICY.md)). **Aktif çalışma zamanı şeması hâlâ `SCHEMA_VERSION = 7`'dir**; dayanıklı ödül/makbuz katmanı (`F05`) R3.3'te, cross-server fencing R3.4'te uygulanacaktır.
 
 ## 1. Hedef mantıksal kayıt
 

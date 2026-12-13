@@ -1,6 +1,6 @@
 # Idle Kingdoms V0.5 — R2 & R3 Ayrıntılı Uygulama Planı (`R2_R3_IMPLEMENTATION_PLAN.md`)
 
-**Tarih:** 2026-12-13 · **Durum:** Faz R2 (`R2.0`–`R2.3`) ve Faz R3 `R3.0` (`17548ed`) + **`R3.1` (Schema v8 Veri Sözleşmesi)** offline/statik düzeyde tamamlandı; `U02/U03/U05` 13 politika kararı onaylandı (`R3.2` kullanıcı onayı bekler; aktif şema hâlâ `SCHEMA_VERSION = 7`).  
+**Tarih:** 2026-12-13 · **Durum:** Faz R2 (`R2.0`–`R2.3`) ve Faz R3 `R3.0` (`17548ed`) + `R3.1` (`1286f7c`) + **`R3.1.1` (`9130e40`, `R3.1-F01..F04`)** + **`R3.2` (Migrasyon Motoru & Dry-Run)** offline/statik düzeyde tamamlandı (`R3.3` kullanıcı onayı bekler; aktif şema hâlâ `SCHEMA_VERSION = 7`, `F05` açık).  
 **Referans:** `v0.3-mechanics-baseline` (`24797e1`) · Freeze (`7212bc7`) · **Geliştirme Dalı:** `development/v0.5`.
 
 ---
@@ -94,8 +94,9 @@
   - **`legacyMeta` / `quarantine`:** Eski `v03Age`, `v03IronOre`, `v03Smelters`, `v03PendingOutputs`, `v03HighestTowerFloor`, `v03EncounterFirstClears`, bilinmeyen içerik ID'leri — **sıfır veri kaybı** garantisiyle saklanır.
 - **Bağımlılık Notu (`REVISION_ROADMAP.md`):** `constructionJobs`, `trainingJobs`, `assignmentTemplates`, `pendingRewards`, `purchaseReceipts` alanlarının R3'te tanımlanması R6/R7/R17/R23'te gereksiz şema sürüm artışını (`schema churn`) önler.
 
-### R3.2 — Deterministik & İdempotent `v1..v7 → v8` Migrasyon Motoru
-- **Kapsam:** `Services/Persistence/SchemaMigrations.luau`:
+### R3.2 — Deterministik & İdempotent `v1..v7 → v8` Migrasyon Motoru — **TAMAMLANDI (İzole, Aktif Şema Hâlâ v7)**
+- **Uygulanan Varlıklar:** [SchemaV8Migration.luau](../src/ServerScriptService/Services/Persistence/SchemaV8Migration.luau) (`MigrateToV8`, `BuildMigrationManifest`, `ValidateMigrationResult`, `ComputeCanonicalChecksum`), [migrate_v8_dryrun.luau](../tools/migrate_v8_dryrun.luau) (`total=13, migrated_ok=10, expected_rejected=3, unexpected_failures=0`) ve [schema_v8_migration_tests.luau](../tests/offline/schema_v8_migration_tests.luau) (`114/114` PASS).
+- **Kapsam:** `Services/Persistence/SchemaMigrations.luau` (`SCHEMA_VERSION = 7` korundu; R3.2 izole `SchemaV8Migration.luau` üzerinden yürütüldü):
   - Zincir: `v1 → v2 → ... → v7 → v8`.
   - İdempotence: `migrate(migrate(x)) == migrate(x)` (uydurma rastgele GUID yerine deterministik/korunmuş ID üretimi; yeni `kingdomId` yalnız eksikse tek sefer üretilir).
   - Gelecek sürüm koruması: `schemaVersion > 8` kesinlikle reddedilir, mevcut kayıt üzerine yazılmaz.

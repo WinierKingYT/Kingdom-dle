@@ -1,6 +1,6 @@
 -- tests/offline/durable_settlement_tests.luau
--- R3.3-J: Offline DurableSettlement, MutationCoordinator, receipt ledger, pending-reward claim,
--- crash/timeout/reconciliation, concurrency, multi-player partial settlement, and v7 future-schema guard tests.
+-- R3.3 / R3.3.1: Offline DurableSettlement, MutationCoordinator, receipt ledger, pending-reward claim,
+-- crash/timeout/reconciliation, strict fencing, RAM sync gate, storage cap, and v7 future-schema guard tests.
 -- Loads REAL production SchemaV8, DurableSettlement, and SessionLockStore in Lune Luau VM.
 -- NOTE: In-memory DataStore adapter tests verify logic & contracts offline; they are NOT a live Roblox DataStore guarantee.
 -- Usage: lune run tests/offline/durable_settlement_tests.luau
@@ -68,24 +68,31 @@ local DurableSettlement = loadModule("src/ServerScriptService/Services/Persisten
 local SessionLockStore = loadModule("src/ServerScriptService/Services/Persistence/SessionLockStore.luau")
 
 -- ============================================================================
--- In-Memory DataStore Adapter with Fault Injection & CAS Retry Simulation
+-- In-Memory DataStore Adapter with Fault Injection, Stale Cache & CAS Retry
 -- ============================================================================
 
 local function createMemoryAdapter()
 	local store: { [string]: any } = {}
+	local staleGetCache: { [string]: any } = {}
 	local adapter = {
 		store = store,
 		updateCalls = 0,
 		getCalls = 0,
-		failNextPreWrite = nil :: string?,
-		failNextPostWriteTimeout = nil :: string?,
+		failNextPreWrite = nil :: any?,
+		failNextPostWriteError = nil :: any?,
 		failNextReadTimeout = nil :: string?,
 		retryTransformOnce = false,
 		onBeforeUpdate = nil :: ((string) -> ())?,
 	}
 
 	function adapter:Seed(userId: number, record: any)
-		store[DurableSettlement.GetPlayerKey(userId)] = deepCopy(record)
+		local key = DurableSettlement.GetPlayerKey(userId)
+		store[key] = deepCopy(record)
+		staleGetCache[key] = deepCopy(record)
+	end
+
+	function adapter:SeedStaleGetCache(userId: number, staleRecord: any)
+		staleGetCache[DurableSettlement.GetPlayerKey(userId)] = deepCopy(staleRecord)
 	end
 
 	function adapter:Peek(userId: number): any
@@ -99,7 +106,8 @@ local function createMemoryAdapter()
 			adapter.failNextReadTimeout = nil
 			error(err)
 		end
-		return deepCopy(store[key])
+		-- Intentionally returns staleGetCache if populated to prove GetAsync cannot be trusted for reconciliation
+		return deepCopy(staleGetCache[key] or store[key])
 	end
 
 	function adapter:UpdateAsync(key: string, transformFn: (any) -> any?): any
@@ -107,7 +115,7 @@ local function createMemoryAdapter()
 		if adapter.onBeforeUpdate then
 			adapter.onBeforeUpdate(key)
 		end
-		if adapter.failNextPreWrite then
+		if adapter.failNextPreWrite ~= nil then
 			local err = adapter.failNextPreWrite
 			adapter.failNextPreWrite = nil
 			error(err)
@@ -115,7 +123,6 @@ local function createMemoryAdapter()
 
 		if adapter.retryTransformOnce then
 			adapter.retryTransformOnce = false
-			-- Simulate DataStore CAS retry: invoke transform once on current snapshot, discard, then invoke again
 			local _firstAttempt = transformFn(deepCopy(store[key]))
 		end
 
@@ -124,9 +131,9 @@ local function createMemoryAdapter()
 			store[key] = deepCopy(result)
 		end
 
-		if adapter.failNextPostWriteTimeout then
-			local err = adapter.failNextPostWriteTimeout
-			adapter.failNextPostWriteTimeout = nil
+		if adapter.failNextPostWriteError ~= nil then
+			local err = adapter.failNextPostWriteError
+			adapter.failNextPostWriteError = nil
 			error(err)
 		end
 
@@ -136,15 +143,19 @@ local function createMemoryAdapter()
 	return adapter
 end
 
-local function makeV8Record(userId: number, sessionId: string?, rev: number?): any
+local function makeV8Record(userId: number, sessionId: string?, rev: number?, lockExpiresAt: number?): any
 	local rec = SchemaV8.CreateDefaultRecord({
 		kingdomId = "K_" .. tostring(userId),
 		starterCollection = { StandardInfantry = true, StandardArcher = true },
 	})
 	rec.operations.sessionFence.sessionId = sessionId or ("S_" .. tostring(userId))
-	rec.operations.sessionFence.sessionLockExpiresAt = 9999999999
+	rec.operations.sessionFence.sessionLockExpiresAt = lockExpiresAt or 9999999999
 	rec.operations.saveRevision = rev or 1
 	return rec
+end
+
+local function okRamSync(_authRec: any, _status: string): boolean
+	return true
 end
 
 -- ============================================================================
@@ -166,6 +177,7 @@ do
 		expectedSessionId = "S1",
 		expectedRevision = 1,
 		expectedGeneration = 1,
+		now = 1000,
 		createdAt = 1000,
 		epoch = 1,
 		immutableOutcome = {
@@ -189,8 +201,8 @@ do
 	local validAfter, errsAfter = SchemaV8.ValidateRecord(stored)
 	check("01_atomic_record_valid_v8", validAfter == true, errsAfter[1] and errsAfter[1].detail)
 
-	-- [2] Pre-write crash / definitive error -> zero mutation, zero receipt
-	adapter.failNextPreWrite = "ValidationReject: simulated pre-write error"
+	-- [2] Explicit pre-write definitive rejection -> DefinitiveFailure, zero mutation, zero receipt
+	adapter.failNextPreWrite = { definitivePreWrite = true, message = "LocalPreWriteReject" }
 	local res2 = DurableSettlement.CommitDurableReward(adapter, {
 		operationId = "Reward:PreFail:2",
 		operationKind = "DurableReward",
@@ -198,6 +210,8 @@ do
 		source = "Encounter:Floor2",
 		expectedSessionId = "S1",
 		expectedRevision = 2,
+		expectedGeneration = 1,
+		now = 1010,
 		createdAt = 1010,
 		immutableOutcome = { resources = { Gold = 500 }, shards = 50 },
 	}, coord)
@@ -205,8 +219,8 @@ do
 	local afterFail = adapter:Peek(uid)
 	check("02_prewrite_zero_mutation", afterFail.kingdom.resources.Gold == 250 and afterFail.profile.shards == 15 and afterFail.operations.rewardReceipts["Reward:PreFail:2"] == nil)
 
-	-- [3] Post-write timeout -> Unknown, blocks new mutations until reconciled, reconciles to Committed without double grant
-	adapter.failNextPostWriteTimeout = "PostWriteTimeout: simulated RPC timeout after write"
+	-- [3] Post-write timeout -> Unknown, blocks new mutations until reconciled + RAM synced, reconciles to Committed without double grant
+	adapter.failNextPostWriteError = "PostWriteTimeout: simulated RPC timeout after write"
 	local req3 = {
 		operationId = "Reward:PostTimeout:3",
 		operationKind = "DurableReward",
@@ -214,6 +228,8 @@ do
 		source = "Encounter:Floor2",
 		expectedSessionId = "S1",
 		expectedRevision = 2,
+		expectedGeneration = 1,
+		now = 1020,
 		createdAt = 1020,
 		immutableOutcome = { resources = { Gold = 300 }, shards = 20 },
 	}
@@ -229,6 +245,8 @@ do
 		source = "Encounter:Floor3",
 		expectedSessionId = "S1",
 		expectedRevision = 3,
+		expectedGeneration = 1,
+		now = 1025,
 		createdAt = 1025,
 		immutableOutcome = { resources = { Wood = 10 } },
 	}, coord)
@@ -238,13 +256,16 @@ do
 	local rec3 = DurableSettlement.ReconcileOperation(adapter, {
 		userId = uid,
 		operationId = "Reward:PostTimeout:3",
+		operationKind = "DurableReward",
 		expectedFingerprint = fp3,
+		minExpectedRevision = 2,
+		applyRamSync = okRamSync,
 	}, coord)
-	check("03_reconcile_confirms_committed", rec3.status == "Committed" and rec3.wasAlreadyCommitted == true and rec3.newRevision == 3)
+	check("03_reconcile_confirms_committed", rec3.status == "Committed" and rec3.wasAlreadyCommitted == true and rec3.ramSynced == true and rec3.newRevision == 3)
 	check("03_unknown_cleared_after_reconcile", coord:IsUnknownBlocked(uid) == false)
 	check("03_no_double_grant_on_post_timeout", adapter:Peek(uid).kingdom.resources.Gold == 550 and adapter:Peek(uid).profile.shards == 35)
 
-	-- [4] Unknown when write actually did NOT persist -> Reconcile returns NotCommitted, clears Unknown, same operationId retry succeeds
+	-- [4] Unknown when write actually did NOT persist -> Reconcile returns NotCommitted, clears Unknown after RAM sync, same operationId retry succeeds
 	adapter.failNextPreWrite = "NetworkTimeout: connection dropped before write"
 	local req4 = {
 		operationId = "Reward:NotWrittenTimeout:4",
@@ -253,13 +274,21 @@ do
 		source = "WorldBoss:B1",
 		expectedSessionId = "S1",
 		expectedRevision = 3,
+		expectedGeneration = 1,
+		now = 1030,
 		createdAt = 1030,
 		immutableOutcome = { resources = { Iron = 40 }, shards = 5 },
 	}
 	local res4 = DurableSettlement.CommitDurableReward(adapter, req4, coord)
 	check("04_network_timeout_returns_unknown", res4.status == "Unknown")
-	local rec4 = DurableSettlement.ReconcileOperation(adapter, { userId = uid, operationId = req4.operationId }, coord)
-	check("04_reconcile_reports_not_committed", rec4.status == "NotCommitted" and rec4.wasAlreadyCommitted == false)
+	local rec4 = DurableSettlement.ReconcileOperation(adapter, {
+		userId = uid,
+		operationId = req4.operationId,
+		operationKind = "DurableReward",
+		minExpectedRevision = 3,
+		applyRamSync = okRamSync,
+	}, coord)
+	check("04_reconcile_reports_not_committed", rec4.status == "NotCommitted" and rec4.wasAlreadyCommitted == false and rec4.ramSynced == true)
 	check("04_unknown_cleared_for_retry", coord:IsUnknownBlocked(uid) == false)
 	local retry4 = DurableSettlement.CommitDurableReward(adapter, req4, coord)
 	check("04_same_id_retry_succeeds", retry4.status == "Committed" and retry4.isDuplicate == false and adapter:Peek(uid).kingdom.resources.Iron == 40)
@@ -273,6 +302,8 @@ do
 		source = "Encounter:Floor3",
 		expectedSessionId = "S1",
 		expectedRevision = 4,
+		expectedGeneration = 1,
+		now = 1040,
 		createdAt = 1040,
 		immutableOutcome = { resources = { Stone = 75 }, shards = 10 },
 	}, coord)
@@ -286,21 +317,22 @@ do
 		source = "WorldBoss:Spawn99",
 		expectedSessionId = "S1",
 		expectedRevision = 5,
+		expectedGeneration = 1,
+		now = 1050,
 		createdAt = 1050,
 		immutableOutcome = { resources = { Food = 120 }, shards = 8 },
 	}, coord)
 	check("06_intent_persisted", intentRes.status == "Committed" and adapter:Peek(uid).operations.pendingIntents["Reward:IntentRecover:6"] ~= nil)
 
-	-- Simulate server restart -> new coordinator, recover pending intents
 	local newCoord = DurableSettlement.CreateCoordinator()
-	local recov = DurableSettlement.RecoverPendingIntents(adapter, uid, { sessionId = "S1", expectedGeneration = 1 }, newCoord)
-	check("06_intent_recovered", #recov.recovered == 1 and recov.recovered[1] == "Reward:IntentRecover:6")
+	local recov = DurableSettlement.RecoverPendingIntents(adapter, uid, { sessionId = "S1", expectedGeneration = 1, now = 1060 }, newCoord)
+	check("06_intent_recovered", #recov.recovered == 1 and recov.recovered[1] == "Reward:IntentRecover:6" and recov.haltedOnUnknown == false)
 	local afterRecov = adapter:Peek(uid)
 	check("06_intent_applied_and_cleared", afterRecov.kingdom.resources.Food == 120 and afterRecov.profile.shards == 58 and afterRecov.operations.pendingIntents["Reward:IntentRecover:6"] == nil and afterRecov.operations.rewardReceipts["Reward:IntentRecover:6"] ~= nil)
 end
 
 -- ============================================================================
--- 7..11: Dedup, Content Mismatch, 32+ Duel Isolation, Cap Blocking, Safe Compaction
+-- 7..11: Dedup, Content Mismatch, 35+ Duel Isolation, Cap Blocking, Disabled Compaction
 -- ============================================================================
 
 do
@@ -318,6 +350,8 @@ do
 		source = "Encounter:F1",
 		expectedSessionId = "S2",
 		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 2000,
 		createdAt = 2000,
 		epoch = 1,
 		immutableOutcome = { resources = { Gold = 100 }, shards = 5 },
@@ -349,6 +383,8 @@ do
 			result = "Win",
 			expectedSessionId = "S2",
 			expectedRevision = curRev,
+			expectedGeneration = 1,
+			now = 2000 + i,
 			createdAt = 2000 + i,
 			epoch = 1,
 		})
@@ -375,6 +411,8 @@ do
 			source = "Encounter:F1",
 			expectedSessionId = "S2",
 			expectedRevision = curRev,
+			expectedGeneration = 1,
+			now = 2100 + idx,
 			createdAt = 2100 + idx,
 			epoch = 1,
 			immutableOutcome = { resources = { Wood = 10 } },
@@ -389,6 +427,8 @@ do
 		source = "Encounter:F1",
 		expectedSessionId = "S2",
 		expectedRevision = curRev,
+		expectedGeneration = 1,
+		now = 2110,
 		createdAt = 2110,
 		epoch = 2,
 		immutableOutcome = { resources = { Wood = 99 } },
@@ -396,7 +436,8 @@ do
 	check("10_cap_blocks_instead_of_evicting", capBlocked.status == "DefinitiveFailure" and string.find(tostring(capBlocked.reason), "ReceiptLedgerCapReached", 1, true) ~= nil)
 	check("10_oldest_receipt_not_evicted", adapter:Peek(uid).operations.rewardReceipts["Reward:Dedup:1"] ~= nil)
 
-	-- [11] Safe epoch compaction archives epoch 1, frees cap, AND rejects replay of epoch 1!
+	-- [11] R3.3.1-B: CompactReceipts is DISABLED safely (0 DataStore calls, 0 deleted receipts, epoch unchanged)
+	local callsBeforeCompact = adapter.updateCalls
 	local compactRes = DurableSettlement.CompactReceipts(adapter, {
 		operationId = "Compact:Reward:E1",
 		operationKind = "CompactReceipts",
@@ -406,26 +447,12 @@ do
 		archiveUpToEpoch = 1,
 		expectedSessionId = "S2",
 		expectedRevision = curRev,
+		expectedGeneration = 1,
+		now = 2200,
 		createdAt = 2200,
 	}, coord)
-	check("11_epoch_compaction_succeeded", compactRes.status == "Committed" and compactRes.appliedSummary.removedCount == 3)
-	curRev = compactRes.newRevision
-	local archivedReplay = deepCopy(baseRewardReq)
-	archivedReplay.expectedRevision = curRev
-	local rArchived = DurableSettlement.CommitDurableReward(adapter, archivedReplay, coord)
-	check("11_archived_epoch_replay_rejected", rArchived.status == "DefinitiveFailure" and string.find(tostring(rArchived.reason), "ArchivedEpochOperationRejected", 1, true) ~= nil)
-	local epoch2Commit = DurableSettlement.CommitDurableReward(adapter, {
-		operationId = "Reward:Epoch2:4",
-		operationKind = "DurableReward",
-		userId = uid,
-		source = "Encounter:F2",
-		expectedSessionId = "S2",
-		expectedRevision = curRev,
-		createdAt = 2210,
-		epoch = 2,
-		immutableOutcome = { resources = { Wood = 50 } },
-	}, coord)
-	check("11_new_epoch_commits_after_compaction", epoch2Commit.status == "Committed" and adapter:Peek(uid).kingdom.resources.Wood == 70)
+	check("11_compaction_safely_disabled", compactRes.status == "DefinitiveFailure" and string.find(tostring(compactRes.reason), "ReceiptCompactionDisabled", 1, true) ~= nil)
+	check("11_compaction_zero_writes_zero_deletes", adapter.updateCalls == callsBeforeCompact and adapter:Peek(uid).operations.rewardReceipts["Reward:Dedup:1"] ~= nil and adapter:Peek(uid).operations.receiptRetention.archivedRewardEpoch == 0)
 end
 
 -- ============================================================================
@@ -439,11 +466,10 @@ do
 	adapter:Seed(uidA, makeV8Record(uidA, "SA", 1))
 	adapter:Seed(uidB, makeV8Record(uidB, "SB", 1))
 
-	-- [12] Different players NEVER block each other; per-player lock only locks uidA
+	-- [12] Different players NEVER block each other
 	local bRanDuringA = false
 	local reentrantBlocked = false
 	coord:Run(uidA, "SavePlayer", "OpA", function()
-		-- Inside uidA's lock, uidB can run freely!
 		local bRes = DurableSettlement.CommitDurableReward(adapter, {
 			operationId = "Reward:PlayerB:1",
 			operationKind = "DurableReward",
@@ -451,6 +477,8 @@ do
 			source = "Encounter:F1",
 			expectedSessionId = "SB",
 			expectedRevision = 1,
+			expectedGeneration = 1,
+			now = 3000,
 			createdAt = 3000,
 			immutableOutcome = { resources = { Gold = 50 } },
 		}, coord)
@@ -474,6 +502,8 @@ do
 		source = "Encounter:F1",
 		expectedSessionId = "SA",
 		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 3010,
 		createdAt = 3010,
 		immutableOutcome = { resources = { Gold = 400 }, shards = 12 },
 	}, coord)
@@ -486,10 +516,12 @@ do
 		source = "Autosave",
 		expectedSessionId = "SA",
 		expectedRevision = 1, -- stale! authoritative is now 2
+		expectedGeneration = 1,
+		now = 3011,
 		createdAt = 3011,
 		kingdomPatch = { resources = { Wood = 0, Stone = 0, Food = 0, Gold = 0, Iron = 0 } },
 	}, coord)
-	check("13_stale_autosave_rejected", staleAutosave.status == "DefinitiveFailure" and string.find(tostring(staleAutosave.reason), "RevisionMismatch", 1, true) ~= nil)
+	check("13_stale_autosave_rejected", staleAutosave.status == "DefinitiveFailure" and staleAutosave.conflict == true and staleAutosave.authoritativeRevision == 2)
 	check("13_durable_reward_survives_stale_autosave", adapter:Peek(uidA).kingdom.resources.Gold == 400 and adapter:Peek(uidA).operations.rewardReceipts["Reward:BeforeStaleAutosave:1"] ~= nil)
 
 	-- [15] SessionLost & OnPlayerDisconnect block mutations & clean up coordinator state
@@ -501,6 +533,8 @@ do
 		source = "Encounter:F2",
 		expectedSessionId = "SA",
 		expectedRevision = 2,
+		expectedGeneration = 1,
+		now = 3020,
 		createdAt = 3020,
 		immutableOutcome = { resources = { Gold = 100 } },
 	}, coord)
@@ -516,6 +550,8 @@ do
 		source = "Encounter:F2",
 		expectedSessionId = "WRONG_SESSION",
 		expectedRevision = 2,
+		expectedGeneration = 1,
+		now = 3030,
 		createdAt = 3030,
 		immutableOutcome = { resources = { Gold = 10 } },
 	}, coord)
@@ -529,6 +565,7 @@ do
 		expectedSessionId = "SB",
 		expectedRevision = 2,
 		expectedGeneration = 99,
+		now = 3031,
 		createdAt = 3031,
 		immutableOutcome = { resources = { Gold = 10 } },
 	}, coord)
@@ -544,6 +581,8 @@ do
 		source = "StudioTest",
 		expectedSessionId = "SB",
 		expectedRevision = 2,
+		expectedGeneration = 1,
+		now = 3040,
 		createdAt = 3040,
 		immutableOutcome = { resources = { Gold = 999 } },
 	}, coord)
@@ -560,7 +599,6 @@ do
 	local coord = DurableSettlement.CreateCoordinator()
 	local uid = 3001
 	local rec = makeV8Record(uid, "S3", 1)
-	-- Seed 50 normal pending rewards to hit exact U05 quota
 	for i = 1, 50 do
 		table.insert(rec.kingdom.pendingRewards.normal, {
 			rewardId = "PR_Normal_" .. tostring(i),
@@ -586,6 +624,8 @@ do
 		source = "Event",
 		expectedSessionId = "S3",
 		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 4100,
 		createdAt = 4100,
 		immutableOutcome = {
 			pendingReward = {
@@ -606,6 +646,8 @@ do
 		source = "MigrationV8",
 		expectedSessionId = "S3",
 		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 4101,
 		createdAt = 4101,
 		immutableOutcome = {
 			pendingReward = {
@@ -624,6 +666,8 @@ do
 		source = "Shop",
 		expectedSessionId = "S3",
 		expectedRevision = migComp.newRevision,
+		expectedGeneration = 1,
+		now = 4102,
 		createdAt = 4102,
 		immutableOutcome = {
 			productId = "royal_spin_bundle_5",
@@ -642,6 +686,8 @@ do
 		source = "PendingClaimUI",
 		expectedSessionId = "S3",
 		expectedRevision = paidRes.newRevision,
+		expectedGeneration = 1,
+		now = 4110,
 		createdAt = 4110,
 		immutableOutcome = {
 			rewardId = "PR_MigComp_1",
@@ -652,7 +698,6 @@ do
 	check("20_partial_claim_committed", c1.status == "Committed" and c1.appliedSummary.deliveryState == "PartiallyDelivered")
 	check("20_partial_claim_applied_iron_20", adapter:Peek(uid).kingdom.resources.Iron == 20)
 
-	-- Retry same partial claim operationId -> idempotent, Iron stays 20!
 	local c1ReplayReq = deepCopy(claim1Req)
 	c1ReplayReq.expectedRevision = c1.newRevision
 	local c1Replay = DurableSettlement.ClaimPendingReward(adapter, c1ReplayReq, coord)
@@ -666,6 +711,8 @@ do
 		source = "PendingClaimUI",
 		expectedSessionId = "S3",
 		expectedRevision = c1.newRevision,
+		expectedGeneration = 1,
+		now = 4120,
 		createdAt = 4120,
 		immutableOutcome = {
 			rewardId = "PR_MigComp_1",
@@ -677,7 +724,7 @@ do
 	check("21_fully_delivered_cleaned_from_pending", #afterFinal.kingdom.pendingRewards.normal == 50)
 	check("21_grant_and_claim_receipts_preserved", afterFinal.operations.rewardReceipts["Reward:MigComp:1"] ~= nil and afterFinal.operations.rewardReceipts["Claim:MigComp:Part2"] ~= nil)
 
-	-- [22] Merge pending reward policy (U03 #9): NormalResource reset, SplitOnMerge keeps shards, Paid & ShardOrCollection preserved
+	-- [22] Merge pending reward policy (U03 #9): NormalResource reset, SplitOnMerge keeps shards & original items, Paid preserved
 	local preMerge = adapter:Peek(uid)
 	table.insert(preMerge.kingdom.pendingRewards.normal, {
 		rewardId = "PR_Mixed_1",
@@ -702,13 +749,16 @@ do
 		expectedSessionId = "S3",
 		expectedRevision = c2.newRevision,
 		expectedGeneration = 1,
+		now = 4140,
 		createdAt = 4140,
 	}, coord)
 	check("22_merge_committed", mergeRes.status == "Committed" and mergeRes.appliedSummary.mergeCount == 1 and mergeRes.appliedSummary.generation == 2)
 	local postMerge = adapter:Peek(uid)
 	check("22_merge_reset_50_normal_and_split_mixed", #postMerge.kingdom.pendingRewards.normal == 1 and postMerge.kingdom.pendingRewards.normal[1].rewardId == "PR_Mixed_1")
-	check("22_merge_split_dropped_resources_kept_shards", postMerge.kingdom.pendingRewards.normal[1].remaining.resources == nil and postMerge.kingdom.pendingRewards.normal[1].remaining.shards == 30)
+	check("22_merge_split_dropped_rem_resources_kept_shards_and_items", postMerge.kingdom.pendingRewards.normal[1].remaining.resources == nil and postMerge.kingdom.pendingRewards.normal[1].remaining.shards == 30 and postMerge.kingdom.pendingRewards.normal[1].items.resources.Gold == 500)
 	check("22_merge_preserved_paid_channel", #postMerge.kingdom.pendingRewards.paid == 1 and postMerge.kingdom.pendingRewards.paid[1].rewardId == "PR_Paid_1")
+	local postMergeValid, postMergeErrs = SchemaV8.ValidateRecord(postMerge)
+	check("22_post_merge_record_valid_v8", postMergeValid == true, postMergeErrs[1] and postMergeErrs[1].detail)
 end
 
 -- ============================================================================
@@ -736,13 +786,14 @@ do
 		kingXP = 150,
 		expectedSessionId = "SP1",
 		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 5000,
 		createdAt = 5000,
 	})
 	local encRes = DurableSettlement.CommitDurableReward(adapter, encReq, coord)
 	check("23_encounter_atomic_firstclear", encRes.status == "Committed" and adapter:Peek(p1).profile.dungeon.highestFloor == 5 and adapter:Peek(p1).profile.dungeon.firstClears.Dungeon_F5 == true)
 
 	-- [24] WorldBoss multi-player partial settlement: P1 commits, P2 fails (wrong session), P3 Unknown (post-timeout)
-	-- P1's committed reward is NEVER rolled back; P2 and P3 can be retried/reconciled independently!
 	local wbReqs = {
 		DurableSettlement.BuildWorldBossOutcome({
 			bossSpawnId = "Boss_77",
@@ -752,6 +803,8 @@ do
 			shards = 30,
 			expectedSessionId = "SP1",
 			expectedRevision = 2,
+			expectedGeneration = 1,
+			now = 5010,
 			createdAt = 5010,
 		}),
 		DurableSettlement.BuildWorldBossOutcome({
@@ -760,8 +813,10 @@ do
 			contributionRatio = 0.3,
 			resources = { Gold = 600 },
 			shards = 18,
-			expectedSessionId = "STALE_SESSION_P2", -- causes P2 DefinitiveFailure
+			expectedSessionId = "STALE_SESSION_P2",
 			expectedRevision = 1,
+			expectedGeneration = 1,
+			now = 5010,
 			createdAt = 5010,
 		}),
 		DurableSettlement.BuildWorldBossOutcome({
@@ -772,13 +827,14 @@ do
 			shards = 12,
 			expectedSessionId = "SP3",
 			expectedRevision = 1,
+			expectedGeneration = 1,
+			now = 5010,
 			createdAt = 5010,
 		}),
 	}
-	-- Trigger post-write timeout specifically when P3 updates
 	adapter.onBeforeUpdate = function(key: string)
 		if key == DurableSettlement.GetPlayerKey(p3) then
-			adapter.failNextPostWriteTimeout = "PostWriteTimeout: P3"
+			adapter.failNextPostWriteError = "PostWriteTimeout: P3"
 		end
 	end
 	local wbReport = DurableSettlement.SettleMultiPlayerWorldBoss(adapter, "Boss_77", wbReqs, coord)
@@ -789,11 +845,15 @@ do
 	check("24_worldboss_p2_failed_isolated", wbReport.failed[p2] ~= nil and adapter:Peek(p2).kingdom.resources.Gold == 0)
 	check("24_worldboss_p3_unknown_isolated", wbReport.unknown[p3] ~= nil)
 
-	-- Independent retry for P2 with fixed session & reconcile for P3
 	wbReqs[2].expectedSessionId = "SP2"
 	local p2Retry = DurableSettlement.CommitDurableReward(adapter, wbReqs[2], coord)
 	check("24_worldboss_p2_independent_retry_ok", p2Retry.status == "Committed" and adapter:Peek(p2).kingdom.resources.Gold == 600)
-	local p3Rec = DurableSettlement.ReconcileOperation(adapter, { userId = p3, operationId = wbReqs[3].operationId }, coord)
+	local p3Rec = DurableSettlement.ReconcileOperation(adapter, {
+		userId = p3,
+		operationId = wbReqs[3].operationId,
+		operationKind = "DurableReward",
+		applyRamSync = okRamSync,
+	}, coord)
 	check("24_worldboss_p3_reconciled_committed", p3Rec.status == "Committed" and p3Rec.wasAlreadyCommitted == true and adapter:Peek(p3).kingdom.resources.Gold == 400)
 
 	-- [25] ArmyDuel vs CollectionArena mode-scoped IDs + zero economic reward enforcement
@@ -804,6 +864,8 @@ do
 		source = "Arena",
 		expectedSessionId = "SP1",
 		expectedRevision = 3,
+		expectedGeneration = 1,
+		now = 5020,
 		createdAt = 5020,
 		immutableOutcome = { mode = "CollectionArena", duelId = "WrongPrefix", result = "Win" },
 	}, coord)
@@ -816,6 +878,8 @@ do
 		source = "Duel",
 		expectedSessionId = "SP1",
 		expectedRevision = 3,
+		expectedGeneration = 1,
+		now = 5021,
 		createdAt = 5021,
 		immutableOutcome = { mode = "ArmyDuel", duelId = "EconAttempt", result = "Win", resources = { Gold = 500 } },
 	}, coord)
@@ -829,6 +893,8 @@ do
 		result = "Cancelled",
 		expectedSessionId = "SP1",
 		expectedRevision = 3,
+		expectedGeneration = 1,
+		now = 5022,
 		createdAt = 5022,
 	})
 	local cancelRes = DurableSettlement.CommitArenaResult(adapter, cancelledReq, coord)
@@ -850,6 +916,8 @@ do
 		source = "Encounter:F1",
 		expectedSessionId = "SV7",
 		expectedRevision = 5,
+		expectedGeneration = 1,
+		now = 5030,
 		createdAt = 5030,
 		immutableOutcome = { resources = { Gold = 100 } },
 	}, coord)
@@ -867,7 +935,7 @@ do
 	local uid = 5001
 	adapter:Seed(uid, makeV8Record(uid, "S5", 1))
 
-	-- [28] PurchaseReceipt offline core: dedicated ledger, PurchaseGranted, idempotent replay
+	-- [28] PurchaseReceipt offline core
 	local pReq = {
 		operationId = "RbxPurchase_998877",
 		operationKind = "PurchaseReceipt",
@@ -875,6 +943,8 @@ do
 		source = "DevProductOffline",
 		expectedSessionId = "S5",
 		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 6000,
 		createdAt = 6000,
 		immutableOutcome = {
 			productId = "starter_shards_500",
@@ -896,7 +966,7 @@ do
 	local prBad = DurableSettlement.CommitPurchaseReceipt(adapter, pBad, coord)
 	check("29_purchase_mismatch_not_processed_yet", prBad.status == "DefinitiveFailure" and prBad.purchaseDecision == "NotProcessedYet" and adapter:Peek(uid).profile.shards == 500)
 
-	-- [30] CompactReceipts refuses to compact purchaseReceipts
+	-- [30] CompactReceipts disabled & refuses to compact purchaseReceipts
 	local compactPurchase = DurableSettlement.CompactReceipts(adapter, {
 		operationId = "Compact:Purchase:Forbidden",
 		operationKind = "CompactReceipts",
@@ -906,6 +976,8 @@ do
 		archiveUpToEpoch = 1,
 		expectedSessionId = "S5",
 		expectedRevision = pr1.newRevision,
+		expectedGeneration = 1,
+		now = 6010,
 		createdAt = 6010,
 	}, coord)
 	check("30_purchase_receipts_refuse_compaction", compactPurchase.status == "DefinitiveFailure" and adapter:Peek(uid).operations.purchaseReceipts["RbxPurchase_998877"] ~= nil)
@@ -924,6 +996,8 @@ do
 			source = "Bench",
 			expectedSessionId = "SH",
 			expectedRevision = revH,
+			expectedGeneration = 1,
+			now = 7000 + i,
 			createdAt = 7000 + i,
 			epoch = 1,
 			immutableOutcome = { resources = { Gold = 1 } },
@@ -938,6 +1012,8 @@ do
 			result = "Win",
 			expectedSessionId = "SH",
 			expectedRevision = revH,
+			expectedGeneration = 1,
+			now = 7300 + i,
 			createdAt = 7300 + i,
 			epoch = 1,
 		})
@@ -952,6 +1028,8 @@ do
 			source = "Bench",
 			expectedSessionId = "SH",
 			expectedRevision = revH,
+			expectedGeneration = 1,
+			now = 7500 + i,
 			createdAt = 7500 + i,
 			immutableOutcome = { productId = "p1", items = { shards = 1 } },
 		}, coord)
@@ -1032,11 +1110,603 @@ do
 	local stillV8 = adapter:Peek(uid)
 	check("32_v8_record_completely_untouched_by_v7_save", stillV8.schemaVersion == 8 and stillV8.profile.shards == 777 and stillV8.operations.saveRevision == 10)
 
-	-- Also test ReleaseSessionLockOnly against a v8 record
 	ctx.state.sessionIds[uid] = "OLD_V7_SESSION"
 	local relOk, relErr = SessionLockStore.ReleaseSessionLockOnly(ctx, fakePlayer :: any)
 	check("32_v7_release_lock_aborts_on_v8_record", relOk == false, tostring(relErr))
 	check("32_v8_session_fence_untouched_by_v7_release", adapter:Peek(uid).operations.sessionFence.sessionId == "SV8_LIVE")
+end
+
+-- ============================================================================
+-- R3.3.1 Targeted Security Regression Suite (Scenarios 33..41)
+-- ============================================================================
+
+-- [33] Task A: Intent kind/outcome validation, mismatched existing intent preservation & cross-ledger collision
+do
+	local adapter = createMemoryAdapter()
+	local coord = DurableSettlement.CreateCoordinator()
+	local uid = 7001
+	adapter:Seed(uid, makeV8Record(uid, "S7A", 1))
+
+	-- Unsupported targetKind (SavePlayer) rejected by CommitIntent
+	local badKind = DurableSettlement.CommitIntent(adapter, {
+		operationId = "Intent:BadKind:1",
+		targetKind = "SavePlayer",
+		userId = uid,
+		source = "Test",
+		expectedSessionId = "S7A",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8000,
+		immutableOutcome = {},
+	}, coord)
+	check("33_intent_rejects_unsupported_target_kind", badKind.status == "DefinitiveFailure" and string.find(tostring(badKind.reason), "UnsupportedIntentTargetKind", 1, true) ~= nil)
+
+	-- Invalid immutableOutcome (negative Gold) rejected BEFORE persisting intent
+	local badOut = DurableSettlement.CommitIntent(adapter, {
+		operationId = "Intent:BadOut:1",
+		targetKind = "DurableReward",
+		userId = uid,
+		source = "Test",
+		expectedSessionId = "S7A",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8000,
+		immutableOutcome = { resources = { Gold = -50 } },
+	}, coord)
+	check("33_intent_validates_outcome_before_persist", badOut.status == "DefinitiveFailure" and adapter:Peek(uid).operations.pendingIntents["Intent:BadOut:1"] == nil)
+
+	-- Register valid DurableReward intent
+	local okInt = DurableSettlement.CommitIntent(adapter, {
+		operationId = "SharedOp:7001",
+		targetKind = "DurableReward",
+		userId = uid,
+		source = "Boss",
+		expectedSessionId = "S7A",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8001,
+		immutableOutcome = { resources = { Gold = 100 }, shards = 5 },
+	}, coord)
+	check("33_valid_intent_registered", okInt.status == "Committed")
+
+	-- Attempt CommitDurableReward with DIFFERENT outcome on same operationId -> MUST reject AND preserve original intent!
+	local mismatchCommit = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "SharedOp:7001",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Boss",
+		expectedSessionId = "S7A",
+		expectedRevision = okInt.newRevision,
+		expectedGeneration = 1,
+		now = 8002,
+		immutableOutcome = { resources = { Gold = 9999 }, shards = 5 },
+	}, coord)
+	check("33_mismatched_commit_rejected_intent_preserved", mismatchCommit.status == "DefinitiveFailure" and string.find(tostring(mismatchCommit.reason), "IntentContentMismatch", 1, true) ~= nil)
+	check("33_original_intent_not_deleted", adapter:Peek(uid).operations.pendingIntents["SharedOp:7001"] ~= nil and adapter:Peek(uid).kingdom.resources.Gold == 0)
+
+	-- Attempt CommitPurchaseReceipt with SAME operationId as DurableReward intent -> rejected!
+	local crossKindIntent = DurableSettlement.CommitPurchaseReceipt(adapter, {
+		operationId = "SharedOp:7001",
+		operationKind = "PurchaseReceipt",
+		userId = uid,
+		source = "Shop",
+		expectedSessionId = "S7A",
+		expectedRevision = okInt.newRevision,
+		expectedGeneration = 1,
+		now = 8003,
+		immutableOutcome = { productId = "p1", items = { shards = 5 } },
+	}, coord)
+	check("33_cross_kind_against_intent_rejected", crossKindIntent.status == "DefinitiveFailure" and string.find(tostring(crossKindIntent.reason), "IntentContentMismatch", 1, true) ~= nil)
+
+	-- Commit the real reward, then try colliding operationId in PurchaseReceipt ledger -> OperationIdLedgerCollision!
+	local realCommit = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "SharedOp:7001",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Boss",
+		expectedSessionId = "S7A",
+		expectedRevision = okInt.newRevision,
+		expectedGeneration = 1,
+		now = 8004,
+		immutableOutcome = { resources = { Gold = 100 }, shards = 5 },
+	}, coord)
+	check("33_real_intent_commit_ok", realCommit.status == "Committed" and adapter:Peek(uid).operations.pendingIntents["SharedOp:7001"] == nil)
+
+	local crossLedger = DurableSettlement.CommitPurchaseReceipt(adapter, {
+		operationId = "SharedOp:7001",
+		operationKind = "PurchaseReceipt",
+		userId = uid,
+		source = "Shop",
+		expectedSessionId = "S7A",
+		expectedRevision = realCommit.newRevision,
+		expectedGeneration = 1,
+		now = 8005,
+		immutableOutcome = { productId = "p1", items = { shards = 5 } },
+	}, coord)
+	check("33_cross_ledger_collision_rejected", crossLedger.status == "DefinitiveFailure" and string.find(tostring(crossLedger.reason), "OperationIdLedgerCollision", 1, true) ~= nil)
+end
+
+-- [34] Task B: Defense-in-depth archive epoch guard blocks omitted-epoch & old-epoch replay
+do
+	local adapter = createMemoryAdapter()
+	local coord = DurableSettlement.CreateCoordinator()
+	local uid = 7002
+	local rec = makeV8Record(uid, "S7B", 1)
+	rec.operations.receiptRetention.archivedRewardEpoch = 5
+	adapter:Seed(uid, rec)
+
+	-- Omitted epoch (nil) MUST be rejected when archivedRewardEpoch > 0!
+	local noEpoch = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "Reward:NoEpochBypass:1",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Encounter",
+		expectedSessionId = "S7B",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8100,
+		immutableOutcome = { resources = { Gold = 50 } },
+	}, coord)
+	check("34_omitted_epoch_rejected_when_archive_active", noEpoch.status == "DefinitiveFailure" and string.find(tostring(noEpoch.reason), "EpochRequiredWhenArchiveActive", 1, true) ~= nil)
+
+	local oldEpoch = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "Reward:OldEpochBypass:1",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Encounter",
+		expectedSessionId = "S7B",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8101,
+		epoch = 5,
+		immutableOutcome = { resources = { Gold = 50 } },
+	}, coord)
+	check("34_old_epoch_rejected_when_archive_active", oldEpoch.status == "DefinitiveFailure" and string.find(tostring(oldEpoch.reason), "ArchivedEpochOperationRejected", 1, true) ~= nil)
+end
+
+-- [35] Task C: Unrecognized post-write error -> Unknown; cache-bypassing UpdateAsync probe ignores stale GetAsync; stale minExpectedRevision keeps Unknown locked
+do
+	local adapter = createMemoryAdapter()
+	local coord = DurableSettlement.CreateCoordinator()
+	local uid = 7003
+	local initialRec = makeV8Record(uid, "S7C", 2)
+	adapter:Seed(uid, initialRec)
+
+	-- Unrecognized error string (NO "timeout"/"unknown"/"502"/"503" keywords!) after write -> MUST be Unknown!
+	adapter.failNextPostWriteError = "HTTP 500 Internal Backend Glitch"
+	local rUnrec = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "Reward:Unrec500:1",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Encounter",
+		expectedSessionId = "S7C",
+		expectedRevision = 2,
+		expectedGeneration = 1,
+		now = 8200,
+		immutableOutcome = { resources = { Gold = 77 } },
+	}, coord)
+	check("35_unrecognized_post_write_error_is_unknown", rUnrec.status == "Unknown" and coord:IsUnknownBlocked(uid) == true)
+
+	-- Stale GetAsync cache still holds rev=2 (without receipt), while real store has rev=3 (with receipt).
+	-- ReconcileOperation MUST use cache-bypassing UpdateAsync probe and find Committed (NOT stale NotCommitted)!
+	adapter:SeedStaleGetCache(uid, initialRec)
+	local getsBefore = adapter.getCalls
+	local recStaleRev = DurableSettlement.ReconcileOperation(adapter, {
+		userId = uid,
+		operationId = "Reward:Unrec500:1",
+		operationKind = "DurableReward",
+		minExpectedRevision = 99, -- simulate stale read where curRev (3) < minExpectedRevision (99)
+		applyRamSync = okRamSync,
+	}, coord)
+	check("35_stale_read_keeps_unknown_locked", recStaleRev.status == "Unknown" and coord:IsUnknownBlocked(uid) == true)
+
+	local recAuth = DurableSettlement.ReconcileOperation(adapter, {
+		userId = uid,
+		operationId = "Reward:Unrec500:1",
+		operationKind = "DurableReward",
+		minExpectedRevision = 2,
+		applyRamSync = okRamSync,
+	}, coord)
+	check("35_reconcile_bypasses_stale_get_cache", adapter.getCalls == getsBefore and recAuth.status == "Committed" and recAuth.wasAlreadyCommitted == true and coord:IsUnknownBlocked(uid) == false)
+end
+
+-- [36] Task D: Mandatory fencing rejects missing session/rev/gen/now, future revision, and expired lock
+do
+	local adapter = createMemoryAdapter()
+	local coord = DurableSettlement.CreateCoordinator()
+	local uid = 7004
+	adapter:Seed(uid, makeV8Record(uid, "S7D", 3, 5000)) -- lock expires at 5000
+
+	local missingSession = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "Fence:NoSess",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Test",
+		expectedRevision = 3,
+		expectedGeneration = 1,
+		now = 4000,
+		immutableOutcome = { resources = { Gold = 10 } },
+	}, coord)
+	check("36_missing_session_rejected", missingSession.status == "DefinitiveFailure" and string.find(tostring(missingSession.reason), "MissingFenceSessionId", 1, true) ~= nil)
+
+	local missingNow = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "Fence:NoNow",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Test",
+		expectedSessionId = "S7D",
+		expectedRevision = 3,
+		expectedGeneration = 1,
+		immutableOutcome = { resources = { Gold = 10 } },
+	}, coord)
+	check("36_missing_now_rejected", missingNow.status == "DefinitiveFailure" and string.find(tostring(missingNow.reason), "MissingFenceTimestamp", 1, true) ~= nil)
+
+	local futureRev = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "Fence:FutureRev",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Test",
+		expectedSessionId = "S7D",
+		expectedRevision = 9, -- future > 3!
+		expectedGeneration = 1,
+		now = 4000,
+		immutableOutcome = { resources = { Gold = 10 } },
+	}, coord)
+	check("36_future_revision_rejected_with_conflict", futureRev.status == "DefinitiveFailure" and futureRev.conflict == true and futureRev.authoritativeRevision == 3 and string.find(tostring(futureRev.reason), "FutureRevisionRejected", 1, true) ~= nil)
+
+	local expiredLock = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "Fence:Expired",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Test",
+		expectedSessionId = "S7D",
+		expectedRevision = 3,
+		expectedGeneration = 1,
+		now = 5001, -- > 5000!
+		immutableOutcome = { resources = { Gold = 10 } },
+	}, coord)
+	check("36_expired_lock_rejected", expiredLock.status == "DefinitiveFailure" and string.find(tostring(expiredLock.reason), "SessionLockExpired", 1, true) ~= nil)
+end
+
+-- [37] Task D: CoordinateSaveSnapshot allowlist + lastSaveOperationId reconciliation
+do
+	local adapter = createMemoryAdapter()
+	local coord = DurableSettlement.CreateCoordinator()
+	local uid = 7005
+	adapter:Seed(uid, makeV8Record(uid, "S7E", 1))
+
+	local forbiddenSave = DurableSettlement.CoordinateSaveSnapshot(adapter, {
+		operationId = "Save:Forbidden:1",
+		operationKind = "SavePlayer",
+		userId = uid,
+		source = "Autosave",
+		expectedSessionId = "S7E",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8300,
+		kingdomPatch = { pendingRewards = { normal = {}, paid = {} } },
+	}, coord)
+	check("37_snapshot_rejects_forbidden_field", forbiddenSave.status == "DefinitiveFailure" and string.find(tostring(forbiddenSave.reason), "ForbiddenSnapshotField", 1, true) ~= nil)
+
+	local unknownFieldSave = DurableSettlement.CoordinateSaveSnapshot(adapter, {
+		operationId = "Save:UnknownField:1",
+		operationKind = "SavePlayer",
+		userId = uid,
+		source = "Autosave",
+		expectedSessionId = "S7E",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8301,
+		kingdomPatch = { hackedFlag = true },
+	}, coord)
+	check("37_snapshot_rejects_unknown_field", unknownFieldSave.status == "DefinitiveFailure" and string.find(tostring(unknownFieldSave.reason), "ForbiddenSnapshotField", 1, true) ~= nil)
+
+	-- Valid save with post-write error -> ReconcileOperation verifies via lastSaveOperationId!
+	adapter.failNextPostWriteError = "OpaquePostWriteErr"
+	local saveUnknown = DurableSettlement.CoordinateSaveSnapshot(adapter, {
+		operationId = "Save:Valid:1",
+		operationKind = "SavePlayer",
+		userId = uid,
+		source = "Autosave",
+		expectedSessionId = "S7E",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8302,
+		kingdomPatch = { keepLevel = 2 },
+	}, coord)
+	check("37_save_post_write_err_is_unknown", saveUnknown.status == "Unknown")
+
+	local saveRec = DurableSettlement.ReconcileOperation(adapter, {
+		userId = uid,
+		operationId = "Save:Valid:1",
+		operationKind = "SavePlayer",
+		minExpectedRevision = 1,
+		applyRamSync = okRamSync,
+	}, coord)
+	check("37_save_reconciled_via_lastSaveOperationId", saveRec.status == "Committed" and saveRec.wasAlreadyCommitted == true and adapter:Peek(uid).operations.lastSaveOperationId == "Save:Valid:1")
+end
+
+-- [38] Task E: Mixed pending reward (NormalResource + shards + collectionIds) auto-SplitOnMerge + Merge blocks on pendingIntents
+do
+	local adapter = createMemoryAdapter()
+	local coord = DurableSettlement.CreateCoordinator()
+	local uid = 7006
+	adapter:Seed(uid, makeV8Record(uid, "S7F", 1))
+
+	-- Create a mixed reward labeled NormalResource -> CommitDurableReward MUST classify it as SplitOnMerge & protected=true!
+	local mixedRes = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "Reward:MixedAutoClassify:1",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "DungeonBoss",
+		expectedSessionId = "S7F",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8400,
+		immutableOutcome = {
+			pendingReward = {
+				rewardId = "PR_MixedAuto_1",
+				category = "NormalResource",
+				items = {
+					resources = { Gold = 300, Wood = 150 },
+					shards = 40,
+					collectionIds = { "EpicKnight" },
+				},
+			},
+		},
+	}, coord)
+	check("38_mixed_reward_classified_split_on_merge", mixedRes.status == "Committed")
+	local createdPr = adapter:Peek(uid).kingdom.pendingRewards.normal[1]
+	check("38_mixed_entry_has_split_policy_and_array_cols", createdPr.mergePolicy == "SplitOnMerge" and createdPr.protected == true and createdPr.items.collectionIds[1] == "EpicKnight")
+
+	-- Register an unsettled pendingIntent -> Merge MUST block until intent is settled!
+	local intRes = DurableSettlement.CommitIntent(adapter, {
+		operationId = "Intent:BlocksMerge:1",
+		targetKind = "DurableReward",
+		userId = uid,
+		source = "WorldBoss",
+		expectedSessionId = "S7F",
+		expectedRevision = mixedRes.newRevision,
+		expectedGeneration = 1,
+		now = 8401,
+		immutableOutcome = { shards = 10 },
+	}, coord)
+	check("38_intent_created_before_merge", intRes.status == "Committed")
+
+	local blockedMerge = DurableSettlement.CoordinateMergeTransition(adapter, {
+		operationId = "Merge:BlockedByIntent:1",
+		operationKind = "Merge",
+		userId = uid,
+		source = "MergeService",
+		expectedSessionId = "S7F",
+		expectedRevision = intRes.newRevision,
+		expectedGeneration = 1,
+		now = 8402,
+	}, coord)
+	check("38_merge_blocked_while_pending_intents_exist", blockedMerge.status == "DefinitiveFailure" and string.find(tostring(blockedMerge.reason), "PendingIntentsMustBeSettledBeforeMerge", 1, true) ~= nil)
+
+	-- Recover intent, then Merge succeeds and splits the mixed reward cleanly while passing SchemaV8.ValidateRecord!
+	local recov = DurableSettlement.RecoverPendingIntents(adapter, uid, { sessionId = "S7F", expectedGeneration = 1, now = 8403 }, coord)
+	check("38_intent_recovered_before_merge", #recov.recovered == 1)
+
+	local mergeOk = DurableSettlement.CoordinateMergeTransition(adapter, {
+		operationId = "Merge:AfterIntentSettled:1",
+		operationKind = "Merge",
+		userId = uid,
+		source = "MergeService",
+		expectedSessionId = "S7F",
+		expectedRevision = adapter:Peek(uid).operations.saveRevision,
+		expectedGeneration = 1,
+		now = 8404,
+	}, coord)
+	check("38_merge_succeeds_after_intent_settled", mergeOk.status == "Committed")
+	local afterM = adapter:Peek(uid)
+	local keptMixed = afterM.kingdom.pendingRewards.normal[1]
+	check("38_split_preserved_items_and_protected_reset_only_rem_resources", keptMixed ~= nil and keptMixed.remaining.resources == nil and keptMixed.remaining.shards == 40 and keptMixed.remaining.collectionIds[1] == "EpicKnight" and keptMixed.items.resources.Gold == 300 and keptMixed.partialDelivery.mergeResetResources.Gold == 300)
+	local vOk, vErrs = SchemaV8.ValidateRecord(afterM)
+	check("38_post_split_merge_valid_v8", vOk == true, vErrs[1] and vErrs[1].detail)
+end
+
+-- [39] Task A+B+E: Capacity reservation for accepted intents + ClaimPendingReward works even when rewardReceipts is at cap!
+do
+	local adapter = createMemoryAdapter()
+	local coord = DurableSettlement.CreateCoordinator()
+	local uid = 7007
+	local rec = makeV8Record(uid, "S7G", 1)
+	rec.operations.receiptRetention.rewardReceiptCap = 2
+	adapter:Seed(uid, rec)
+
+	-- Slot 1/2: direct reward creating a pending reward
+	local r1 = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "Cap:GrantPending:1",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Event",
+		expectedSessionId = "S7G",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8500,
+		immutableOutcome = {
+			pendingReward = {
+				rewardId = "PR_CapTest_1",
+				category = "ShardOrCollection",
+				items = { shards = 15 },
+			},
+		},
+	}, coord)
+	check("39_slot1_committed", r1.status == "Committed")
+
+	-- Slot 2/2: accepted CommitIntent reserves the final slot!
+	local rInt = DurableSettlement.CommitIntent(adapter, {
+		operationId = "Cap:ReservedIntent:2",
+		targetKind = "DurableReward",
+		userId = uid,
+		source = "Boss",
+		expectedSessionId = "S7G",
+		expectedRevision = r1.newRevision,
+		expectedGeneration = 1,
+		now = 8501,
+		immutableOutcome = { shards = 20 },
+	}, coord)
+	check("39_slot2_reserved_by_intent", rInt.status == "Committed")
+
+	-- A new non-intent direct commit MUST be blocked because 1 receipt + 1 reserved intent == cap (2)!
+	local stealSlot = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "Cap:DirectSteal:3",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Mob",
+		expectedSessionId = "S7G",
+		expectedRevision = rInt.newRevision,
+		expectedGeneration = 1,
+		now = 8502,
+		immutableOutcome = { resources = { Gold = 10 } },
+	}, coord)
+	check("39_direct_commit_cannot_starve_accepted_intent", stealSlot.status == "DefinitiveFailure" and string.find(tostring(stealSlot.reason), "ReceiptLedgerCapReached", 1, true) ~= nil)
+
+	-- RecoverPendingIntents STILL settles the reserved intent cleanly (filling receipt cap 2/2)!
+	local recov = DurableSettlement.RecoverPendingIntents(adapter, uid, { sessionId = "S7G", expectedGeneration = 1, now = 8503 }, coord)
+	check("39_reserved_intent_recovers_cleanly", #recov.recovered == 1 and adapter:Peek(uid).profile.shards == 20)
+
+	-- Now rewardReceipts is FULL (2/2): claiming the ALREADY-EARNED pending reward MUST STILL SUCCEED!
+	local claimAtFullCap = DurableSettlement.ClaimPendingReward(adapter, {
+		operationId = "Claim:AtFullCap:1",
+		operationKind = "PendingRewardClaim",
+		userId = uid,
+		source = "UI",
+		expectedSessionId = "S7G",
+		expectedRevision = adapter:Peek(uid).operations.saveRevision,
+		expectedGeneration = 1,
+		now = 8504,
+		immutableOutcome = { rewardId = "PR_CapTest_1" },
+	}, coord)
+	check("39_pre_earned_pending_claim_succeeds_at_full_cap", claimAtFullCap.status == "Committed" and adapter:Peek(uid).profile.shards == 35)
+end
+
+-- [40] Task E: Partial claim respecting storageCaps + canonical array collectionIds + idempotent retry
+do
+	local adapter = createMemoryAdapter()
+	local coord = DurableSettlement.CreateCoordinator()
+	local uid = 7008
+	local rec = makeV8Record(uid, "S7H", 1)
+	rec.kingdom.resources.Wood = 80
+	adapter:Seed(uid, rec)
+
+	local grantRes = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "Storage:Grant:1",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Event",
+		expectedSessionId = "S7H",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8600,
+		immutableOutcome = {
+			pendingReward = {
+				rewardId = "PR_Storage_1",
+				category = "ShardOrCollection",
+				items = {
+					resources = { Wood = 50 },
+					collectionIds = { "GoldArcher" },
+				},
+			},
+		},
+	}, coord)
+	check("40_storage_pending_granted", grantRes.status == "Committed")
+
+	-- Claim with storageCaps.Wood = 100 (player has 80 -> only 20 Wood fits, plus GoldArcher delivered; 30 Wood stays remaining!)
+	local claimCapReq = {
+		operationId = "Storage:Claim:1",
+		operationKind = "PendingRewardClaim",
+		userId = uid,
+		source = "UI",
+		expectedSessionId = "S7H",
+		expectedRevision = grantRes.newRevision,
+		expectedGeneration = 1,
+		now = 8601,
+		storageCaps = { Wood = 100 },
+		immutableOutcome = { rewardId = "PR_Storage_1" },
+	}
+	local cCap = DurableSettlement.ClaimPendingReward(adapter, claimCapReq, coord)
+	check("40_storage_cap_clamps_partial_delivery", cCap.status == "Committed" and cCap.appliedSummary.deliveryState == "PartiallyDelivered")
+	local mid = adapter:Peek(uid)
+	check("40_storage_cap_exact_amounts_and_collection", mid.kingdom.resources.Wood == 100 and mid.profile.collection.GoldArcher.stage == 1 and mid.kingdom.pendingRewards.normal[1].remaining.resources.Wood == 30 and mid.kingdom.pendingRewards.normal[1].partialDelivery.claimCount == 1)
+	local midValid, midErrs = SchemaV8.ValidateRecord(mid)
+	check("40_partial_claimed_record_valid_v8", midValid == true, midErrs[1] and midErrs[1].detail)
+
+	-- Attempting another claim while storage is STILL full (100/100) -> StorageCapFullNothingDeliverable, zero mutation!
+	local cFull = DurableSettlement.ClaimPendingReward(adapter, {
+		operationId = "Storage:Claim:FullBlocked",
+		operationKind = "PendingRewardClaim",
+		userId = uid,
+		source = "UI",
+		expectedSessionId = "S7H",
+		expectedRevision = cCap.newRevision,
+		expectedGeneration = 1,
+		now = 8602,
+		storageCaps = { Wood = 100 },
+		immutableOutcome = { rewardId = "PR_Storage_1" },
+	}, coord)
+	check("40_full_storage_rejects_zero_delivery", cFull.status == "DefinitiveFailure" and string.find(tostring(cFull.reason), "StorageCapFullNothingDeliverable", 1, true) ~= nil)
+end
+
+-- [41] Task C: RAM reconciliation gate keeps Unknown locked when applyRamSync fails or is omitted
+do
+	local adapter = createMemoryAdapter()
+	local coord = DurableSettlement.CreateCoordinator()
+	local uid = 7009
+	adapter:Seed(uid, makeV8Record(uid, "S7I", 1))
+
+	adapter.failNextPostWriteError = "OpaquePostWriteError"
+	local rUnk = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "RamGate:Op:1",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Boss",
+		expectedSessionId = "S7I",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8700,
+		immutableOutcome = { resources = { Gold = 123 } },
+	}, coord)
+	check("41_enters_unknown", rUnk.status == "Unknown" and coord:IsUnknownBlocked(uid) == true)
+
+	-- 1) Reconcile WITHOUT applyRamSync -> reads authoritative record, but KEEPS Unknown LOCKED!
+	local rNoSync = DurableSettlement.ReconcileOperation(adapter, {
+		userId = uid,
+		operationId = "RamGate:Op:1",
+		operationKind = "DurableReward",
+	}, coord)
+	check("41_reconcile_without_ram_sync_keeps_unknown_locked", rNoSync.reconciledRead == true and rNoSync.awaitingRamSync == true and rNoSync.ramSynced == false and coord:IsUnknownBlocked(uid) == true)
+
+	-- 2) Reconcile with FAILING applyRamSync -> KEEPS Unknown LOCKED!
+	local rFailSync = DurableSettlement.ReconcileOperation(adapter, {
+		userId = uid,
+		operationId = "RamGate:Op:1",
+		operationKind = "DurableReward",
+		applyRamSync = function()
+			return false, "SimulatedRamApplyError"
+		end,
+	}, coord)
+	check("41_failing_ram_sync_keeps_unknown_locked", rFailSync.status == "Unknown" and rFailSync.ramSynced == false and coord:IsUnknownBlocked(uid) == true)
+
+	-- Conflicting mutation STILL blocked while Unknown gate is locked!
+	local stillBlocked = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "RamGate:Op:2",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Boss",
+		expectedSessionId = "S7I",
+		expectedRevision = 2,
+		expectedGeneration = 1,
+		now = 8701,
+		immutableOutcome = { resources = { Gold = 1 } },
+	}, coord)
+	check("41_conflicting_mutation_blocked_until_ram_synced", stillBlocked.status == "Unknown")
+
+	-- 3) CompleteRamReconciliation(false) does NOT unlock; CompleteRamReconciliation(true) unlocks!
+	check("41_complete_ram_false_does_not_unlock", coord:CompleteRamReconciliation(uid, "RamGate:Op:1", false) == false and coord:IsUnknownBlocked(uid) == true)
+	check("41_complete_ram_true_unlocks", coord:CompleteRamReconciliation(uid, "RamGate:Op:1", true) == true and coord:IsUnknownBlocked(uid) == false)
 end
 
 print(string.format("DURABLE_SETTLEMENT_TESTS: %d passed, %d failed", passed, failed))

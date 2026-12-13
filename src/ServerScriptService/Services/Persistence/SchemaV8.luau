@@ -134,6 +134,7 @@ local OPERATIONS_KEYS: { [string]: boolean } = {
 	purchaseReceipts = true,
 	pendingIntents = true,
 	receiptRetention = true,
+	lastSaveOperationId = true,
 }
 
 local RECEIPT_RETENTION_KEYS: { [string]: boolean } = {
@@ -902,6 +903,7 @@ function SchemaV8.CreateDefaultRecord(opts: {
 			duelReceipts = {},
 			purchaseReceipts = {},
 			pendingIntents = {},
+			lastSaveOperationId = nil,
 			receiptRetention = {
 				rewardReceiptCap = 200,
 				duelReceiptCap = 200,
@@ -1529,6 +1531,9 @@ function SchemaV8.ValidateRecord(
 	validateReceiptMap(op.rewardReceipts, "operations.rewardReceipts", errors)
 	validateReceiptMap(op.duelReceipts, "operations.duelReceipts", errors)
 	validateReceiptMap(op.purchaseReceipts, "operations.purchaseReceipts", errors)
+	if op.lastSaveOperationId ~= nil and (type(op.lastSaveOperationId) ~= "string" or op.lastSaveOperationId == "") then
+		addIssue(errors, "INVALID_TYPE", "operations.lastSaveOperationId", "lastSaveOperationId boş olmayan string olmalı")
+	end
 	if op.pendingIntents ~= nil then
 		if type(op.pendingIntents) ~= "table" then
 			addIssue(errors, "INVALID_TYPE", "operations.pendingIntents", "pendingIntents tablo olmalı")
@@ -2011,6 +2016,7 @@ function SchemaV8.NormalizeRecord(
 	out.operations.duelReceipts = if type(rawO.duelReceipts) == "table" then deepCopy(rawO.duelReceipts) else {}
 	out.operations.purchaseReceipts = if type(rawO.purchaseReceipts) == "table" then deepCopy(rawO.purchaseReceipts) else {}
 	out.operations.pendingIntents = if type(rawO.pendingIntents) == "table" then deepCopy(rawO.pendingIntents) else {}
+	out.operations.lastSaveOperationId = sanitizeOptionalString(rawO.lastSaveOperationId)
 	if type(rawO.receiptRetention) == "table" then
 		local rr = rawO.receiptRetention
 		out.operations.receiptRetention = {

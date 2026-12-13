@@ -1,6 +1,6 @@
 # Idle Kingdoms V0.5 — DurableSettlement Specification (R3.3)
 
-**Durum:** İzole Çekirdek Uygulandı — Offline/Statik Doğrulama Geçti (Canlı Runtime Aktivasyonu R3.4'e Ayrılmıştır)  
+**Durum:** İzole Çekirdek + R3.3.1 Güvenlik Kapanışı Uygulandı — Offline/Statik Doğrulama Geçti (Canlı Runtime Aktivasyonu R3.4'e Ayrılmıştır)  
 **Hedef Modül:** `src/ServerScriptService/Services/Persistence/DurableSettlement.luau`  
 **Hedef Şema:** `SchemaV8` (`schemaVersion = 8`, aktif üretim şeması `SchemaMigrations.SCHEMA_VERSION = 7` korunur)
 
@@ -36,7 +36,12 @@ R3.3-A gerçek kaynak kodu denetimi sonucunda mevcut v7 akışında altı F05 ha
 
 ---
 
-## 3. Atomik İşlem Sözleşmesi ve Sonuç Durumları
+## 3. Atomik İşlem Sözleşmesi, Zorunlu Fencing ve Sonuç Durumları
+
+- **Zorunlu Fencing (`R3.3.1-D`):** Tüm yetkili oyuncu mutasyonlarında (`CommitIntent`, `CommitDurableReward`, `CommitDuelResult`, `CommitArenaResult`, `CommitPurchaseReceipt`, `ClaimPendingReward`, `CoordinateSaveSnapshot`, `CoordinateMergeTransition`) `expectedSessionId`, `expectedRevision` (tam eşitlik: hem eski hem gelecek revision reddedilir), `expectedGeneration` ve `now` (`now <= sessionLockExpiresAt`) zorunludur. Çakışmada `conflict = true`, `authoritativeRevision` ve `authoritativeGeneration` döndürülür.
+- **Snapshot İzin Listesi (`CoordinateSaveSnapshot`):** Yalnızca açık izin listesindeki (`ALLOWED_SNAPSHOT_KINGDOM_KEYS`) oynanış alanları yazılabilir (`pendingRewards`, `kingdomId`, `generation`, `operations` ve bilinmeyen alanlar `ForbiddenSnapshotField` ile reddedilir). Başarılı kayıtta `operations.lastSaveOperationId` güncellenir.
+- **Hata Sınıflandırması (`R3.3.1-C`):** Hata mesajındaki anahtar kelimelere güvenilmez. `UpdateAsync` dönüşümünün `meta.aborted` veya yazım öncesi açık `definitivePreWrite = true` kanıtı dışındaki tüm adaptör hataları fail-closed olarak `Unknown` döndürür.
+- **Önbellek Atlayan Uzlaştırma ve RAM Kapısı (`ReconcileOperation`):** `SessionLockStore.VerifyAuthoritativeRecord` kalıbıyla salt-okunur `UpdateAsync` (`return nil`) kullanır; sıradan `GetAsync` önbelleğine dayanmaz. Stale (`curRev < minExpectedRevision`), eksik veya bozuk okumada `Unknown` kilidi kaldırılmaz. `coordinator` kullanıldığında `applyRamSync` başarıyla `true` dönmeden (veya `CompleteRamReconciliation(..., true)` onaylanmadan) `Unknown` kapısı açılmaz.
 
 Tek `UpdateAsync` dönüşüm callback'i **saf ve retry-güvenlidir** (CAS çakışmasında Roblox callback'i tekrar çağırsa bile dış yan etki veya yeniden RNG üretmez; önceden sabitlenmiş `immutableOutcome` kullanılır):
 
@@ -49,22 +54,22 @@ Tek `UpdateAsync` dönüşüm callback'i **saf ve retry-güvenlidir** (CAS çak�
 
 ---
 
-## 4. Receipt Ledger, Sınırlar ve Güvenli Epoch Sıkıştırması
+## 4. Receipt Ledger, Intent Güvenliği ve Sıkıştırma Kararı (`R3.3.1-A/B`)
 
-- **Ayrı Defterler:** `operations.rewardReceipts` (varsayılan cap `200`), `operations.duelReceipts` (`200`), `operations.purchaseReceipts` (`500`).
-- **Aynı ID + Aynı Parmak İzi:** `Committed` (`isDuplicate = true`), çift ödül yok.
-- **Aynı ID + Farklı Parmak İzi:** `DefinitiveFailure` (`OperationContentMismatch`), sıfır mutasyon.
-- **Kapasite Dolumu:** Eski makbuz **asla sessizce silinmez**; `DefinitiveFailure` (`ReceiptLedgerCapReached` / `PurchaseReceiptCapReached`) ile bloklanır.
-- **Güvenli Sıkıştırma (`CompactReceipts`):** Yalnızca `reward` ve `duel` defterlerinde belirtilen `archiveUpToEpoch` değerine kadar olan makbuzları siler ve aynı `UpdateAsync` içinde `archivedRewardEpoch` / `archivedDuelEpoch` sınırını yükseltir. Arşivlenmiş epoch'tan gelen eski tekrarlar kalıcı olarak `ArchivedEpochOperationRejected` ile reddedilir. `purchaseReceipts` sıkıştırmaya kapalıdır.
+- **Ayrı Defterler & Çapraz Çakışma Koruması:** `operations.rewardReceipts` (`200`), `operations.duelReceipts` (`200`), `operations.purchaseReceipts` (`500`). Tüm `Commit*` ve `CommitIntent` yolları üç defter ve `recentTransitions` boyunca `operationId` çakışmasını (`OperationIdLedgerCollision`) ve mevcut `pendingIntents` tür/parmak izi eşleşmesini (`IntentContentMismatch`) doğrular.
+- **Kapasite Rezervasyonu:** `CommitIntent` yalnızca kurtarılabilir türleri (`DurableReward`, `DuelResult`, `ArenaResult`, `PurchaseReceipt`) doğrulanmış `immutableOutcome` ile kabul eder ve hedef makbuz defteri + 50 normal bekleyen ödül kotasında yer rezerve eder; sonraki doğrudan yazımlar kabul edilmiş intent'i aç bırakamaz.
+- **Sıkıştırma Devre Dışı (`R3.3.1-B`):** `CompactReceipts` güvenli harici arşiv altyapısı olmadan tekrar işlem riskini önlemek için devre dışı bırakılmıştır (`ReceiptCompactionDisabled`; sıfır yazım, sıfır silme, `archived*Epoch` ilerletilmez; `purchaseReceipts` silme yasağı korunur). Mevcut bir kayıtta `archived*Epoch > 0` ise `epoch == nil` (`EpochRequiredWhenArchiveActive`) ve `epoch <= archivedEpoch` (`ArchivedEpochOperationRejected`) reddedilir.
+- **Teknik Borç (Uzun Vadeli Retention):** Kalıcı harici arşiv DataStore'u veya sunucu-atanmış monotonik epoch token tasarımı R3.4+ / üretim açılımı öncesinde çözümlenmesi gereken açık teknik borçtur.
 
 ---
 
-## 5. Bekleyen Ödüller (U03 #9 & U05 #13)
+## 5. Bekleyen Ödüller ve Merge Politikası (U03 #9, U05 #13, `R3.3.1-E`)
 
-- **Normal Kota:** `kingdom.pendingRewards.normal` için `50` kayıt sınırı; dolduğunda eski ödül silinmez (`PendingRewardQuotaFull`).
-- **Muafiyetler:** `ProtectedMigrationCompensation` ve `kingdom.pendingRewards.paid` (`PaidEntitlement`) 50'lik normal kotadan muaftır.
-- **Kısmi ve Tam Teslim (`ClaimPendingReward`):** Kararlı `rewardId` + benzersiz `claimOperationId` ile atomik kısmi teslim (`PartiallyDelivered`) ve tam teslim (`FullyDelivered`). Tam teslim edilen girdi `pendingRewards` listesinden temizlenir; orijinal grant ve claim makbuzları `rewardReceipts` içinde korunur.
-- **Merge Politikası (`ApplyMergePendingRewardPolicy`):** `NormalResource` sıfırlanır; `SplitOnMerge` karma ödüllerde kaynaklar düşülüp shard/koleksiyon korunur; `ShardOrCollection`, `ProtectedMigrationCompensation` ve tüm `paid` kanalı korunur.
+- **SchemaV8 Sınıflandırma Eşliği:** `CommitDurableReward` ve `ApplyMergePendingRewardPolicy` tüm bekleyen ödülleri `SchemaV8.ClassifyPendingReward` kurallarıyla sınıflandırır; `collectionIds` kanonik tekil string dizisi olarak tutulur.
+- **Normal Kota & Muafiyetler:** `kingdom.pendingRewards.normal` için `50` kayıt sınırı (intent rezervi dahil); dolduğunda eski ödül silinmez (`PendingRewardQuotaFull`). `ProtectedMigrationCompensation` ve `kingdom.pendingRewards.paid` (`PaidEntitlement`) 50'lik normal kotadan muaftır.
+- **Ledger Doluyken Önceden Kazanılmış Haklar:** `ClaimPendingReward` önceden kazanılmış bekleyen ödüllerin teslimini `rewardReceiptCap` yüzünden bloke etmez (idempotency makbuzu `rewardReceipts`'e yazılmaya devam eder).
+- **Depo Kapasitesi & Kısmi Teslim (`ClaimPendingReward`):** Opsiyonel `storageCaps` ile kısmi teslimat desteklenir (`PartiallyDelivered`, `partialDelivery.claimCount`, teslim edilecek yer yoksa `StorageCapFullNothingDeliverable`).
+- **Merge Politikası (`ApplyMergePendingRewardPolicy` & `CoordinateMergeTransition`):** `NormalResource` sıfırlanır; `SplitOnMerge` karma ödüllerde orijinal `items` muhasebesi korunarak yalnızca `remaining.resources` sıfırlanır (`partialDelivery.mergeResetResources` kaydedilir); `ShardOrCollection`, `ProtectedMigrationCompensation` ve tüm `paid` kanalı korunur. Çözülmemiş `pendingIntents` varken Merge `PendingIntentsMustBeSettledBeforeMerge` ile engellenir.
 
 ---
 

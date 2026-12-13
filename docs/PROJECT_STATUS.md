@@ -896,3 +896,19 @@
   - **Statik Denetim & Rojo (`tools/static_audit.py --compare r30_after.json`):** `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, izole v8 `ds_defined=True`, `ds_update_async=1`, `ds_forbidden=0`, `runtime_importers=0`, **`Baseline comparison diffs=0`**.
   - **Açık Sınır:** `F05` W6 (olay tamamlama → ilk DataStore yazımı öncesi ani çökme) tek-anahtarlı DataStore sınırı nedeniyle açık kalır; gerçek Roblox Studio & izole DataStore doğrulaması `RuntimeVerificationPending` olarak [TEST_BACKLOG.md](TEST_BACKLOG.md) dosyasında bekler.
 - **Sıradaki Aşama:** Kullanıcı onayıyla **R3.4 (Cross-Server Session Fence, 5 dk Rejoin kontratı ve R3 kabul paketi)**. R3.4 ve R4 henüz başlatılmadı.
+
+---
+
+## 44. V0.5 R3.3.1 `DurableSettlement` Güvenlik Kapanışı (`development/v0.5`, 2026-12-13)
+
+- **Kapsam (A–E Güvenlik Sertleştirmeleri):**
+  - **A (Intent & Çapraz Defter Güvenliği):** `CommitIntent` yalnızca kurtarılabilir 4 türü (`DurableReward`, `DuelResult`, `ArenaResult`, `PurchaseReceipt`) doğrulanmış `immutableOutcome` ile kabul eder; tüm `Commit*` yolları çapraz defter `operationId` çakışmasını (`OperationIdLedgerCollision`), mevcut intent eşleşmesini (`IntentContentMismatch`, intent'i silmeden reddeder) ve intent kapasite rezervasyonunu zorlar.
+  - **B (Sıkıştırma Devre Dışı & Epoch Koruması):** `CompactReceipts` güvenli harici arşiv olmadan devre dışı bırakıldı (`ReceiptCompactionDisabled`, `0` silme, `0` epoch ilerlemesi); aktif arşiv sınırı bulunan kayıtlarda `epoch == nil` (`EpochRequiredWhenArchiveActive`) ve `epoch <= archivedEpoch` reddedilir. Uzun vadeli receipt retention `R3.3.1-TD01` olarak teknik borç kaydedildi.
+  - **C (`Unknown` & Önbellek Atlayan Uzlaştırma + RAM Kapısı):** Kelime bazlı hata düşürme kaldırıldı (belirsiz tüm adaptör hataları fail-closed `Unknown`). `ReconcileOperation` ve `RecoverPendingIntents` salt-okunur `UpdateAsync` (`return nil`) ile önbellek atlayan okuma yapar; stale/eksik okumada ve `applyRamSync` başarısız/eksikken `Unknown` kapısı kilitli kalır (`CompleteRamReconciliation` kapısı eklendi).
+  - **D (Zorunlu Fencing & Snapshot İzin Listesi):** Tüm yetkili mutasyonlarda `expectedSessionId`, tam-eşit `expectedRevision` (eski ve gelecek revision reddi + çakışma metadatası), `expectedGeneration` ve `now <= sessionLockExpiresAt` zorunlu hale getirildi. `CoordinateSaveSnapshot` açık alan izin listesine (`ALLOWED_SNAPSHOT_KINGDOM_KEYS`) ve `operations.lastSaveOperationId` kaydına geçirildi.
+  - **E (PendingReward & Merge Güvenliği):** `SchemaV8.ClassifyPendingReward` eşliği eklendi; karma ödüller otomatik `SplitOnMerge` alır, Merge'de orijinal `items` korunarak yalnız `remaining.resources` sıfırlanır (`partialDelivery.mergeResetResources`), çözülmemiş `pendingIntents` varken Merge engellenir (`PendingIntentsMustBeSettledBeforeMerge`), `ClaimPendingReward` `storageCaps` destekler ve ledger doluyken önceden kazanılmış hakları bloke etmez.
+- **Doğrulama Sonuçları (Offline / In-Memory — Canlı DataStore Değildir):**
+  - **Derleme:** `src/` **`57/57`**, `tests/` **`9/9`**, `tools/` **`2/2`** PASS.
+  - **Offline Lune Testleri:** **`843/843` PASS** (önceki `798` + `45` yeni R3.3.1 assertion; `durable_settlement_tests` `85 → 130/130` PASS).
+  - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, izole v8 `runtime_importers=0`, `ds_forbidden=0`, **`Baseline comparison diffs=0`**.
+- **Sıradaki Aşama:** Kullanıcı onayıyla **R3.4** (Cross-Server Session Fence, 5 dk Rejoin kontratı ve `RunR3VerifySuite`). R3.4 ve R4 henüz başlatılmadı.

@@ -1,6 +1,6 @@
 -- ServerScriptService/Services/Persistence/DurableSettlement.luau
--- R3.3: Isolated DurableSettlement core, per-player MutationCoordinator, receipt ledger,
--- pending-reward atomic claim, intent recovery, and crash/concurrency contracts.
+-- R3.3 / R3.3.1: Isolated DurableSettlement core, per-player MutationCoordinator, receipt ledger,
+-- pending-reward atomic claim, intent recovery, strict fencing, and crash/concurrency contracts.
 -- Pure standalone module: zero require() calls, zero global locks, zero MarketplaceService bindings,
 -- and NEVER imported by active Schema v7 runtime services until R3.4 activation gate.
 --
@@ -18,6 +18,7 @@ DurableSettlement.DEFAULT_REWARD_RECEIPT_CAP = 200
 DurableSettlement.DEFAULT_DUEL_RECEIPT_CAP = 200
 DurableSettlement.DEFAULT_PURCHASE_RECEIPT_CAP = 500
 DurableSettlement.MAX_OPERATION_ID_LENGTH = 128
+DurableSettlement.RECEIPT_COMPACTION_ENABLED = false -- R3.3.1-B: Disabled until safe external archival exists
 
 DurableSettlement.STATUS = {
 	Committed = "Committed",
@@ -46,6 +47,37 @@ local VALID_OP_KINDS: { [string]: boolean } = {}
 for _, v in pairs(DurableSettlement.OPERATION_KINDS) do
 	VALID_OP_KINDS[v] = true
 end
+
+-- R3.3.1-A: Only genuinely recoverable durable operation kinds may be registered in pendingIntents
+local RECOVERABLE_INTENT_KINDS: { [string]: boolean } = {
+	DurableReward = true,
+	DuelResult = true,
+	ArenaResult = true,
+	PurchaseReceipt = true,
+}
+
+-- R3.3.1-D: Explicit allowlist of kingdom fields writable by CoordinateSaveSnapshot
+local ALLOWED_SNAPSHOT_KINGDOM_KEYS: { [string]: boolean } = {
+	keepLevel = true,
+	plotSize = true,
+	buildings = true,
+	wall = true,
+	skillTree = true,
+	resources = true,
+	workers = true,
+	soldiers = true,
+	assignmentTemplates = true,
+	armyGroups = true,
+	constructionJobs = true,
+	trainingJobs = true,
+	monuments = true,
+	buffInventory = true,
+	activeBuffs = true,
+	offlineSnapshot = true,
+	lastAccountedAt = true,
+	marketQuota = true,
+	mergeProtectionUntil = true,
+}
 
 local NORMAL_RESOURCE_SET: { [string]: boolean } = {
 	Wood = true,
@@ -86,6 +118,20 @@ end
 
 local function isNonNegNum(v: any): boolean
 	return isFiniteNumber(v) and v >= 0
+end
+
+local function isArrayTable(t: any): boolean
+	if type(t) ~= "table" then
+		return false
+	end
+	local count = 0
+	for k in pairs(t) do
+		if type(k) ~= "number" or k < 1 or math.floor(k) ~= k then
+			return false
+		end
+		count += 1
+	end
+	return count == #t
 end
 
 local function deepCopy(val: any, seen: { [any]: any }?): any
@@ -185,7 +231,7 @@ function DurableSettlement.GetPlayerKey(userId: number): string
 end
 
 -- ============================================================================
--- Per-Player Mutation Coordinator (R3.3-C)
+-- Per-Player Mutation Coordinator (R3.3-C / R3.3.1-C)
 -- ============================================================================
 
 export type CoordinatorPlayerState = {
@@ -265,6 +311,25 @@ function DurableSettlement.CreateCoordinator()
 		end
 	end
 
+	-- R3.3.1-C: Explicit RAM reconciliation confirmation gate.
+	-- Only clears Unknown when syncSucceeded == true AND opId matches the active Unknown operation.
+	function coordinator:CompleteRamReconciliation(userId: number, opId: string, syncSucceeded: boolean): boolean
+		local st = players[userId]
+		if not st or st.unknownOpId == nil then
+			return false
+		end
+		if st.unknownOpId ~= opId then
+			return false
+		end
+		if syncSucceeded ~= true then
+			return false
+		end
+		st.unknownOpId = nil
+		st.unknownKind = nil
+		st.unknownReason = nil
+		return true
+	end
+
 	function coordinator:IsUnknownBlocked(userId: number): (boolean, string?, string?)
 		local st = players[userId]
 		if st and st.unknownOpId ~= nil then
@@ -313,10 +378,6 @@ function DurableSettlement.CreateCoordinator()
 		players[userId] = nil
 	end
 
-	-- Executes fn under per-player exclusive serialization.
-	-- Never uses a global lock; different userIds execute independently.
-	-- Prevents re-entrant deadlock inside the same userId's active callback.
-	-- Supports cooperative FIFO queueing if a concurrent coroutine calls Run while active.
 	function coordinator:Run(
 		userId: number,
 		kind: string,
@@ -367,8 +428,6 @@ function DurableSettlement.CreateCoordinator()
 			}
 		end
 
-		-- Re-entrancy guard: if we are already inside an active call for this userId and no yieldFn is available,
-		-- or if the same coroutine attempts nested re-entry, fail immediately instead of deadlocking.
 		if st.active then
 			if type(options.yieldFn) ~= "function" then
 				return {
@@ -403,7 +462,6 @@ function DurableSettlement.CreateCoordinator()
 			return entry.result
 		end
 
-		-- Acquire per-player lock
 		st.active = true
 		st.activeKind = kind
 		st.activeOpId = opId
@@ -419,7 +477,6 @@ function DurableSettlement.CreateCoordinator()
 			finalResult = res
 		end
 
-		-- Drain any queued entries in strict FIFO order
 		while #st.queue > 0 do
 			local nextEntry = table.remove(st.queue, 1)
 			if nextEntry and not nextEntry.done then
@@ -467,7 +524,180 @@ function DurableSettlement.CreateCoordinator()
 end
 
 -- ============================================================================
--- Schema v8 Record Validation & Receipt Retention Helpers
+-- Pending Reward Classification (SchemaV8 Parity — R3.3.1-E)
+-- ============================================================================
+
+local function hasPositiveResourceMap(t: any): boolean
+	if type(t) ~= "table" then
+		return false
+	end
+	for _, v in pairs(t) do
+		if isFiniteNumber(v) and v > 0 then
+			return true
+		end
+	end
+	return false
+end
+
+local function hasNonEmptyCollectionIds(v: any): boolean
+	if type(v) ~= "table" then
+		return false
+	end
+	if isArrayTable(v) then
+		return #v > 0
+	end
+	return next(v) ~= nil
+end
+
+local function normalizePendingCollectionIds(raw: any): { string }?
+	if raw == nil then
+		return nil
+	end
+	if type(raw) ~= "table" then
+		return nil
+	end
+	local out: { string } = {}
+	local seen: { [string]: boolean } = {}
+	if isArrayTable(raw) then
+		for _, cid in ipairs(raw) do
+			if type(cid) == "string" and cid ~= "" and not seen[cid] then
+				seen[cid] = true
+				table.insert(out, cid)
+			end
+		end
+	else
+		for _, k in ipairs(sortedKeys(raw)) do
+			if type(k) == "string" and k ~= "" and raw[k] ~= nil and raw[k] ~= false and not seen[k] then
+				seen[k] = true
+				table.insert(out, k)
+			end
+		end
+	end
+	return out
+end
+
+-- Matches SchemaV8.ClassifyPendingReward exact semantics
+local function classifyPendingReward(entry: any): {
+	valid: boolean,
+	channel: string?,
+	countsAgainstNormalQuota: boolean,
+	protected: boolean,
+	mergePolicy: string?,
+	isMixed: boolean,
+	reason: string?,
+}
+	if type(entry) ~= "table" or type(entry.category) ~= "string" or not VALID_PENDING_CATEGORIES[entry.category] then
+		return {
+			valid = false,
+			channel = nil,
+			countsAgainstNormalQuota = false,
+			protected = false,
+			mergePolicy = nil,
+			isMixed = false,
+			reason = "Geçersiz bekleyen ödül kategorisi",
+		}
+	end
+	local cat = entry.category
+	local items = if type(entry.items) == "table" then entry.items else {}
+	local hasNormalRes = hasPositiveResourceMap(items.resources)
+	local hasProtectedPart = (isFiniteNumber(items.shards) and items.shards > 0)
+		or hasNonEmptyCollectionIds(items.collectionIds)
+		or (type(items.entitlements) == "table" and next(items.entitlements) ~= nil)
+
+	local isPaid = (cat == "PaidEntitlement")
+	local isMigrationComp = (cat == "ProtectedMigrationCompensation")
+	local isMixed = (not isPaid) and (not isMigrationComp) and hasNormalRes and hasProtectedPart
+
+	local channel = if isPaid then "paid" else "normal"
+	local countsAgainstNormalQuota = (not isPaid) and (not isMigrationComp)
+	local isProtected = (cat ~= "NormalResource") or hasProtectedPart
+
+	local mergePolicy: string
+	if isPaid or isMigrationComp then
+		mergePolicy = "PreserveOnMerge"
+	elseif isMixed then
+		mergePolicy = "SplitOnMerge"
+	elseif cat == "ShardOrCollection" then
+		mergePolicy = "PreserveOnMerge"
+	else
+		mergePolicy = "ResetOnMerge"
+	end
+
+	return {
+		valid = true,
+		channel = channel,
+		countsAgainstNormalQuota = countsAgainstNormalQuota,
+		protected = isProtected,
+		mergePolicy = mergePolicy,
+		isMixed = isMixed,
+		reason = nil,
+	}
+end
+
+local function computeDeliveryState(entry: { items: any, remaining: any }): string
+	local items = if type(entry.items) == "table" then entry.items else {}
+	local rem = if type(entry.remaining) == "table" then entry.remaining else {}
+	local anyRemaining = false
+	local allEqualFull = true
+
+	if type(items.resources) == "table" then
+		local remRes = if type(rem.resources) == "table" then rem.resources else {}
+		for k, totalAmt in pairs(items.resources) do
+			if isFiniteNumber(totalAmt) and totalAmt > 0 then
+				local rAmt = tonumber(remRes[k]) or 0
+				if rAmt > 0 then
+					anyRemaining = true
+				end
+				if rAmt ~= totalAmt then
+					allEqualFull = false
+				end
+			end
+		end
+	end
+	if isFiniteNumber(items.shards) and items.shards > 0 then
+		local rShards = tonumber(rem.shards) or 0
+		if rShards > 0 then
+			anyRemaining = true
+		end
+		if rShards ~= items.shards then
+			allEqualFull = false
+		end
+	end
+	if type(items.collectionIds) == "table" and #items.collectionIds > 0 then
+		local remCols = if type(rem.collectionIds) == "table" then rem.collectionIds else {}
+		if #remCols > 0 then
+			anyRemaining = true
+		end
+		if #remCols ~= #items.collectionIds then
+			allEqualFull = false
+		end
+	end
+	if type(items.entitlements) == "table" then
+		local remEnt = if type(rem.entitlements) == "table" then rem.entitlements else {}
+		for k, totalCnt in pairs(items.entitlements) do
+			if isFiniteNumber(totalCnt) and totalCnt > 0 then
+				local rCnt = tonumber(remEnt[k]) or 0
+				if rCnt > 0 then
+					anyRemaining = true
+				end
+				if rCnt ~= totalCnt then
+					allEqualFull = false
+				end
+			end
+		end
+	end
+
+	if not anyRemaining then
+		return "FullyDelivered"
+	elseif allEqualFull then
+		return "Unclaimed"
+	else
+		return "PartiallyDelivered"
+	end
+end
+
+-- ============================================================================
+-- Schema v8 Record Fencing, Ledger Cross-Check & Capacity Reservation Helpers
 -- ============================================================================
 
 local function ensureRetentionTable(op: { [string]: any }): { [string]: any }
@@ -494,7 +724,174 @@ local function ensurePendingIntentsTable(op: { [string]: any }): { [string]: any
 	return op.pendingIntents
 end
 
-local function validateRecordAndFence(oldData: any, req: { [string]: any }): (boolean, string?)
+local function targetReceiptMapForKind(kind: string): string
+	if kind == DurableSettlement.OPERATION_KINDS.DuelResult or kind == DurableSettlement.OPERATION_KINDS.ArenaResult then
+		return "duelReceipts"
+	elseif kind == DurableSettlement.OPERATION_KINDS.PurchaseReceipt then
+		return "purchaseReceipts"
+	end
+	return "rewardReceipts"
+end
+
+-- R3.3.1-A: Cross-ledger receipt collision lookup (checks rewardReceipts, duelReceipts, purchaseReceipts, recentTransitions)
+local function findExistingReceiptAcrossLedgers(op: { [string]: any }, opId: string): (string?, any?)
+	if type(op.rewardReceipts) == "table" and op.rewardReceipts[opId] ~= nil then
+		return "rewardReceipts", op.rewardReceipts[opId]
+	end
+	if type(op.duelReceipts) == "table" and op.duelReceipts[opId] ~= nil then
+		return "duelReceipts", op.duelReceipts[opId]
+	end
+	if type(op.purchaseReceipts) == "table" and op.purchaseReceipts[opId] ~= nil then
+		return "purchaseReceipts", op.purchaseReceipts[opId]
+	end
+	if type(op.recentTransitions) == "table" then
+		for _, trId in ipairs(op.recentTransitions) do
+			if trId == opId then
+				return "recentTransitions", { operationId = opId, kind = "Transition" }
+			end
+		end
+	end
+	return nil, nil
+end
+
+-- R3.3.1-A: Verify existing pendingIntent matches expectedKind & fingerprint BEFORE any mutation or deletion
+local function verifyExistingIntent(op: { [string]: any }, opId: string, expectedKind: string, fp: string): (boolean, boolean, string?)
+	if type(op.pendingIntents) ~= "table" then
+		return true, false, nil
+	end
+	local existing = op.pendingIntents[opId]
+	if existing == nil then
+		return true, false, nil
+	end
+	if type(existing) ~= "table" then
+		return false, true, "IntentContentMismatch: bozuk bekleyen intent kaydı"
+	end
+	if existing.operationKind ~= expectedKind or existing.fingerprint ~= fp then
+		return false, true, string.format(
+			"IntentContentMismatch: mevcut intent (%s) ile gönderilen işlem (%s) veya içerik uyuşmuyor",
+			tostring(existing.operationKind),
+			tostring(expectedKind)
+		)
+	end
+	return true, true, nil
+end
+
+local function countPendingIntentsForLedger(intents: any, ledgerMapName: string, excludeOpId: string?): number
+	if type(intents) ~= "table" then
+		return 0
+	end
+	local n = 0
+	for opId, intent in pairs(intents) do
+		if opId ~= excludeOpId and type(intent) == "table" and type(intent.operationKind) == "string" then
+			if targetReceiptMapForKind(intent.operationKind) == ledgerMapName then
+				n += 1
+			end
+		end
+	end
+	return n
+end
+
+local function countPendingIntentNormalQuota(intents: any, excludeOpId: string?): number
+	if type(intents) ~= "table" then
+		return 0
+	end
+	local n = 0
+	for opId, intent in pairs(intents) do
+		if opId ~= excludeOpId and type(intent) == "table" and intent.operationKind == DurableSettlement.OPERATION_KINDS.DurableReward then
+			local pr = type(intent.immutableOutcome) == "table" and intent.immutableOutcome.pendingReward
+			if type(pr) == "table" then
+				local cls = classifyPendingReward(pr)
+				if cls.valid and cls.countsAgainstNormalQuota then
+					n += 1
+				end
+			end
+		end
+	end
+	return n
+end
+
+local function findPendingRewardIdInIntents(intents: any, rewardId: string, excludeOpId: string?): string?
+	if type(intents) ~= "table" then
+		return nil
+	end
+	for opId, intent in pairs(intents) do
+		if opId ~= excludeOpId and type(intent) == "table" and type(intent.immutableOutcome) == "table" then
+			local out = intent.immutableOutcome
+			if type(out.pendingReward) == "table" and out.pendingReward.rewardId == rewardId then
+				return opId
+			end
+			if out.deliverToPaidPending == true then
+				local paidRid = out.rewardId or ("Paid:" .. tostring(opId))
+				if paidRid == rewardId then
+					return opId
+				end
+			end
+		end
+	end
+	return nil
+end
+
+-- R3.3.1-B: Defense-in-depth epoch archival guard (rejects BOTH omitted epoch and <= archivedEpoch when archive is active)
+local function checkEpochArchiveBoundary(reqEpoch: any, archivedEpoch: number): (boolean, string?)
+	if archivedEpoch <= 0 then
+		return true, nil
+	end
+	if reqEpoch == nil or not isPosInt(reqEpoch) then
+		return false, "EpochRequiredWhenArchiveActive: arşiv sınırı aktifken geçerli pozitif epoch zorunludur"
+	end
+	if reqEpoch <= archivedEpoch then
+		return false, "ArchivedEpochOperationRejected: arşivlenmiş epoch işlemi tekrar uygulanamaz"
+	end
+	return true, nil
+end
+
+-- R3.3.1-D: Mandatory fencing for ALL authoritative player mutations
+local function validateBaseRequest(req: any, expectedKind: string?, requireFence: boolean?): (boolean, string?)
+	if type(req) ~= "table" then
+		return false, "InvalidRequest: istek tablo olmalı"
+	end
+	if type(req.operationId) ~= "string" or req.operationId == "" or #req.operationId > DurableSettlement.MAX_OPERATION_ID_LENGTH then
+		return false, "InvalidOperationId: geçersiz veya boş operationId"
+	end
+	if expectedKind ~= nil and req.operationKind ~= expectedKind then
+		return false, string.format("InvalidOperationKind: beklenen '%s', gelen '%s'", expectedKind, tostring(req.operationKind))
+	end
+	if not isPosInt(req.userId) then
+		return false, "InvalidUserId: userId pozitif tam sayı olmalı"
+	end
+	if type(req.source) ~= "string" or req.source == "" then
+		return false, "InvalidSource: kaynak belirtilmeli"
+	end
+	if req.createdAt ~= nil and not isNonNegNum(req.createdAt) then
+		return false, "InvalidCreatedAt: createdAt negatif olmayan sonlu sayı olmalı"
+	end
+
+	local enforceFence = (requireFence ~= false)
+	if enforceFence then
+		if type(req.expectedSessionId) ~= "string" or req.expectedSessionId == "" then
+			return false, "MissingFenceSessionId: expectedSessionId zorunludur"
+		end
+		if not isNonNegInt(req.expectedRevision) then
+			return false, "MissingFenceRevision: expectedRevision negatif olmayan tam sayı olarak zorunludur"
+		end
+		if not isPosInt(req.expectedGeneration) then
+			return false, "MissingFenceGeneration: expectedGeneration pozitif tam sayı olarak zorunludur"
+		end
+		if not isNonNegNum(req.now) then
+			return false, "MissingFenceTimestamp: now negatif olmayan sonlu zaman damgası olarak zorunludur"
+		end
+	else
+		if req.expectedRevision ~= nil and not isNonNegInt(req.expectedRevision) then
+			return false, "InvalidExpectedRevision: expectedRevision negatif olmayan tam sayı olmalı"
+		end
+		if req.expectedGeneration ~= nil and not isPosInt(req.expectedGeneration) then
+			return false, "InvalidExpectedGeneration: expectedGeneration pozitif tam sayı olmalı"
+		end
+	end
+	return true, nil
+end
+
+local function validateRecordAndFence(oldData: any, req: { [string]: any }, meta: { [string]: any }?): (boolean, string?)
 	if type(oldData) ~= "table" then
 		return false, "MissingRecord: yetkili oyuncu kaydı bulunamadı"
 	end
@@ -515,70 +912,45 @@ local function validateRecordAndFence(oldData: any, req: { [string]: any }): (bo
 		return false, "CorruptV8Record: operations.sessionFence eksik"
 	end
 
-	if req.expectedSessionId ~= nil then
-		if fence.sessionId ~= req.expectedSessionId then
-			return false, "SessionFenceMismatch: aktif oturum sahipliği uyuşmuyor"
+	if type(fence.sessionId) ~= "string" or fence.sessionId == "" or fence.sessionId ~= req.expectedSessionId then
+		return false, "SessionFenceMismatch: aktif oturum sahipliği uyuşmuyor veya kilit serbest bırakılmış"
+	end
+
+	if not isFiniteNumber(fence.sessionLockExpiresAt) or fence.sessionLockExpiresAt <= 0 or req.now > fence.sessionLockExpiresAt then
+		return false, "SessionLockExpired: oturum kilidi süresi dolmuş veya geçersiz"
+	end
+
+	local curGen = tonumber(oldData.kingdom.generation) or 0
+	if curGen ~= req.expectedGeneration then
+		if meta then
+			meta.conflict = true
+			meta.authoritativeGeneration = curGen
+			meta.authoritativeRevision = tonumber(op.saveRevision) or 0
 		end
+		return false, string.format("GenerationMismatch: beklenen %d, mevcut %d", req.expectedGeneration, curGen)
 	end
 
 	local curRev = tonumber(op.saveRevision) or 0
-	if req.expectedRevision ~= nil then
-		if req.strictRevision == true then
-			if curRev ~= req.expectedRevision then
-				return false, string.format("RevisionMismatch: beklenen %d, mevcut %d", req.expectedRevision, curRev)
-			end
-		else
-			if curRev > req.expectedRevision then
-				return false, string.format("StaleRevisionConflict: mevcut %d > beklenen %d", curRev, req.expectedRevision)
-			end
+	if curRev ~= req.expectedRevision then
+		if meta then
+			meta.conflict = true
+			meta.authoritativeRevision = curRev
+			meta.authoritativeGeneration = curGen
 		end
-	end
-
-	if req.expectedGeneration ~= nil then
-		local curGen = tonumber(oldData.kingdom.generation) or 0
-		if curGen ~= req.expectedGeneration then
-			return false, string.format("GenerationMismatch: beklenen %d, mevcut %d", req.expectedGeneration, curGen)
+		if req.expectedRevision > curRev then
+			return false, string.format("FutureRevisionRejected: beklenen %d > mevcut %d", req.expectedRevision, curRev)
 		end
-	end
-
-	if req.now ~= nil and isFiniteNumber(fence.sessionLockExpiresAt) and fence.sessionLockExpiresAt > 0 then
-		if req.enforceLockExpiry == true and req.now > fence.sessionLockExpiresAt then
-			return false, "SessionLockExpired: oturum kilidi süresi dolmuş"
-		end
+		return false, string.format("RevisionMismatch: beklenen %d, mevcut %d", req.expectedRevision, curRev)
 	end
 
 	return true, nil
 end
 
-local function validateBaseRequest(req: any, expectedKind: string?): (boolean, string?)
-	if type(req) ~= "table" then
-		return false, "InvalidRequest: istek tablo olmalı"
-	end
-	if type(req.operationId) ~= "string" or req.operationId == "" or #req.operationId > DurableSettlement.MAX_OPERATION_ID_LENGTH then
-		return false, "InvalidOperationId: geçersiz veya boş operationId"
-	end
-	if expectedKind ~= nil and req.operationKind ~= expectedKind then
-		return false, string.format("InvalidOperationKind: beklenen '%s', gelen '%s'", expectedKind, tostring(req.operationKind))
-	end
-	if not isPosInt(req.userId) then
-		return false, "InvalidUserId: userId pozitif tam sayı olmalı"
-	end
-	if type(req.source) ~= "string" or req.source == "" then
-		return false, "InvalidSource: kaynak belirtilmeli"
-	end
-	if req.createdAt ~= nil and not isNonNegNum(req.createdAt) then
-		return false, "InvalidCreatedAt: createdAt negatif olmayan sonlu sayı olmalı"
-	end
-	if req.expectedRevision ~= nil and not isNonNegInt(req.expectedRevision) then
-		return false, "InvalidExpectedRevision: expectedRevision negatif olmayan tam sayı olmalı"
-	end
-	if req.expectedGeneration ~= nil and not isPosInt(req.expectedGeneration) then
-		return false, "InvalidExpectedGeneration: expectedGeneration pozitif tam sayı olmalı"
-	end
-	return true, nil
-end
+-- ============================================================================
+-- Shared Outcome Validators (Reused by CommitIntent & Commit* — R3.3.1-A)
+-- ============================================================================
 
-local function validateGrantBag(bag: any, allowPaidEntitlements: boolean): (boolean, string?)
+local function validateGrantBag(bag: any, allowPaidEntitlements: boolean, requireArrayCollections: boolean?): (boolean, string?)
 	if type(bag) ~= "table" then
 		return false, "InvalidGrantBag: tablo olmalı"
 	end
@@ -602,16 +974,31 @@ local function validateGrantBag(bag: any, allowPaidEntitlements: boolean): (bool
 		if type(bag.collectionIds) ~= "table" then
 			return false, "InvalidCollectionIds: collectionIds tablo olmalı"
 		end
-		for itemId, stageOrBool in pairs(bag.collectionIds) do
-			if type(itemId) ~= "string" or itemId == "" then
-				return false, "InvalidCollectionId: boş itemId"
-			end
-			if type(stageOrBool) == "number" then
-				if not isPosInt(stageOrBool) or stageOrBool > 4 then
-					return false, "InvalidCollectionStage: stage 1..4 tam sayı olmalı"
+		if isArrayTable(bag.collectionIds) then
+			local seen: { [string]: boolean } = {}
+			for _, cid in ipairs(bag.collectionIds) do
+				if type(cid) ~= "string" or cid == "" then
+					return false, "InvalidCollectionId: boş itemId"
 				end
-			elseif stageOrBool ~= true then
-				return false, "InvalidCollectionValue: true veya 1..4 stage olmalı"
+				if seen[cid] then
+					return false, "DuplicateCollectionId: mükerrer koleksiyon kimliği '" .. cid .. "'"
+				end
+				seen[cid] = true
+			end
+		elseif requireArrayCollections then
+			return false, "InvalidCollectionIds: bekleyen ödül collectionIds benzersiz string dizisi olmalı"
+		else
+			for itemId, stageOrBool in pairs(bag.collectionIds) do
+				if type(itemId) ~= "string" or itemId == "" then
+					return false, "InvalidCollectionId: boş itemId"
+				end
+				if type(stageOrBool) == "number" then
+					if not isPosInt(stageOrBool) or stageOrBool > 4 then
+						return false, "InvalidCollectionStage: stage 1..4 tam sayı olmalı"
+					end
+				elseif stageOrBool ~= true then
+					return false, "InvalidCollectionValue: true veya 1..4 stage olmalı"
+				end
 			end
 		end
 	end
@@ -630,6 +1017,70 @@ local function validateGrantBag(bag: any, allowPaidEntitlements: boolean): (bool
 				return false, "InvalidEntitlementQty: entitlement miktarı pozitif tam sayı olmalı"
 			end
 		end
+	end
+	return true, nil
+end
+
+local function validateDurableRewardOutcome(outcome: any): (boolean, string?)
+	if type(outcome) ~= "table" then
+		return false, "InvalidOutcome: immutableOutcome tablo olmalı"
+	end
+	local okBag, bagErr = validateGrantBag(outcome, false, false)
+	if not okBag then
+		return false, bagErr
+	end
+	if outcome.kingXP ~= nil and not isNonNegInt(outcome.kingXP) then
+		return false, "InvalidKingXP: negatif olmayan tam sayı olmalı"
+	end
+	if outcome.kingLevel ~= nil and not isPosInt(outcome.kingLevel) then
+		return false, "InvalidKingLevel: pozitif tam sayı olmalı"
+	end
+	if outcome.pendingReward ~= nil then
+		local pr = outcome.pendingReward
+		if type(pr) ~= "table" or type(pr.rewardId) ~= "string" or pr.rewardId == "" then
+			return false, "InvalidPendingReward: rewardId gerekli"
+		end
+		if not VALID_PENDING_CATEGORIES[pr.category] then
+			return false, "InvalidPendingCategory: geçersiz kategori"
+		end
+		local okPrBag, prBagErr = validateGrantBag(pr.items, pr.category == "PaidEntitlement", false)
+		if not okPrBag then
+			return false, "InvalidPendingItems: " .. tostring(prBagErr)
+		end
+	end
+	return true, nil
+end
+
+local function validateCompetitiveOutcome(opId: string, expectedMode: string, outcome: any): (boolean, string?)
+	if type(outcome) ~= "table" then
+		return false, "InvalidOutcome: immutableOutcome tablo olmalı"
+	end
+	if outcome.mode ~= expectedMode then
+		return false, string.format("ModeMismatch: beklenen '%s', gelen '%s'", expectedMode, tostring(outcome.mode))
+	end
+	if outcome.result == "Cancelled" then
+		return false, "CancelledMatchProducesNoStats: iptal edilen maç istatistik üretmez"
+	end
+	if not VALID_DUEL_OUTCOMES[outcome.result] then
+		return false, "InvalidMatchResult: Win/Loss/Draw olmalı"
+	end
+	local expectedPrefix = expectedMode .. ":"
+	if string.sub(opId, 1, #expectedPrefix) ~= expectedPrefix then
+		return false, "ModeScopedOperationIdRequired: operationId '" .. expectedPrefix .. "' ile başlamalı"
+	end
+	if outcome.resources ~= nil or outcome.shards ~= nil or outcome.collectionIds ~= nil or outcome.kingXP ~= nil then
+		return false, "ZeroEconomicRewardPolicy: Düello/Arena ekonomik ödül üretemez"
+	end
+	return true, nil
+end
+
+local function validatePurchaseOutcome(outcome: any): (boolean, string?)
+	if type(outcome) ~= "table" or type(outcome.productId) ~= "string" or outcome.productId == "" then
+		return false, "InvalidPurchaseOutcome: productId gerekli"
+	end
+	local okBag, bagErr = validateGrantBag(outcome.items or outcome, true, false)
+	if not okBag then
+		return false, bagErr
 	end
 	return true, nil
 end
@@ -673,7 +1124,7 @@ local function hasRemainingItems(rem: { [string]: any }): boolean
 	if isFiniteNumber(rem.shards) and rem.shards > 0 then
 		return true
 	end
-	if type(rem.collectionIds) == "table" and next(rem.collectionIds) ~= nil then
+	if hasNonEmptyCollectionIds(rem.collectionIds) then
 		return true
 	end
 	if type(rem.entitlements) == "table" then
@@ -698,15 +1149,26 @@ local function applyGrantBagToRecord(rec: { [string]: any }, bag: { [string]: an
 		rec.profile.shards = (tonumber(rec.profile.shards) or 0) + bag.shards
 	end
 	if type(bag.collectionIds) == "table" then
-		for itemId, stageOrBool in pairs(bag.collectionIds) do
-			local targetStage = if type(stageOrBool) == "number" then stageOrBool else 1
-			local cur = rec.profile.collection[itemId]
-			if type(cur) == "table" and isPosInt(cur.stage) then
-				if targetStage > cur.stage then
-					cur.stage = targetStage
+		if isArrayTable(bag.collectionIds) then
+			for _, itemId in ipairs(bag.collectionIds) do
+				if type(itemId) == "string" and itemId ~= "" then
+					local cur = rec.profile.collection[itemId]
+					if type(cur) ~= "table" or not isPosInt(cur.stage) then
+						rec.profile.collection[itemId] = { stage = 1 }
+					end
 				end
-			else
-				rec.profile.collection[itemId] = { stage = targetStage }
+			end
+		else
+			for itemId, stageOrBool in pairs(bag.collectionIds) do
+				local targetStage = if type(stageOrBool) == "number" then stageOrBool else 1
+				local cur = rec.profile.collection[itemId]
+				if type(cur) == "table" and isPosInt(cur.stage) then
+					if targetStage > cur.stage then
+						cur.stage = targetStage
+					end
+				else
+					rec.profile.collection[itemId] = { stage = targetStage }
+				end
 			end
 		end
 	end
@@ -729,21 +1191,40 @@ local function applyGrantBagToRecord(rec: { [string]: any }, bag: { [string]: an
 	end
 end
 
-local function classifyAdapterError(errMsg: string): string
-	local lower = string.lower(errMsg)
-	if string.find(lower, "timeout", 1, true)
-		or string.find(lower, "unknown", 1, true)
-		or string.find(lower, "postwrite", 1, true)
-		or string.find(lower, "network", 1, true)
-		or string.find(lower, "502", 1, true)
-		or string.find(lower, "503", 1, true)
-	then
-		return DurableSettlement.STATUS.Unknown
+-- R3.3.1-C: Cache-bypassing authoritative read via read-only UpdateAsync probe (matches SessionLockStore.VerifyAuthoritativeRecord)
+local function readAuthoritativeRecord(adapter: any, key: string): (boolean, any?, string?)
+	if type(adapter) ~= "table" or type(adapter.UpdateAsync) ~= "function" then
+		return false, nil, "InvalidAdapter: yetkili okuma için UpdateAsync gerekli"
 	end
-	return DurableSettlement.STATUS.DefinitiveFailure
+	local captured: any = nil
+	local probeCalled = false
+	local ok, err = pcall(function()
+		adapter:UpdateAsync(key, function(oldData)
+			probeCalled = true
+			captured = deepCopy(oldData)
+			return nil -- Read-only probe: zero write, bypasses DataStore read cache
+		end)
+	end)
+	if not ok then
+		return false, nil, tostring(err)
+	end
+	if not probeCalled then
+		return false, nil, "AuthoritativeProbeNotExecuted"
+	end
+	return true, captured, nil
 end
 
--- Executes a single atomic UpdateAsync call safely, wrapping coordinator serialization & Unknown handling.
+-- R3.3.1-C: Fail-closed error classification. NEVER downgrade an uncertain write error to DefinitiveFailure by keyword matching!
+local function classifyUncertainError(errVal: any, transformReturnedNonNil: boolean): (string, string)
+	if not transformReturnedNonNil and type(errVal) == "table" and errVal.definitivePreWrite == true then
+		return DurableSettlement.STATUS.DefinitiveFailure, tostring(errVal.message or errVal.reason or "PreWriteDefinitiveFailure")
+	end
+	-- Any other adapter error (especially after transform returned a payload, or any unrecognized error string)
+	-- MUST remain Unknown until verified via cache-bypassing authoritative reconciliation!
+	local errStr = if type(errVal) == "table" then tostring(errVal.message or errVal.reason or "AdapterError") else tostring(errVal)
+	return DurableSettlement.STATUS.Unknown, errStr
+end
+
 local function runCoordinatedUpdate(
 	adapter: any,
 	coordinator: any?,
@@ -757,15 +1238,25 @@ local function runCoordinatedUpdate(
 		return {
 			status = DurableSettlement.STATUS.DefinitiveFailure,
 			reason = "InvalidAdapter: UpdateAsync bulunamadı",
+			purchaseDecision = "NotProcessedYet",
 		}
 	end
 
 	local function execute(): any
 		local key = DurableSettlement.GetPlayerKey(userId)
-		local transformFn, readOutcomeFn = transformFactory()
+		local innerTransform, readOutcomeFn = transformFactory()
+		local transformReturnedNonNil = false
+
+		local wrappedTransform = function(oldData: any): any?
+			local out = innerTransform(oldData)
+			if out ~= nil then
+				transformReturnedNonNil = true
+			end
+			return out
+		end
 
 		local ok, updated = pcall(function()
-			return adapter:UpdateAsync(key, transformFn)
+			return adapter:UpdateAsync(key, wrappedTransform)
 		end)
 
 		local meta = readOutcomeFn()
@@ -774,15 +1265,17 @@ local function runCoordinatedUpdate(
 				status = meta.abortStatus or DurableSettlement.STATUS.DefinitiveFailure,
 				reason = meta.abortReason or "İşlem ön kontrolde reddedildi",
 				isDuplicate = meta.isDuplicate == true,
+				conflict = meta.conflict == true,
+				authoritativeRevision = meta.authoritativeRevision,
+				authoritativeGeneration = meta.authoritativeGeneration,
 				newRevision = meta.newRevision,
 				authoritativeRecord = meta.authoritativeRecord,
-				purchaseDecision = meta.purchaseDecision,
+				purchaseDecision = meta.purchaseDecision or "NotProcessedYet",
 			}
 		end
 
 		if not ok then
-			local errStr = tostring(updated)
-			local status = classifyAdapterError(errStr)
+			local status, errStr = classifyUncertainError(updated, transformReturnedNonNil)
 			if status == DurableSettlement.STATUS.Unknown and coordinator then
 				coordinator:SetUnknownState(userId, opId, kind, errStr)
 			end
@@ -795,7 +1288,17 @@ local function runCoordinatedUpdate(
 		end
 
 		if updated == nil then
-			-- Transform returned nil without setting abort metadata -> treat as definitive no-op failure
+			if transformReturnedNonNil then
+				if coordinator then
+					coordinator:SetUnknownState(userId, opId, kind, "UpdateAsync returned nil after non-nil transform")
+				end
+				return {
+					status = DurableSettlement.STATUS.Unknown,
+					reason = "UpdateAsync yazım sonrası boş döndü (belirsiz)",
+					isDuplicate = false,
+					purchaseDecision = "NotProcessedYet",
+				}
+			end
 			return {
 				status = DurableSettlement.STATUS.DefinitiveFailure,
 				reason = "UpdateAsync nil döndü",
@@ -822,29 +1325,41 @@ local function runCoordinatedUpdate(
 end
 
 -- ============================================================================
--- R3.3-E: Durable Intent Registration (Pre-Commit Recovery Contract)
+-- R3.3-E / R3.3.1-A: Durable Intent Registration (Pre-Commit Recovery Contract)
 -- ============================================================================
 
 function DurableSettlement.CommitIntent(adapter: any, req: { [string]: any }, coordinator: any?): any
-	local okBase, baseErr = validateBaseRequest(req, nil)
+	local okBase, baseErr = validateBaseRequest(req, nil, true)
 	if not okBase then
 		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = baseErr }
 	end
-	if type(req.targetKind) ~= "string" or not VALID_OP_KINDS[req.targetKind] then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidTargetKind: geçersiz hedef işlem türü" }
+	if type(req.targetKind) ~= "string" or not RECOVERABLE_INTENT_KINDS[req.targetKind] then
+		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "UnsupportedIntentTargetKind: yalnızca kurtarılabilir işlem türleri intent olabilir" }
 	end
-	if type(req.immutableOutcome) ~= "table" then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidOutcome: immutableOutcome tablo olmalı" }
+
+	-- Validate immutableOutcome BEFORE persisting durable intent!
+	local okOutcome, outcomeErr
+	if req.targetKind == DurableSettlement.OPERATION_KINDS.DurableReward then
+		okOutcome, outcomeErr = validateDurableRewardOutcome(req.immutableOutcome)
+	elseif req.targetKind == DurableSettlement.OPERATION_KINDS.DuelResult then
+		okOutcome, outcomeErr = validateCompetitiveOutcome(req.operationId, "ArmyDuel", req.immutableOutcome)
+	elseif req.targetKind == DurableSettlement.OPERATION_KINDS.ArenaResult then
+		okOutcome, outcomeErr = validateCompetitiveOutcome(req.operationId, "CollectionArena", req.immutableOutcome)
+	elseif req.targetKind == DurableSettlement.OPERATION_KINDS.PurchaseReceipt then
+		okOutcome, outcomeErr = validatePurchaseOutcome(req.immutableOutcome)
+	end
+	if not okOutcome then
+		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = outcomeErr }
 	end
 
 	local fp = DurableSettlement.ComputeOutcomeFingerprint(req.targetKind, req.immutableOutcome)
-	local now = req.createdAt or 0
+	local now = req.createdAt or req.now
 
 	return runCoordinatedUpdate(adapter, coordinator, req.userId, DurableSettlement.OPERATION_KINDS.CommitIntent, req.operationId, function()
 		local meta: { [string]: any } = {}
 		local function transform(oldData: any): any?
 			meta = {}
-			local okFence, fenceErr = validateRecordAndFence(oldData, req)
+			local okFence, fenceErr = validateRecordAndFence(oldData, req, meta)
 			if not okFence then
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
@@ -854,15 +1369,32 @@ function DurableSettlement.CommitIntent(adapter: any, req: { [string]: any }, co
 
 			local rec = deepCopy(oldData)
 			local op = rec.operations
-			local receiptMapName = if req.targetKind == DurableSettlement.OPERATION_KINDS.DuelResult
-					or req.targetKind == DurableSettlement.OPERATION_KINDS.ArenaResult
-				then "duelReceipts"
-				elseif req.targetKind == DurableSettlement.OPERATION_KINDS.PurchaseReceipt then "purchaseReceipts"
-				else "rewardReceipts"
+			local retention = ensureRetentionTable(op)
+			local targetMapName = targetReceiptMapForKind(req.targetKind)
 
-			local existingReceipt = op[receiptMapName] and op[receiptMapName][req.operationId]
+			-- Defense-in-depth archive epoch guard
+			if targetMapName == "rewardReceipts" then
+				local okEp, epErr = checkEpochArchiveBoundary(req.epoch, tonumber(retention.archivedRewardEpoch) or 0)
+				if not okEp then
+					meta.aborted = true
+					meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+					meta.abortReason = epErr
+					return nil
+				end
+			elseif targetMapName == "duelReceipts" then
+				local okEp, epErr = checkEpochArchiveBoundary(req.epoch, tonumber(retention.archivedDuelEpoch) or 0)
+				if not okEp then
+					meta.aborted = true
+					meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+					meta.abortReason = epErr
+					return nil
+				end
+			end
+
+			-- Cross-ledger receipt collision check
+			local foundLedger, existingReceipt = findExistingReceiptAcrossLedgers(op, req.operationId)
 			if existingReceipt ~= nil then
-				if existingReceipt.fingerprint == fp then
+				if foundLedger == targetMapName and existingReceipt.kind == req.targetKind and existingReceipt.fingerprint == fp then
 					meta.aborted = true
 					meta.abortStatus = DurableSettlement.STATUS.Committed
 					meta.isDuplicate = true
@@ -872,14 +1404,16 @@ function DurableSettlement.CommitIntent(adapter: any, req: { [string]: any }, co
 				end
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = "OperationContentMismatch: aynı operationId farklı içerikle kayıtlı"
+				meta.abortReason = if foundLedger ~= targetMapName
+					then "OperationIdLedgerCollision: aynı operationId farklı makbuz defterinde kayıtlı"
+					else "OperationContentMismatch: aynı operationId farklı tür veya içerikle kayıtlı"
 				return nil
 			end
 
 			local intents = ensurePendingIntentsTable(op)
 			local existingIntent = intents[req.operationId]
 			if existingIntent ~= nil then
-				if existingIntent.fingerprint == fp then
+				if existingIntent.operationKind == req.targetKind and existingIntent.fingerprint == fp then
 					meta.aborted = true
 					meta.abortStatus = DurableSettlement.STATUS.Committed
 					meta.isDuplicate = true
@@ -889,8 +1423,48 @@ function DurableSettlement.CommitIntent(adapter: any, req: { [string]: any }, co
 				end
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = "OperationContentMismatch: bekleyen intent içeriği uyuşmuyor"
+				meta.abortReason = "OperationContentMismatch: bekleyen intent türü veya içeriği uyuşmuyor"
 				return nil
+			end
+
+			-- Reserve receipt capacity at CommitIntent time so accepted intents can NEVER be starved later!
+			local cap = if targetMapName == "rewardReceipts"
+				then (tonumber(retention.rewardReceiptCap) or DurableSettlement.DEFAULT_REWARD_RECEIPT_CAP)
+				elseif targetMapName == "duelReceipts" then (tonumber(retention.duelReceiptCap) or DurableSettlement.DEFAULT_DUEL_RECEIPT_CAP)
+				else (tonumber(retention.purchaseReceiptCap) or DurableSettlement.DEFAULT_PURCHASE_RECEIPT_CAP)
+			local usedSlots = countMapEntries(op[targetMapName]) + countPendingIntentsForLedger(intents, targetMapName, nil)
+			if usedSlots >= cap then
+				meta.aborted = true
+				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+				meta.abortReason = string.format("ReceiptLedgerCapReached: %s kapasitesi dolu (%d/%d, intent rezervi dahil)", targetMapName, usedSlots, cap)
+				return nil
+			end
+
+			-- Reserve pending reward quota & rewardId uniqueness at CommitIntent time
+			if req.targetKind == DurableSettlement.OPERATION_KINDS.DurableReward and type(req.immutableOutcome.pendingReward) == "table" then
+				local pr = req.immutableOutcome.pendingReward
+				local cls = classifyPendingReward(pr)
+				if not cls.valid then
+					meta.aborted = true
+					meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+					meta.abortReason = cls.reason
+					return nil
+				end
+				if findPendingReward(rec.kingdom.pendingRewards, pr.rewardId) ~= nil or findPendingRewardIdInIntents(intents, pr.rewardId, nil) ~= nil then
+					meta.aborted = true
+					meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+					meta.abortReason = "DuplicatePendingRewardId: bekleyen ödül kimliği zaten mevcut veya rezerve"
+					return nil
+				end
+				if cls.countsAgainstNormalQuota then
+					local usedQuota = countNormalPendingQuota(rec.kingdom.pendingRewards.normal) + countPendingIntentNormalQuota(intents, nil)
+					if usedQuota >= DurableSettlement.PENDING_REWARD_QUOTA_NORMAL then
+						meta.aborted = true
+						meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+						meta.abortReason = string.format("PendingRewardQuotaFull: normal kota dolu (%d/%d, intent rezervi dahil)", usedQuota, DurableSettlement.PENDING_REWARD_QUOTA_NORMAL)
+						return nil
+					end
+				end
 			end
 
 			intents[req.operationId] = {
@@ -913,52 +1487,28 @@ function DurableSettlement.CommitIntent(adapter: any, req: { [string]: any }, co
 end
 
 -- ============================================================================
--- R3.3-D: Atomic Durable Reward Commit (Encounter / WorldBoss / General)
+-- R3.3-D / R3.3.1-A,E: Atomic Durable Reward Commit
 -- ============================================================================
 
 function DurableSettlement.CommitDurableReward(adapter: any, req: { [string]: any }, coordinator: any?): any
-	local okBase, baseErr = validateBaseRequest(req, DurableSettlement.OPERATION_KINDS.DurableReward)
+	local okBase, baseErr = validateBaseRequest(req, DurableSettlement.OPERATION_KINDS.DurableReward, true)
 	if not okBase then
 		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = baseErr }
 	end
 	local outcome = req.immutableOutcome
-	if type(outcome) ~= "table" then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidOutcome: immutableOutcome tablo olmalı" }
-	end
-
-	-- Validate direct grants
-	local okBag, bagErr = validateGrantBag(outcome, false)
-	if not okBag then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = bagErr }
-	end
-	if outcome.kingXP ~= nil and not isNonNegInt(outcome.kingXP) then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidKingXP: negatif olmayan tam sayı olmalı" }
-	end
-	if outcome.kingLevel ~= nil and not isPosInt(outcome.kingLevel) then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidKingLevel: pozitif tam sayı olmalı" }
-	end
-	if outcome.pendingReward ~= nil then
-		local pr = outcome.pendingReward
-		if type(pr) ~= "table" or type(pr.rewardId) ~= "string" or pr.rewardId == "" then
-			return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidPendingReward: rewardId gerekli" }
-		end
-		if not VALID_PENDING_CATEGORIES[pr.category] then
-			return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidPendingCategory: geçersiz kategori" }
-		end
-		local okPrBag, prBagErr = validateGrantBag(pr.items, pr.category == "PaidEntitlement")
-		if not okPrBag then
-			return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidPendingItems: " .. tostring(prBagErr) }
-		end
+	local okOutcome, outcomeErr = validateDurableRewardOutcome(outcome)
+	if not okOutcome then
+		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = outcomeErr }
 	end
 
 	local fp = DurableSettlement.ComputeOutcomeFingerprint(req.operationKind, outcome)
-	local now = req.createdAt or 0
+	local now = req.createdAt or req.now
 
 	return runCoordinatedUpdate(adapter, coordinator, req.userId, DurableSettlement.OPERATION_KINDS.DurableReward, req.operationId, function()
 		local meta: { [string]: any } = {}
 		local function transform(oldData: any): any?
 			meta = {}
-			local okFence, fenceErr = validateRecordAndFence(oldData, req)
+			local okFence, fenceErr = validateRecordAndFence(oldData, req, meta)
 			if not okFence then
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
@@ -970,18 +1520,18 @@ function DurableSettlement.CommitDurableReward(adapter: any, req: { [string]: an
 			local op = rec.operations
 			local retention = ensureRetentionTable(op)
 
-			-- Epoch archival rejection (R3.3-F)
-			if req.epoch ~= nil and isPosInt(req.epoch) and req.epoch <= (tonumber(retention.archivedRewardEpoch) or 0) then
+			local okEp, epErr = checkEpochArchiveBoundary(req.epoch, tonumber(retention.archivedRewardEpoch) or 0)
+			if not okEp then
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = "ArchivedEpochOperationRejected: arşivlenmiş epoch işlemi tekrar uygulanamaz"
+				meta.abortReason = epErr
 				return nil
 			end
 
-			-- Dedup check (same ID + same content = idempotent replay; same ID + diff content = fail)
-			local existing = op.rewardReceipts[req.operationId]
+			-- Cross-ledger dedup & collision check
+			local foundLedger, existing = findExistingReceiptAcrossLedgers(op, req.operationId)
 			if existing ~= nil then
-				if existing.fingerprint == fp then
+				if foundLedger == "rewardReceipts" and existing.kind == req.operationKind and existing.fingerprint == fp then
 					meta.aborted = true
 					meta.abortStatus = DurableSettlement.STATUS.Committed
 					meta.isDuplicate = true
@@ -991,32 +1541,64 @@ function DurableSettlement.CommitDurableReward(adapter: any, req: { [string]: an
 				end
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = "OperationContentMismatch: aynı operationId farklı ödül içeriğiyle tekrarlandı"
+				meta.abortReason = if foundLedger ~= "rewardReceipts"
+					then "OperationIdLedgerCollision: aynı operationId farklı makbuz defterinde kayıtlı"
+					else "OperationContentMismatch: aynı operationId farklı tür veya ödül içeriğiyle tekrarlandı"
 				return nil
 			end
 
-			-- Bounded ledger cap check BEFORE mutating (NEVER silently evict old receipts!)
-			local cap = tonumber(retention.rewardReceiptCap) or DurableSettlement.DEFAULT_REWARD_RECEIPT_CAP
-			if countMapEntries(op.rewardReceipts) >= cap then
+			-- Verify existing intent BEFORE granting or deleting!
+			local okIntent, hasMatchingIntent, intentErr = verifyExistingIntent(op, req.operationId, req.operationKind, fp)
+			if not okIntent then
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = string.format("ReceiptLedgerCapReached: rewardReceipts kapasitesi dolu (%d/%d); güvenli arşivleme gerekli", countMapEntries(op.rewardReceipts), cap)
+				meta.abortReason = intentErr
 				return nil
 			end
 
-			-- Check pending reward quota BEFORE mutating
+			-- Bounded ledger cap check reserving slots for OTHER accepted pendingIntents
+			local cap = tonumber(retention.rewardReceiptCap) or DurableSettlement.DEFAULT_REWARD_RECEIPT_CAP
+			local reservedByOtherIntents = countPendingIntentsForLedger(op.pendingIntents, "rewardReceipts", if hasMatchingIntent then req.operationId else nil)
+			if countMapEntries(op.rewardReceipts) + reservedByOtherIntents >= cap then
+				meta.aborted = true
+				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+				meta.abortReason = string.format(
+					"ReceiptLedgerCapReached: rewardReceipts kapasitesi dolu (%d+%d/%d)",
+					countMapEntries(op.rewardReceipts),
+					reservedByOtherIntents,
+					cap
+				)
+				return nil
+			end
+
+			-- Classify & validate pending reward using SchemaV8 parity rules BEFORE mutating
+			local pendingEntryToInsert: any = nil
+			local pendingChannel: string? = nil
 			if outcome.pendingReward ~= nil then
 				local pr = outcome.pendingReward
-				local channel = if pr.category == "PaidEntitlement" then "paid" else "normal"
-				local existCh = findPendingReward(rec.kingdom.pendingRewards, pr.rewardId)
-				if existCh ~= nil then
+				local normalizedItems = deepCopy(pr.items)
+				if normalizedItems.collectionIds ~= nil then
+					normalizedItems.collectionIds = normalizePendingCollectionIds(normalizedItems.collectionIds)
+				end
+				local prForClassify = { category = pr.category, items = normalizedItems }
+				local cls = classifyPendingReward(prForClassify)
+				if not cls.valid or not cls.channel or not cls.mergePolicy then
+					meta.aborted = true
+					meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+					meta.abortReason = cls.reason or "Geçersiz bekleyen ödül"
+					return nil
+				end
+				if findPendingReward(rec.kingdom.pendingRewards, pr.rewardId) ~= nil
+					or findPendingRewardIdInIntents(op.pendingIntents, pr.rewardId, if hasMatchingIntent then req.operationId else nil) ~= nil
+				then
 					meta.aborted = true
 					meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
 					meta.abortReason = "DuplicatePendingRewardId: bekleyen ödül kimliği zaten mevcut"
 					return nil
 				end
-				if channel == "normal" and pr.category ~= "ProtectedMigrationCompensation" then
+				if cls.countsAgainstNormalQuota then
 					local used = countNormalPendingQuota(rec.kingdom.pendingRewards.normal)
+						+ countPendingIntentNormalQuota(op.pendingIntents, if hasMatchingIntent then req.operationId else nil)
 					if used >= DurableSettlement.PENDING_REWARD_QUOTA_NORMAL then
 						meta.aborted = true
 						meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
@@ -1024,6 +1606,21 @@ function DurableSettlement.CommitDurableReward(adapter: any, req: { [string]: an
 						return nil
 					end
 				end
+				pendingChannel = cls.channel
+				pendingEntryToInsert = {
+					rewardId = pr.rewardId,
+					source = pr.source or req.source,
+					rewardType = pr.rewardType or "Reward",
+					category = pr.category,
+					protected = cls.protected,
+					mergePolicy = cls.mergePolicy,
+					operationId = req.operationId,
+					createdAt = now,
+					items = deepCopy(normalizedItems),
+					remaining = deepCopy(normalizedItems),
+					deliveryState = "Unclaimed",
+					partialDelivery = { claimCount = 0 },
+				}
 			end
 
 			-- Apply atomic grants
@@ -1063,29 +1660,11 @@ function DurableSettlement.CommitDurableReward(adapter: any, req: { [string]: an
 				end
 			end
 
-			if outcome.pendingReward ~= nil then
-				local pr = outcome.pendingReward
-				local channel = if pr.category == "PaidEntitlement" then "paid" else "normal"
-				local isProtected = (pr.category ~= "NormalResource")
-				local mergePolicy = if pr.category == "NormalResource" then "ResetOnMerge" else "PreserveOnMerge"
-				local entry = {
-					rewardId = pr.rewardId,
-					source = pr.source or req.source,
-					rewardType = pr.rewardType or "Reward",
-					category = pr.category,
-					protected = isProtected,
-					mergePolicy = mergePolicy,
-					operationId = req.operationId,
-					createdAt = now,
-					items = deepCopy(pr.items),
-					remaining = deepCopy(pr.items),
-					deliveryState = "Unclaimed",
-				}
-				table.insert(rec.kingdom.pendingRewards[channel], entry)
+			if pendingEntryToInsert ~= nil and pendingChannel ~= nil then
+				table.insert(rec.kingdom.pendingRewards[pendingChannel], pendingEntryToInsert)
 			end
 
-			-- Clear matching pending intent if present
-			if type(op.pendingIntents) == "table" then
+			if hasMatchingIntent and type(op.pendingIntents) == "table" then
 				op.pendingIntents[req.operationId] = nil
 			end
 
@@ -1116,41 +1695,24 @@ end
 -- ============================================================================
 
 local function commitCompetitiveResult(adapter: any, req: { [string]: any }, expectedKind: string, expectedMode: string, coordinator: any?): any
-	local okBase, baseErr = validateBaseRequest(req, expectedKind)
+	local okBase, baseErr = validateBaseRequest(req, expectedKind, true)
 	if not okBase then
 		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = baseErr }
 	end
 	local outcome = req.immutableOutcome
-	if type(outcome) ~= "table" then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidOutcome: immutableOutcome tablo olmalı" }
-	end
-	if outcome.mode ~= expectedMode then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = string.format("ModeMismatch: beklenen '%s', gelen '%s'", expectedMode, tostring(outcome.mode)) }
-	end
-	if outcome.result == "Cancelled" then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "CancelledMatchProducesNoStats: iptal edilen maç istatistik üretmez" }
-	end
-	if not VALID_DUEL_OUTCOMES[outcome.result] then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidMatchResult: Win/Loss/Draw olmalı" }
-	end
-	-- Enforce mode-scoped operationId prefix to guarantee ArmyDuel vs CollectionArena isolation
-	local expectedPrefix = expectedMode .. ":"
-	if string.sub(req.operationId, 1, #expectedPrefix) ~= expectedPrefix then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "ModeScopedOperationIdRequired: operationId '" .. expectedPrefix .. "' ile başlamalı" }
-	end
-	-- Enforce zero economic rewards in Duel / Arena (R3.3-E)
-	if outcome.resources ~= nil or outcome.shards ~= nil or outcome.collectionIds ~= nil or outcome.kingXP ~= nil then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "ZeroEconomicRewardPolicy: Düello/Arena ekonomik ödül üretemez" }
+	local okOutcome, outcomeErr = validateCompetitiveOutcome(req.operationId, expectedMode, outcome)
+	if not okOutcome then
+		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = outcomeErr }
 	end
 
 	local fp = DurableSettlement.ComputeOutcomeFingerprint(req.operationKind, outcome)
-	local now = req.createdAt or 0
+	local now = req.createdAt or req.now
 
 	return runCoordinatedUpdate(adapter, coordinator, req.userId, expectedKind, req.operationId, function()
 		local meta: { [string]: any } = {}
 		local function transform(oldData: any): any?
 			meta = {}
-			local okFence, fenceErr = validateRecordAndFence(oldData, req)
+			local okFence, fenceErr = validateRecordAndFence(oldData, req, meta)
 			if not okFence then
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
@@ -1162,16 +1724,17 @@ local function commitCompetitiveResult(adapter: any, req: { [string]: any }, exp
 			local op = rec.operations
 			local retention = ensureRetentionTable(op)
 
-			if req.epoch ~= nil and isPosInt(req.epoch) and req.epoch <= (tonumber(retention.archivedDuelEpoch) or 0) then
+			local okEp, epErr = checkEpochArchiveBoundary(req.epoch, tonumber(retention.archivedDuelEpoch) or 0)
+			if not okEp then
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = "ArchivedEpochOperationRejected: arşivlenmiş düello epoch'u tekrar uygulanamaz"
+				meta.abortReason = epErr
 				return nil
 			end
 
-			local existing = op.duelReceipts[req.operationId]
+			local foundLedger, existing = findExistingReceiptAcrossLedgers(op, req.operationId)
 			if existing ~= nil then
-				if existing.fingerprint == fp then
+				if foundLedger == "duelReceipts" and existing.kind == expectedKind and existing.fingerprint == fp then
 					meta.aborted = true
 					meta.abortStatus = DurableSettlement.STATUS.Committed
 					meta.isDuplicate = true
@@ -1181,15 +1744,31 @@ local function commitCompetitiveResult(adapter: any, req: { [string]: any }, exp
 				end
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = "OperationContentMismatch: aynı maç kimliği farklı sonuçla tekrarlandı"
+				meta.abortReason = if foundLedger ~= "duelReceipts"
+					then "OperationIdLedgerCollision: aynı operationId farklı makbuz defterinde kayıtlı"
+					else "OperationContentMismatch: aynı maç kimliği farklı tür veya sonuçla tekrarlandı"
+				return nil
+			end
+
+			local okIntent, hasMatchingIntent, intentErr = verifyExistingIntent(op, req.operationId, expectedKind, fp)
+			if not okIntent then
+				meta.aborted = true
+				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+				meta.abortReason = intentErr
 				return nil
 			end
 
 			local cap = tonumber(retention.duelReceiptCap) or DurableSettlement.DEFAULT_DUEL_RECEIPT_CAP
-			if countMapEntries(op.duelReceipts) >= cap then
+			local reservedByOtherIntents = countPendingIntentsForLedger(op.pendingIntents, "duelReceipts", if hasMatchingIntent then req.operationId else nil)
+			if countMapEntries(op.duelReceipts) + reservedByOtherIntents >= cap then
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = string.format("ReceiptLedgerCapReached: duelReceipts kapasitesi dolu (%d/%d); güvenli arşivleme gerekli", countMapEntries(op.duelReceipts), cap)
+				meta.abortReason = string.format(
+					"ReceiptLedgerCapReached: duelReceipts kapasitesi dolu (%d+%d/%d)",
+					countMapEntries(op.duelReceipts),
+					reservedByOtherIntents,
+					cap
+				)
 				return nil
 			end
 
@@ -1214,7 +1793,7 @@ local function commitCompetitiveResult(adapter: any, req: { [string]: any }, exp
 				as.arenaMatchesPlayed = (tonumber(as.arenaMatchesPlayed) or 0) + 1
 			end
 
-			if type(op.pendingIntents) == "table" then
+			if hasMatchingIntent and type(op.pendingIntents) == "table" then
 				op.pendingIntents[req.operationId] = nil
 			end
 
@@ -1254,7 +1833,7 @@ end
 -- ============================================================================
 
 function DurableSettlement.CommitPurchaseReceipt(adapter: any, req: { [string]: any }, coordinator: any?): any
-	local okBase, baseErr = validateBaseRequest(req, DurableSettlement.OPERATION_KINDS.PurchaseReceipt)
+	local okBase, baseErr = validateBaseRequest(req, DurableSettlement.OPERATION_KINDS.PurchaseReceipt, true)
 	if not okBase then
 		return {
 			status = DurableSettlement.STATUS.DefinitiveFailure,
@@ -1263,30 +1842,23 @@ function DurableSettlement.CommitPurchaseReceipt(adapter: any, req: { [string]: 
 		}
 	end
 	local outcome = req.immutableOutcome
-	if type(outcome) ~= "table" or type(outcome.productId) ~= "string" or outcome.productId == "" then
+	local okOutcome, outcomeErr = validatePurchaseOutcome(outcome)
+	if not okOutcome then
 		return {
 			status = DurableSettlement.STATUS.DefinitiveFailure,
-			reason = "InvalidPurchaseOutcome: productId gerekli",
-			purchaseDecision = "NotProcessedYet",
-		}
-	end
-	local okBag, bagErr = validateGrantBag(outcome.items or outcome, true)
-	if not okBag then
-		return {
-			status = DurableSettlement.STATUS.DefinitiveFailure,
-			reason = bagErr,
+			reason = outcomeErr,
 			purchaseDecision = "NotProcessedYet",
 		}
 	end
 
 	local fp = DurableSettlement.ComputeOutcomeFingerprint(req.operationKind, outcome)
-	local now = req.createdAt or 0
+	local now = req.createdAt or req.now
 
 	return runCoordinatedUpdate(adapter, coordinator, req.userId, DurableSettlement.OPERATION_KINDS.PurchaseReceipt, req.operationId, function()
 		local meta: { [string]: any } = {}
 		local function transform(oldData: any): any?
 			meta = {}
-			local okFence, fenceErr = validateRecordAndFence(oldData, req)
+			local okFence, fenceErr = validateRecordAndFence(oldData, req, meta)
 			if not okFence then
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
@@ -1299,10 +1871,9 @@ function DurableSettlement.CommitPurchaseReceipt(adapter: any, req: { [string]: 
 			local op = rec.operations
 			local retention = ensureRetentionTable(op)
 
-			-- Dedicated purchaseReceipts ledger (NEVER shares cap or ring with reward/duel receipts!)
-			local existing = op.purchaseReceipts[req.operationId]
+			local foundLedger, existing = findExistingReceiptAcrossLedgers(op, req.operationId)
 			if existing ~= nil then
-				if existing.fingerprint == fp then
+				if foundLedger == "purchaseReceipts" and existing.kind == req.operationKind and existing.fingerprint == fp then
 					meta.aborted = true
 					meta.abortStatus = DurableSettlement.STATUS.Committed
 					meta.isDuplicate = true
@@ -1313,25 +1884,46 @@ function DurableSettlement.CommitPurchaseReceipt(adapter: any, req: { [string]: 
 				end
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = "OperationContentMismatch: aynı purchaseId farklı içerikle kayıtlı"
+				meta.abortReason = if foundLedger ~= "purchaseReceipts"
+					then "OperationIdLedgerCollision: aynı purchaseId farklı makbuz defterinde kayıtlı"
+					else "OperationContentMismatch: aynı purchaseId farklı içerikle kayıtlı"
+				meta.purchaseDecision = "NotProcessedYet"
+				return nil
+			end
+
+			local okIntent, hasMatchingIntent, intentErr = verifyExistingIntent(op, req.operationId, req.operationKind, fp)
+			if not okIntent then
+				meta.aborted = true
+				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+				meta.abortReason = intentErr
 				meta.purchaseDecision = "NotProcessedYet"
 				return nil
 			end
 
 			local cap = tonumber(retention.purchaseReceiptCap) or DurableSettlement.DEFAULT_PURCHASE_RECEIPT_CAP
-			if countMapEntries(op.purchaseReceipts) >= cap then
+			local reservedByOtherIntents = countPendingIntentsForLedger(op.pendingIntents, "purchaseReceipts", if hasMatchingIntent then req.operationId else nil)
+			if countMapEntries(op.purchaseReceipts) + reservedByOtherIntents >= cap then
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = string.format("PurchaseReceiptCapReached: purchaseReceipts kapasitesi dolu (%d/%d); ücretli makbuz silinmez", countMapEntries(op.purchaseReceipts), cap)
+				meta.abortReason = string.format(
+					"PurchaseReceiptCapReached: purchaseReceipts kapasitesi dolu (%d+%d/%d); ücretli makbuz silinmez",
+					countMapEntries(op.purchaseReceipts),
+					reservedByOtherIntents,
+					cap
+				)
 				meta.purchaseDecision = "NotProcessedYet"
 				return nil
 			end
 
-			local grantBag = outcome.items or outcome
+			local grantBag = deepCopy(outcome.items or outcome)
 			if outcome.deliverToPaidPending == true then
+				if grantBag.collectionIds ~= nil then
+					grantBag.collectionIds = normalizePendingCollectionIds(grantBag.collectionIds)
+				end
 				local rewardId = outcome.rewardId or ("Paid:" .. req.operationId)
-				local existCh = findPendingReward(rec.kingdom.pendingRewards, rewardId)
-				if existCh ~= nil then
+				if findPendingReward(rec.kingdom.pendingRewards, rewardId) ~= nil
+					or findPendingRewardIdInIntents(op.pendingIntents, rewardId, if hasMatchingIntent then req.operationId else nil) ~= nil
+				then
 					meta.aborted = true
 					meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
 					meta.abortReason = "DuplicatePendingRewardId: paid kanalında rewardId zaten mevcut"
@@ -1350,12 +1942,13 @@ function DurableSettlement.CommitPurchaseReceipt(adapter: any, req: { [string]: 
 					items = deepCopy(grantBag),
 					remaining = deepCopy(grantBag),
 					deliveryState = "Unclaimed",
+					partialDelivery = { claimCount = 0 },
 				})
 			else
 				applyGrantBagToRecord(rec, grantBag)
 			end
 
-			if type(op.pendingIntents) == "table" then
+			if hasMatchingIntent and type(op.pendingIntents) == "table" then
 				op.pendingIntents[req.operationId] = nil
 			end
 
@@ -1383,11 +1976,11 @@ function DurableSettlement.CommitPurchaseReceipt(adapter: any, req: { [string]: 
 end
 
 -- ============================================================================
--- R3.3-G: Atomic Pending Reward Claim (Full & Partial Delivery)
+-- R3.3-G / R3.3.1-E: Atomic Pending Reward Claim (Storage-Cap Aware, Ledger-Full Safe)
 -- ============================================================================
 
 function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any }, coordinator: any?): any
-	local okBase, baseErr = validateBaseRequest(req, DurableSettlement.OPERATION_KINDS.PendingRewardClaim)
+	local okBase, baseErr = validateBaseRequest(req, DurableSettlement.OPERATION_KINDS.PendingRewardClaim, true)
 	if not okBase then
 		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = baseErr }
 	end
@@ -1396,20 +1989,30 @@ function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any
 		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidClaimOutcome: rewardId gerekli" }
 	end
 	if outcome.deliverItems ~= nil then
-		local okBag, bagErr = validateGrantBag(outcome.deliverItems, true)
+		local okBag, bagErr = validateGrantBag(outcome.deliverItems, true, false)
 		if not okBag then
 			return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidDeliverItems: " .. tostring(bagErr) }
 		end
 	end
+	if req.storageCaps ~= nil then
+		if type(req.storageCaps) ~= "table" then
+			return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidStorageCaps: tablo olmalı" }
+		end
+		for resId, capVal in pairs(req.storageCaps) do
+			if not NORMAL_RESOURCE_SET[resId] or not isNonNegNum(capVal) then
+				return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidStorageCapEntry: geçersiz kaynak veya kapasite" }
+			end
+		end
+	end
 
 	local fp = DurableSettlement.ComputeOutcomeFingerprint(req.operationKind, outcome)
-	local now = req.createdAt or 0
+	local now = req.createdAt or req.now
 
 	return runCoordinatedUpdate(adapter, coordinator, req.userId, DurableSettlement.OPERATION_KINDS.PendingRewardClaim, req.operationId, function()
 		local meta: { [string]: any } = {}
 		local function transform(oldData: any): any?
 			meta = {}
-			local okFence, fenceErr = validateRecordAndFence(oldData, req)
+			local okFence, fenceErr = validateRecordAndFence(oldData, req, meta)
 			if not okFence then
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
@@ -1419,12 +2022,11 @@ function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any
 
 			local rec = deepCopy(oldData)
 			local op = rec.operations
-			local retention = ensureRetentionTable(op)
 
-			-- Claim idempotency check
-			local existing = op.rewardReceipts[req.operationId]
+			-- Claim idempotency & cross-ledger collision check FIRST
+			local foundLedger, existing = findExistingReceiptAcrossLedgers(op, req.operationId)
 			if existing ~= nil then
-				if existing.fingerprint == fp then
+				if foundLedger == "rewardReceipts" and existing.kind == req.operationKind and existing.fingerprint == fp then
 					meta.aborted = true
 					meta.abortStatus = DurableSettlement.STATUS.Committed
 					meta.isDuplicate = true
@@ -1434,17 +2036,14 @@ function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any
 				end
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = "OperationContentMismatch: aynı claim operationId farklı içerikle tekrarlandı"
+				meta.abortReason = if foundLedger ~= "rewardReceipts"
+					then "OperationIdLedgerCollision: aynı claim operationId farklı defterde kayıtlı"
+					else "OperationContentMismatch: aynı claim operationId farklı içerikle tekrarlandı"
 				return nil
 			end
 
-			local cap = tonumber(retention.rewardReceiptCap) or DurableSettlement.DEFAULT_REWARD_RECEIPT_CAP
-			if countMapEntries(op.rewardReceipts) >= cap then
-				meta.aborted = true
-				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = "ReceiptLedgerCapReached: claim makbuzu için rewardReceipts dolu"
-				return nil
-			end
+			-- R3.3.1-B/E: Already-earned pending rewards MUST NEVER be permanently blocked by rewardReceiptCap!
+			-- (Only new grants & intents are gated by rewardReceiptCap; claim redemption still writes dedup receipt.)
 
 			local channel, idx, entry = findPendingReward(rec.kingdom.pendingRewards, outcome.rewardId)
 			if not channel or not idx or not entry then
@@ -1462,28 +2061,47 @@ function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any
 				return nil
 			end
 
-			-- If deliverItems omitted, claim ALL remaining items atomically
-			local toDeliver = if outcome.deliverItems ~= nil then outcome.deliverItems else deepCopy(rem)
+			local toDeliver = if outcome.deliverItems ~= nil then deepCopy(outcome.deliverItems) else deepCopy(rem)
 			local deliveredBag: { [string]: any } = {}
+			local deliveredAnything = false
 
-			-- Validate & deduct resources
+			-- Validate & deduct resources (respecting optional req.storageCaps contract)
 			if type(toDeliver.resources) == "table" then
-				deliveredBag.resources = {}
-				for resId, amt in pairs(toDeliver.resources) do
-					if amt > 0 then
+				local delRes: { [string]: number } = {}
+				for resId, reqAmt in pairs(toDeliver.resources) do
+					if reqAmt > 0 then
 						local avail = if type(rem.resources) == "table" then (tonumber(rem.resources[resId]) or 0) else 0
-						if amt > avail then
+						if reqAmt > avail then
 							meta.aborted = true
 							meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-							meta.abortReason = string.format("ClaimExceedsRemaining: %s (%s > %s)", resId, tostring(amt), tostring(avail))
+							meta.abortReason = string.format("ClaimExceedsRemaining: %s (%s > %s)", resId, tostring(reqAmt), tostring(avail))
 							return nil
 						end
-						rem.resources[resId] = avail - amt
-						if rem.resources[resId] <= 0 then
-							rem.resources[resId] = nil
+						local actualAmt = reqAmt
+						if type(req.storageCaps) == "table" and req.storageCaps[resId] ~= nil then
+							local curStored = tonumber(rec.kingdom.resources[resId]) or 0
+							local freeSpace = math.max(0, req.storageCaps[resId] - curStored)
+							if outcome.deliverItems == nil or req.clampToStorageCap == true then
+								actualAmt = math.min(reqAmt, freeSpace)
+							elseif reqAmt > freeSpace then
+								meta.aborted = true
+								meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+								meta.abortReason = string.format("StorageCapExceeded: %s (%s > boş kapasite %s)", resId, tostring(reqAmt), tostring(freeSpace))
+								return nil
+							end
 						end
-						deliveredBag.resources[resId] = amt
+						if actualAmt > 0 then
+							rem.resources[resId] = avail - actualAmt
+							if rem.resources[resId] <= 0 then
+								rem.resources[resId] = nil
+							end
+							delRes[resId] = actualAmt
+							deliveredAnything = true
+						end
 					end
+				end
+				if next(delRes) ~= nil then
+					deliveredBag.resources = delRes
 				end
 			end
 
@@ -1501,26 +2119,44 @@ function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any
 					rem.shards = nil
 				end
 				deliveredBag.shards = toDeliver.shards
+				deliveredAnything = true
 			end
 
-			-- Validate & deduct collectionIds
+			-- Validate & deduct collectionIds (supports canonical SchemaV8 string array AND legacy map)
 			if type(toDeliver.collectionIds) == "table" then
-				deliveredBag.collectionIds = {}
-				for itemId, stVal in pairs(toDeliver.collectionIds) do
-					if type(rem.collectionIds) ~= "table" or rem.collectionIds[itemId] == nil then
-						meta.aborted = true
-						meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-						meta.abortReason = "ClaimExceedsRemaining: collectionId '" .. tostring(itemId) .. "' kalan listede yok"
-						return nil
+				local reqCols = normalizePendingCollectionIds(toDeliver.collectionIds) or {}
+				if #reqCols > 0 then
+					local remArr = normalizePendingCollectionIds(rem.collectionIds) or {}
+					local remSet: { [string]: boolean } = {}
+					for _, cid in ipairs(remArr) do
+						remSet[cid] = true
 					end
-					deliveredBag.collectionIds[itemId] = rem.collectionIds[itemId]
-					rem.collectionIds[itemId] = nil
+					local delCols: { string } = {}
+					for _, cid in ipairs(reqCols) do
+						if not remSet[cid] then
+							meta.aborted = true
+							meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+							meta.abortReason = "ClaimExceedsRemaining: collectionId '" .. cid .. "' kalan listede yok"
+							return nil
+						end
+						remSet[cid] = false
+						table.insert(delCols, cid)
+						deliveredAnything = true
+					end
+					local nextRemCols: { string } = {}
+					for _, cid in ipairs(remArr) do
+						if remSet[cid] then
+							table.insert(nextRemCols, cid)
+						end
+					end
+					rem.collectionIds = if #nextRemCols > 0 then nextRemCols else nil
+					deliveredBag.collectionIds = delCols
 				end
 			end
 
 			-- Validate & deduct entitlements
 			if type(toDeliver.entitlements) == "table" then
-				deliveredBag.entitlements = {}
+				local delEnt: { [string]: number } = {}
 				for entId, qty in pairs(toDeliver.entitlements) do
 					local avail = if type(rem.entitlements) == "table" then (tonumber(rem.entitlements[entId]) or 0) else 0
 					if qty > avail then
@@ -1533,19 +2169,35 @@ function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any
 					if rem.entitlements[entId] <= 0 then
 						rem.entitlements[entId] = nil
 					end
-					deliveredBag.entitlements[entId] = qty
+					delEnt[entId] = qty
+					deliveredAnything = true
 				end
+				if next(delEnt) ~= nil then
+					deliveredBag.entitlements = delEnt
+				end
+			end
+
+			if not deliveredAnything then
+				meta.aborted = true
+				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+				meta.abortReason = "StorageCapFullNothingDeliverable: depo kapasitesi dolu olduğundan teslim edilebilir öğe yok"
+				return nil
 			end
 
 			-- Apply delivered items to player record
 			applyGrantBagToRecord(rec, deliveredBag)
 
-			-- Update deliveryState or clean up FullyDelivered entry (original grant receipt stays in ledger!)
+			if type(entry.partialDelivery) ~= "table" then
+				entry.partialDelivery = { claimCount = 0 }
+			end
+			entry.partialDelivery.claimCount = (tonumber(entry.partialDelivery.claimCount) or 0) + 1
+			entry.partialDelivery.lastClaimOpId = req.operationId
+
 			local stillRemaining = hasRemainingItems(rem)
 			local newState: string
 			if stillRemaining then
-				entry.deliveryState = "PartiallyDelivered"
-				newState = "PartiallyDelivered"
+				entry.deliveryState = computeDeliveryState(entry)
+				newState = entry.deliveryState
 			else
 				entry.deliveryState = "FullyDelivered"
 				newState = "FullyDelivered"
@@ -1581,89 +2233,173 @@ function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any
 end
 
 -- ============================================================================
--- R3.3-D: Authoritative Reconciliation & Pending Intent Recovery
+-- R3.3-D / R3.3.1-C: Cache-Bypassing Reconciliation & RAM Sync Gate
 -- ============================================================================
 
 function DurableSettlement.ReconcileOperation(adapter: any, req: { [string]: any }, coordinator: any?): any
-	if type(adapter) ~= "table" or type(adapter.GetAsync) ~= "function" then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidAdapter: GetAsync bulunamadı" }
+	if type(adapter) ~= "table" or type(adapter.UpdateAsync) ~= "function" then
+		return {
+			status = DurableSettlement.STATUS.Unknown,
+			reason = "InvalidAdapter: önbellek atlayan yetkili okuma için UpdateAsync gerekli",
+			reconciled = false,
+			ramSynced = false,
+		}
 	end
 	if not isPosInt(req.userId) or type(req.operationId) ~= "string" or req.operationId == "" then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidReconcileRequest" }
+		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidReconcileRequest", reconciled = false, ramSynced = false }
 	end
 
 	local function execute(): any
 		local key = DurableSettlement.GetPlayerKey(req.userId)
-		local ok, rec = pcall(function()
-			return adapter:GetAsync(key)
-		end)
-		if not ok then
+		-- Cache-bypassing read-only UpdateAsync probe (NEVER trust cached GetAsync alone!)
+		local okRead, rec, readErr = readAuthoritativeRecord(adapter, key)
+		if not okRead then
 			return {
 				status = DurableSettlement.STATUS.Unknown,
-				reason = "ReconcileReadFailed: " .. tostring(rec),
+				reason = "ReconcileReadFailed: " .. tostring(readErr),
 				reconciled = false,
+				ramSynced = false,
 			}
 		end
-		if type(rec) ~= "table" or type(rec.operations) ~= "table" then
+		if type(rec) ~= "table" or rec.schemaVersion ~= DurableSettlement.TARGET_SCHEMA_VERSION or type(rec.operations) ~= "table" then
 			return {
-				status = DurableSettlement.STATUS.DefinitiveFailure,
-				reason = "ReconcileRecordMissing: yetkili kayıt bulunamadı",
+				status = DurableSettlement.STATUS.Unknown,
+				reason = "ReconcileRecordMissingOrCorrupt: yetkili v8 kayıt doğrulanamadı; Unknown kilidi korunur",
 				reconciled = false,
+				ramSynced = false,
 			}
 		end
 
 		local op = rec.operations
-		local receipt = (type(op.rewardReceipts) == "table" and op.rewardReceipts[req.operationId])
-			or (type(op.duelReceipts) == "table" and op.duelReceipts[req.operationId])
-			or (type(op.purchaseReceipts) == "table" and op.purchaseReceipts[req.operationId])
-
-		if receipt ~= nil then
-			if req.expectedFingerprint ~= nil and receipt.fingerprint ~= req.expectedFingerprint then
-				return {
-					status = DurableSettlement.STATUS.DefinitiveFailure,
-					reason = "OperationContentMismatch: yetkili kayıttaki makbuz parmak izi uyuşmuyor",
-					reconciled = false,
-				}
-			end
-			if coordinator then
-				coordinator:ClearUnknownState(req.userId, req.operationId)
-			end
+		local curRev = tonumber(op.saveRevision) or 0
+		if req.minExpectedRevision ~= nil and isNonNegInt(req.minExpectedRevision) and curRev < req.minExpectedRevision then
 			return {
-				status = DurableSettlement.STATUS.Committed,
-				reconciled = true,
-				wasAlreadyCommitted = true,
-				newRevision = op.saveRevision,
-				authoritativeRecord = deepCopy(rec),
+				status = DurableSettlement.STATUS.Unknown,
+				reason = string.format("StaleAuthoritativeRead: okunan rev %d < minExpectedRevision %d; Unknown kilidi korunur", curRev, req.minExpectedRevision),
+				reconciled = false,
+				ramSynced = false,
 			}
 		end
 
-		-- Check recentTransitions as well (e.g., Merge/NewWorld reconciliation)
-		if type(op.recentTransitions) == "table" then
-			for _, trId in ipairs(op.recentTransitions) do
-				if trId == req.operationId then
-					if coordinator then
-						coordinator:ClearUnknownState(req.userId, req.operationId)
-					end
+		-- Evaluate durable evidence strictly by operationKind
+		local kind = req.operationKind
+		local resolvedStatus: string = DurableSettlement.STATUS.NotCommitted
+		local wasAlreadyCommitted = false
+
+		if kind == DurableSettlement.OPERATION_KINDS.CommitIntent then
+			local intent = type(op.pendingIntents) == "table" and op.pendingIntents[req.operationId]
+			if type(intent) == "table" then
+				if req.expectedFingerprint ~= nil and intent.fingerprint ~= req.expectedFingerprint then
 					return {
-						status = DurableSettlement.STATUS.Committed,
-						reconciled = true,
-						wasAlreadyCommitted = true,
-						newRevision = op.saveRevision,
-						authoritativeRecord = deepCopy(rec),
+						status = DurableSettlement.STATUS.DefinitiveFailure,
+						reason = "OperationContentMismatch: yetkili intent parmak izi uyuşmuyor",
+						reconciled = false,
+						ramSynced = false,
 					}
 				end
+				resolvedStatus = DurableSettlement.STATUS.Committed
+				wasAlreadyCommitted = true
+			else
+				local _, receipt = findExistingReceiptAcrossLedgers(op, req.operationId)
+				if receipt ~= nil then
+					if req.expectedFingerprint ~= nil and receipt.fingerprint ~= req.expectedFingerprint then
+						return {
+							status = DurableSettlement.STATUS.DefinitiveFailure,
+							reason = "OperationContentMismatch: yetkili makbuz parmak izi uyuşmuyor",
+							reconciled = false,
+							ramSynced = false,
+						}
+					end
+					resolvedStatus = DurableSettlement.STATUS.Committed
+					wasAlreadyCommitted = true
+				end
+			end
+		elseif kind == DurableSettlement.OPERATION_KINDS.SavePlayer or kind == DurableSettlement.OPERATION_KINDS.ExitSave then
+			if op.lastSaveOperationId == req.operationId
+				or (req.expectedPostCommitRevision ~= nil and isNonNegInt(req.expectedPostCommitRevision) and curRev >= req.expectedPostCommitRevision)
+			then
+				resolvedStatus = DurableSettlement.STATUS.Committed
+				wasAlreadyCommitted = true
+			end
+		elseif kind == DurableSettlement.OPERATION_KINDS.Merge or kind == DurableSettlement.OPERATION_KINDS.NewWorld then
+			if type(op.recentTransitions) == "table" then
+				for _, trId in ipairs(op.recentTransitions) do
+					if trId == req.operationId then
+						resolvedStatus = DurableSettlement.STATUS.Committed
+						wasAlreadyCommitted = true
+						break
+					end
+				end
+			end
+		else
+			-- Reward / Claim / Duel / Arena / Purchase (or generic lookup when kind omitted)
+			local targetLedger = if kind ~= nil then targetReceiptMapForKind(kind) else nil
+			local foundLedger, receipt = findExistingReceiptAcrossLedgers(op, req.operationId)
+			if receipt ~= nil then
+				if targetLedger ~= nil and foundLedger ~= targetLedger then
+					return {
+						status = DurableSettlement.STATUS.DefinitiveFailure,
+						reason = "OperationIdLedgerCollision: yetkili kayıtta farklı makbuz defterinde bulundu",
+						reconciled = false,
+						ramSynced = false,
+					}
+				end
+				if req.expectedFingerprint ~= nil and receipt.fingerprint ~= req.expectedFingerprint then
+					return {
+						status = DurableSettlement.STATUS.DefinitiveFailure,
+						reason = "OperationContentMismatch: yetkili kayıttaki makbuz parmak izi uyuşmuyor",
+						reconciled = false,
+						ramSynced = false,
+					}
+				end
+				resolvedStatus = DurableSettlement.STATUS.Committed
+				wasAlreadyCommitted = true
 			end
 		end
 
+		-- R3.3.1-C: Mandatory RAM Reconciliation Gate before clearing Unknown!
+		local authCopy = deepCopy(rec)
+		local ramSynced = false
 		if coordinator then
-			coordinator:ClearUnknownState(req.userId, req.operationId)
+			if type(req.applyRamSync) == "function" then
+				local syncCallOk, syncResult, syncErr = pcall(req.applyRamSync, deepCopy(authCopy), resolvedStatus)
+				if not syncCallOk or syncResult ~= true then
+					-- RAM sync failed -> KEEP Unknown gate LOCKED!
+					return {
+						status = DurableSettlement.STATUS.Unknown,
+						reason = "RamSyncFailed: " .. tostring(if not syncCallOk then syncResult else (syncErr or "RAM uzlaştırması false döndü")),
+						reconciled = false,
+						ramSynced = false,
+						authoritativeStatus = resolvedStatus,
+						authoritativeRecord = authCopy,
+						newRevision = curRev,
+					}
+				end
+				ramSynced = true
+				coordinator:CompleteRamReconciliation(req.userId, req.operationId, true)
+			else
+				-- No applyRamSync callback provided -> keep Unknown LOCKED until caller confirms via CompleteRamReconciliation!
+				return {
+					status = resolvedStatus,
+					reconciled = false,
+					reconciledRead = true,
+					ramSynced = false,
+					awaitingRamSync = true,
+					wasAlreadyCommitted = wasAlreadyCommitted,
+					newRevision = curRev,
+					authoritativeRecord = authCopy,
+				}
+			end
 		end
+
 		return {
-			status = DurableSettlement.STATUS.NotCommitted,
+			status = resolvedStatus,
 			reconciled = true,
-			wasAlreadyCommitted = false,
-			newRevision = op.saveRevision,
-			authoritativeRecord = deepCopy(rec),
+			reconciledRead = true,
+			ramSynced = ramSynced,
+			wasAlreadyCommitted = wasAlreadyCommitted,
+			newRevision = curRev,
+			authoritativeRecord = authCopy,
 		}
 	end
 
@@ -1682,23 +2418,42 @@ end
 function DurableSettlement.RecoverPendingIntents(
 	adapter: any,
 	userId: number,
-	sessionFence: { sessionId: string?, expectedGeneration: number? },
+	sessionFence: { sessionId: string, expectedGeneration: number, now: number },
 	coordinator: any?
 ): {
 	recovered: { string },
 	failed: { { operationId: string, reason: string } },
 	unknown: { { operationId: string, reason: string } },
+	haltedOnUnknown: boolean,
 }
 	local report = {
 		recovered = {} :: { string },
 		failed = {} :: { { operationId: string, reason: string } },
 		unknown = {} :: { { operationId: string, reason: string } },
+		haltedOnUnknown = false,
 	}
+	if type(sessionFence) ~= "table"
+		or type(sessionFence.sessionId) ~= "string"
+		or sessionFence.sessionId == ""
+		or not isPosInt(sessionFence.expectedGeneration)
+		or not isNonNegNum(sessionFence.now)
+	then
+		table.insert(report.failed, { operationId = "*", reason = "MissingFenceForRecovery: sessionId, expectedGeneration ve now zorunludur" })
+		return report
+	end
+
 	local key = DurableSettlement.GetPlayerKey(userId)
-	local ok, rec = pcall(function()
-		return adapter:GetAsync(key)
-	end)
-	if not ok or type(rec) ~= "table" or type(rec.operations) ~= "table" or type(rec.operations.pendingIntents) ~= "table" then
+	local okRead, rec, readErr = readAuthoritativeRecord(adapter, key)
+	if not okRead then
+		table.insert(report.unknown, { operationId = "*", reason = "RecoveryReadFailed: " .. tostring(readErr) })
+		report.haltedOnUnknown = true
+		return report
+	end
+	if type(rec) ~= "table" or rec.schemaVersion ~= DurableSettlement.TARGET_SCHEMA_VERSION or type(rec.operations) ~= "table" then
+		table.insert(report.failed, { operationId = "*", reason = "RecoveryRecordMissingOrCorrupt" })
+		return report
+	end
+	if type(rec.operations.pendingIntents) ~= "table" then
 		return report
 	end
 
@@ -1715,6 +2470,7 @@ function DurableSettlement.RecoverPendingIntents(
 				expectedSessionId = sessionFence.sessionId,
 				expectedRevision = curRev,
 				expectedGeneration = sessionFence.expectedGeneration,
+				now = sessionFence.now,
 				createdAt = intent.createdAt,
 				epoch = intent.epoch,
 				immutableOutcome = deepCopy(intent.immutableOutcome),
@@ -1739,6 +2495,8 @@ function DurableSettlement.RecoverPendingIntents(
 				end
 			elseif res.status == DurableSettlement.STATUS.Unknown then
 				table.insert(report.unknown, { operationId = opId, reason = tostring(res.reason) })
+				report.haltedOnUnknown = true
+				break -- Stop immediately so remaining intents are never attempted under Unknown!
 			else
 				table.insert(report.failed, { operationId = opId, reason = tostring(res.reason) })
 			end
@@ -1749,76 +2507,30 @@ function DurableSettlement.RecoverPendingIntents(
 end
 
 -- ============================================================================
--- R3.3-F: Safe Epoch-Based Receipt Compaction (NEVER unsafe FIFO eviction)
+-- R3.3.1-B: Receipt Compaction Disabled (Safe Non-Destructive Guard)
 -- ============================================================================
 
-function DurableSettlement.CompactReceipts(adapter: any, req: { [string]: any }, coordinator: any?): any
-	local okBase, baseErr = validateBaseRequest(req, DurableSettlement.OPERATION_KINDS.CompactReceipts)
+-- Disabled in R3.3.1 because in-record epoch deletion without server-assigned monotonic epoch tokens
+-- or external archival allows omitted-epoch replay risks. Deletes ZERO receipts and never advances epochs.
+function DurableSettlement.CompactReceipts(_adapter: any, req: { [string]: any }, _coordinator: any?): any
+	local okBase, baseErr = validateBaseRequest(req, DurableSettlement.OPERATION_KINDS.CompactReceipts, false)
 	if not okBase then
 		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = baseErr }
 	end
-	if req.ledger ~= "reward" and req.ledger ~= "duel" then
-		-- purchaseReceipts are NEVER compacted without a dedicated external archival mechanism
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "UnsupportedCompactionLedger: yalnızca reward veya duel epoch arşivlemesi desteklenir; purchaseReceipts silinmez" }
-	end
-	if not isPosInt(req.archiveUpToEpoch) then
-		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidArchiveEpoch: archiveUpToEpoch pozitif tam sayı olmalı" }
-	end
-
-	return runCoordinatedUpdate(adapter, coordinator, req.userId, DurableSettlement.OPERATION_KINDS.CompactReceipts, req.operationId, function()
-		local meta: { [string]: any } = {}
-		local function transform(oldData: any): any?
-			meta = {}
-			local okFence, fenceErr = validateRecordAndFence(oldData, req)
-			if not okFence then
-				meta.aborted = true
-				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = fenceErr
-				return nil
-			end
-
-			local rec = deepCopy(oldData)
-			local op = rec.operations
-			local retention = ensureRetentionTable(op)
-
-			local mapKey = if req.ledger == "reward" then "rewardReceipts" else "duelReceipts"
-			local epochKey = if req.ledger == "reward" then "archivedRewardEpoch" else "archivedDuelEpoch"
-			local curEpoch = tonumber(retention[epochKey]) or 0
-			if req.archiveUpToEpoch < curEpoch then
-				meta.aborted = true
-				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = "EpochRegressionBlocked: arşivlenmiş epoch geri alınamaz"
-				return nil
-			end
-
-			local removed = 0
-			for receiptId, entry in pairs(op[mapKey]) do
-				if type(entry) == "table" and isPosInt(entry.epoch) and entry.epoch <= req.archiveUpToEpoch then
-					op[mapKey][receiptId] = nil
-					removed += 1
-				end
-			end
-
-			retention[epochKey] = req.archiveUpToEpoch
-			retention.archivedCounts[req.ledger] = (tonumber(retention.archivedCounts[req.ledger]) or 0) + removed
-			op.saveRevision = (tonumber(op.saveRevision) or 0) + 1
-
-			meta.newRevision = op.saveRevision
-			meta.appliedSummary = { ledger = req.ledger, archivedUpToEpoch = req.archiveUpToEpoch, removedCount = removed }
-			return rec
-		end
-		return transform, function()
-			return meta
-		end
-	end)
+	return {
+		status = DurableSettlement.STATUS.DefinitiveFailure,
+		reason = "ReceiptCompactionDisabled: güvenli harici arşiv altyapısı olmadan receipt sıkıştırması kapalıdır; hiçbir makbuz silinmez ve archivedEpoch ilerletilmez",
+	}
 end
 
 -- ============================================================================
--- R3.3-C & U03 #9: Coordinated SaveSnapshot & Merge Transition Helpers
+-- R3.3-C / R3.3.1-D,E: Coordinated SaveSnapshot & Merge Transition Helpers
 -- ============================================================================
 
--- U03 #9: Resets NormalResource pending rewards on Merge, splits mixed rewards keeping protected items,
--- and preserves ShardOrCollection, ProtectedMigrationCompensation, and ALL paid-channel rewards.
+-- U03 #9 / R3.3.1-E: Re-classifies every normal pending reward using SchemaV8 parity rules.
+-- NormalResource -> ResetOnMerge; SplitOnMerge -> resets ONLY remaining.resources while preserving
+-- original items accounting, remaining protected items, and partialDelivery.mergeResetResources;
+-- ShardOrCollection, ProtectedMigrationCompensation, and ALL paid-channel entries -> preserved!
 function DurableSettlement.ApplyMergePendingRewardPolicy(pendingRewards: { normal: { any }, paid: { any } }): {
 	nextPendingRewards: { normal: { any }, paid: { any } },
 	removedCount: number,
@@ -1834,20 +2546,31 @@ function DurableSettlement.ApplyMergePendingRewardPolicy(pendingRewards: { norma
 	if type(pendingRewards.normal) == "table" then
 		for _, entry in ipairs(pendingRewards.normal) do
 			if type(entry) == "table" then
-				if entry.mergePolicy == "ResetOnMerge" or entry.category == "NormalResource" then
+				local cls = classifyPendingReward(entry)
+				local policy = if cls.valid and cls.mergePolicy then cls.mergePolicy else entry.mergePolicy
+
+				if policy == "ResetOnMerge" then
 					removedCount += 1
-				elseif entry.mergePolicy == "SplitOnMerge" then
+				elseif policy == "SplitOnMerge" then
 					local copy = deepCopy(entry)
+					local removedRes = if type(copy.remaining) == "table" and type(copy.remaining.resources) == "table"
+						then deepCopy(copy.remaining.resources)
+						else nil
 					if type(copy.remaining) == "table" then
 						copy.remaining.resources = nil
 					end
-					if type(copy.items) == "table" then
-						copy.items.resources = nil
-					end
+					-- Preserve copy.items intact (original grant accounting NEVER erased!)
 					if type(copy.remaining) == "table" and hasRemainingItems(copy.remaining) then
-						copy.category = "ShardOrCollection"
 						copy.protected = true
-						copy.mergePolicy = "PreserveOnMerge"
+						copy.mergePolicy = "SplitOnMerge"
+						copy.deliveryState = computeDeliveryState(copy)
+						if type(copy.partialDelivery) ~= "table" then
+							copy.partialDelivery = { claimCount = 0 }
+						end
+						if removedRes ~= nil then
+							copy.partialDelivery.mergeResetResources = removedRes
+							copy.partialDelivery.mergeResetCount = (tonumber(copy.partialDelivery.mergeResetCount) or 0) + 1
+						end
 						table.insert(nextNormal, copy)
 						splitCount += 1
 						preservedCount += 1
@@ -1874,26 +2597,37 @@ function DurableSettlement.ApplyMergePendingRewardPolicy(pendingRewards: { norma
 	}
 end
 
--- Coordinates a normal SavePlayer / ExitSave so it NEVER overwrites newer durable rewards/receipts!
+-- Coordinates a normal SavePlayer / ExitSave with strict allowlist & mandatory fencing.
 function DurableSettlement.CoordinateSaveSnapshot(adapter: any, req: { [string]: any }, coordinator: any?): any
 	local kind = if req.isExitSave then DurableSettlement.OPERATION_KINDS.ExitSave else DurableSettlement.OPERATION_KINDS.SavePlayer
-	local okBase, baseErr = validateBaseRequest(req, kind)
+	local okBase, baseErr = validateBaseRequest(req, kind, true)
 	if not okBase then
 		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = baseErr }
 	end
 	if type(req.kingdomPatch) ~= "table" then
 		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidKingdomPatch: tablo olmalı" }
 	end
-
-	-- SavePlayer MUST enforce strict revision so an older RAM snapshot cannot clobber a newer durable reward!
-	local strictReq = deepCopy(req)
-	strictReq.strictRevision = true
+	-- R3.3.1-D: Strict explicit allowlist — reject ANY forbidden or unknown field before DataStore write!
+	for k, v in pairs(req.kingdomPatch) do
+		if not ALLOWED_SNAPSHOT_KINGDOM_KEYS[k] then
+			return {
+				status = DurableSettlement.STATUS.DefinitiveFailure,
+				reason = "ForbiddenSnapshotField: snapshot '" .. tostring(k) .. "' alanını değiştiremez",
+			}
+		end
+		if k == "resources" then
+			local okRes, resErr = validateGrantBag({ resources = v }, false, false)
+			if not okRes then
+				return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidSnapshotResources: " .. tostring(resErr) }
+			end
+		end
+	end
 
 	return runCoordinatedUpdate(adapter, coordinator, req.userId, kind, req.operationId, function()
 		local meta: { [string]: any } = {}
 		local function transform(oldData: any): any?
 			meta = {}
-			local okFence, fenceErr = validateRecordAndFence(oldData, strictReq)
+			local okFence, fenceErr = validateRecordAndFence(oldData, req, meta)
 			if not okFence then
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
@@ -1902,11 +2636,8 @@ function DurableSettlement.CoordinateSaveSnapshot(adapter: any, req: { [string]:
 			end
 
 			local rec = deepCopy(oldData)
-			-- Apply allowed gameplay snapshot fields WITHOUT touching receipts, pendingIntents, or paid rewards
 			for k, v in pairs(req.kingdomPatch) do
-				if k ~= "pendingRewards" and k ~= "kingdomId" and k ~= "generation" then
-					rec.kingdom[k] = deepCopy(v)
-				end
+				rec.kingdom[k] = deepCopy(v)
 			end
 			if req.releaseLock == true then
 				rec.operations.sessionFence.sessionId = nil
@@ -1915,6 +2646,7 @@ function DurableSettlement.CoordinateSaveSnapshot(adapter: any, req: { [string]:
 				rec.operations.sessionFence.sessionLockExpiresAt = req.nextLockExpiresAt
 			end
 
+			rec.operations.lastSaveOperationId = req.operationId
 			rec.operations.saveRevision = (tonumber(rec.operations.saveRevision) or 0) + 1
 			meta.newRevision = rec.operations.saveRevision
 			return rec
@@ -1925,21 +2657,18 @@ function DurableSettlement.CoordinateSaveSnapshot(adapter: any, req: { [string]:
 	end)
 end
 
--- Coordinates a Merge transition under the same per-player lock & revision fence, enforcing U03 #9.
+-- Coordinates a Merge transition under mandatory fencing, enforcing U03 #9 and pendingIntent settlement.
 function DurableSettlement.CoordinateMergeTransition(adapter: any, req: { [string]: any }, coordinator: any?): any
-	local okBase, baseErr = validateBaseRequest(req, DurableSettlement.OPERATION_KINDS.Merge)
+	local okBase, baseErr = validateBaseRequest(req, DurableSettlement.OPERATION_KINDS.Merge, true)
 	if not okBase then
 		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = baseErr }
 	end
-
-	local strictReq = deepCopy(req)
-	strictReq.strictRevision = true
 
 	return runCoordinatedUpdate(adapter, coordinator, req.userId, DurableSettlement.OPERATION_KINDS.Merge, req.operationId, function()
 		local meta: { [string]: any } = {}
 		local function transform(oldData: any): any?
 			meta = {}
-			local okFence, fenceErr = validateRecordAndFence(oldData, strictReq)
+			local okFence, fenceErr = validateRecordAndFence(oldData, req, meta)
 			if not okFence then
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
@@ -1960,11 +2689,17 @@ function DurableSettlement.CoordinateMergeTransition(adapter: any, req: { [strin
 				end
 			end
 
-			-- U03 #9: Filter pending rewards cleanly (reset NormalResource, preserve Shard/Collection/Paid/Migration)
+			-- R3.3.1-E: Fail-closed if unsettled pendingIntents exist (must recover/settle before generation bump!)
+			if type(op.pendingIntents) == "table" and next(op.pendingIntents) ~= nil then
+				meta.aborted = true
+				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+				meta.abortReason = "PendingIntentsMustBeSettledBeforeMerge: bekleyen intent'ler sonuçlanmadan Merge yapılamaz"
+				return nil
+			end
+
 			local policyRes = DurableSettlement.ApplyMergePendingRewardPolicy(rec.kingdom.pendingRewards)
 			rec.kingdom.pendingRewards = policyRes.nextPendingRewards
 
-			-- U03 #11: Reset trainingJobs, preserve constructionJobs, keep kingdomId, bump generation & mergeCount
 			rec.kingdom.trainingJobs = {}
 			rec.kingdom.resources = { Wood = 0, Stone = 0, Food = 0, Gold = 0, Iron = 0 }
 			rec.kingdom.generation = (tonumber(rec.kingdom.generation) or 1) + 1
@@ -2007,12 +2742,13 @@ function DurableSettlement.BuildEncounterOutcome(params: {
 	isFirstClear: boolean?,
 	resources: { [string]: number }?,
 	shards: number?,
-	collectionIds: { [string]: any }?,
+	collectionIds: { [any]: any }?,
 	kingXP: number?,
 	kingLevel: number?,
 	expectedSessionId: string?,
 	expectedRevision: number?,
 	expectedGeneration: number?,
+	now: number?,
 	createdAt: number?,
 	epoch: number?,
 }): { [string]: any }
@@ -2039,7 +2775,8 @@ function DurableSettlement.BuildEncounterOutcome(params: {
 		expectedSessionId = params.expectedSessionId,
 		expectedRevision = params.expectedRevision,
 		expectedGeneration = params.expectedGeneration,
-		createdAt = params.createdAt or 0,
+		now = params.now or params.createdAt,
+		createdAt = params.createdAt or params.now or 0,
 		epoch = params.epoch,
 		immutableOutcome = outcome,
 	}
@@ -2055,6 +2792,7 @@ function DurableSettlement.BuildWorldBossOutcome(params: {
 	expectedSessionId: string?,
 	expectedRevision: number?,
 	expectedGeneration: number?,
+	now: number?,
 	createdAt: number?,
 	epoch: number?,
 }): { [string]: any }
@@ -2067,7 +2805,8 @@ function DurableSettlement.BuildWorldBossOutcome(params: {
 		expectedSessionId = params.expectedSessionId,
 		expectedRevision = params.expectedRevision,
 		expectedGeneration = params.expectedGeneration,
-		createdAt = params.createdAt or 0,
+		now = params.now or params.createdAt,
+		createdAt = params.createdAt or params.now or 0,
 		epoch = params.epoch,
 		immutableOutcome = {
 			resources = if params.resources then deepCopy(params.resources) else nil,
@@ -2078,8 +2817,6 @@ function DurableSettlement.BuildWorldBossOutcome(params: {
 	}
 end
 
--- Settles each WorldBoss participant independently on their own DataStore key.
--- One player's failure or Unknown NEVER rolls back another player's committed reward.
 function DurableSettlement.SettleMultiPlayerWorldBoss(
 	adapter: any,
 	bossSpawnId: string,
@@ -2115,13 +2852,14 @@ function DurableSettlement.SettleMultiPlayerWorldBoss(
 end
 
 function DurableSettlement.BuildDuelOrArenaOutcome(params: {
-	mode: string, -- "ArmyDuel" | "CollectionArena"
+	mode: string,
 	duelId: string,
 	userId: number,
-	result: string, -- "Win" | "Loss" | "Draw" | "Cancelled"
+	result: string,
 	expectedSessionId: string?,
 	expectedRevision: number?,
 	expectedGeneration: number?,
+	now: number?,
 	createdAt: number?,
 	epoch: number?,
 }): { [string]: any }
@@ -2136,7 +2874,8 @@ function DurableSettlement.BuildDuelOrArenaOutcome(params: {
 		expectedSessionId = params.expectedSessionId,
 		expectedRevision = params.expectedRevision,
 		expectedGeneration = params.expectedGeneration,
-		createdAt = params.createdAt or 0,
+		now = params.now or params.createdAt,
+		createdAt = params.createdAt or params.now or 0,
 		epoch = params.epoch,
 		immutableOutcome = {
 			mode = params.mode,

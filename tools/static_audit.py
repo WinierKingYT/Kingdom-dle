@@ -340,6 +340,13 @@ def extract_test_inventory(files: dict[str, list[str]]) -> dict:
             idx_mod = boot_txt.find(mod)
             if idx_guard == -1 or idx_mod < idx_guard:
                 prod_safe = False
+    r3_suite_rel = "src/ServerScriptService/Services/R3StudioVerifySuite.luau"
+    if r3_suite_rel in files:
+        r3_txt = "\n".join(files[r3_suite_rel])
+        if "if not RunService:IsStudio() then" not in r3_txt:
+            prod_safe = False
+        if "R3StudioVerifySuite" in boot_txt:
+            prod_safe = False
 
     return {
         "total_actions": len(all_actions),
@@ -628,6 +635,7 @@ def extract_persistence_audit(files: dict[str, list[str]]) -> dict:
         "src/ServerScriptService/Services/Persistence/SchemaV8.luau",
         "src/ServerScriptService/Services/Persistence/SchemaV8Migration.luau",
         "src/ServerScriptService/Services/Persistence/DurableSettlement.luau",
+        "src/ServerScriptService/Services/Persistence/SessionFenceRejoin.luau",
     }
     pers_files = [ps_rel] + [
         rel
@@ -696,7 +704,12 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     v8_rel = "src/ServerScriptService/Services/Persistence/SchemaV8.luau"
     mig_rel = "src/ServerScriptService/Services/Persistence/SchemaV8Migration.luau"
     ds_rel = "src/ServerScriptService/Services/Persistence/DurableSettlement.luau"
+    sfr_rel = "src/ServerScriptService/Services/Persistence/SessionFenceRejoin.luau"
     ps_rel = "src/ServerScriptService/Services/Persistence/ProfileSanitizer.luau"
+    studio_test_files = {
+        "src/ServerScriptService/Services/StudioTestSuite.luau",
+        "src/ServerScriptService/Services/R3StudioVerifySuite.luau",
+    }
 
     sm_text = "\n".join(files.get(sm_rel, []))
     v8_lines = files.get(v8_rel, [])
@@ -705,23 +718,35 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     mig_text = "\n".join(mig_lines)
     ds_lines = files.get(ds_rel, [])
     ds_text = "\n".join(ds_lines)
+    sfr_lines = files.get(sfr_rel, [])
+    sfr_text = "\n".join(sfr_lines)
     ps_text = "\n".join(files.get(ps_rel, []))
 
     active_v7 = "SchemaMigrations.SCHEMA_VERSION = 7" in sm_text
     v8_defined = v8_rel in files and "SchemaV8.SCHEMA_VERSION = 8" in v8_text
     mig_defined = mig_rel in files and "SchemaV8Migration.TARGET_SCHEMA_VERSION = 8" in mig_text
     ds_defined = ds_rel in files and "DurableSettlement.TARGET_SCHEMA_VERSION = 8" in ds_text
+    sfr_defined = (
+        sfr_rel in files
+        and "SessionFenceRejoin.TARGET_SCHEMA_VERSION = 8" in sfr_text
+        and "SESSION_LOCK_TTL_SECONDS = 180" in sfr_text
+        and "REJOIN_RESERVE_TTL_SECONDS = 300" in sfr_text
+    )
 
     runtime_importers = []
+    studio_test_importers = []
     for rel, lines in sorted(files.items()):
-        if rel in (v8_rel, mig_rel, ds_rel):
+        if rel in (v8_rel, mig_rel, ds_rel, sfr_rel):
             continue
         for idx, line in enumerate(lines, 1):
             s = line.strip()
             if s.startswith("--"):
                 continue
-            if "require(" in s and ("SchemaV8" in s or "SchemaV8Migration" in s or "DurableSettlement" in s):
-                runtime_importers.append(f"{rel}:{idx}")
+            if "require(" in s and any(tok in s for tok in ("SchemaV8", "SchemaV8Migration", "DurableSettlement", "SessionFenceRejoin")):
+                if rel in studio_test_files:
+                    studio_test_importers.append(f"{rel}:{idx}")
+                else:
+                    runtime_importers.append(f"{rel}:{idx}")
 
     datastore_calls = []
     hardcoded_starters = []
@@ -741,14 +766,15 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
 
     ds_update_async_count = 0
     ds_forbidden_bindings = []
-    for idx, line in enumerate(ds_lines, 1):
-        s = line.strip()
-        if s.startswith("--"):
-            continue
-        if ":UpdateAsync(" in s:
-            ds_update_async_count += 1
-        if any(tok in s for tok in ("DataStoreService", "MarketplaceService", "ProcessReceipt", "require(")):
-            ds_forbidden_bindings.append(f"{ds_rel}:{idx}")
+    for rel, lines in ((ds_rel, ds_lines), (sfr_rel, sfr_lines)):
+        for idx, line in enumerate(lines, 1):
+            s = line.strip()
+            if s.startswith("--"):
+                continue
+            if rel == ds_rel and ":UpdateAsync(" in s:
+                ds_update_async_count += 1
+            if any(tok in s for tok in ("DataStoreService", "MarketplaceService", "ProcessReceipt", "require(")):
+                ds_forbidden_bindings.append(f"{rel}:{idx}")
 
     starter_dups_removed = (
         "BASE_STARTER_IDS" not in ps_text
@@ -760,6 +786,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         and v8_defined
         and mig_defined
         and ds_defined
+        and sfr_defined
         and not runtime_importers
         and not datastore_calls
         and not ds_forbidden_bindings
@@ -772,9 +799,11 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         "v8_defined": v8_defined,
         "mig_defined": mig_defined,
         "ds_defined": ds_defined,
+        "sfr_defined": sfr_defined,
         "ds_update_async_count": ds_update_async_count,
         "ds_forbidden_bindings": ds_forbidden_bindings,
         "runtime_importers": runtime_importers,
+        "studio_test_importers": studio_test_importers,
         "datastore_calls": datastore_calls,
         "hardcoded_starters": hardcoded_starters,
         "nondeterministic_mig_calls": nondeterministic_mig_calls,
@@ -1018,9 +1047,9 @@ def main() -> int:
     v8i = snap["schema_v8_isolation"]
     print(
         f"Schema v8 isolation: active_v7={v8i['active_v7']}, v8_defined={v8i['v8_defined']}, "
-        f"mig_defined={v8i['mig_defined']}, ds_defined={v8i['ds_defined']}, "
+        f"mig_defined={v8i['mig_defined']}, ds_defined={v8i['ds_defined']}, sfr_defined={v8i['sfr_defined']}, "
         f"ds_update_async={v8i['ds_update_async_count']}, ds_forbidden={len(v8i['ds_forbidden_bindings'])}, "
-        f"runtime_importers={len(v8i['runtime_importers'])}, "
+        f"runtime_importers={len(v8i['runtime_importers'])}, studio_test_importers={len(v8i['studio_test_importers'])}, "
         f"datastore_calls={len(v8i['datastore_calls'])}, hardcoded_starters={len(v8i['hardcoded_starters'])}, "
         f"nondet_mig={len(v8i['nondeterministic_mig_calls'])}, starter_dups_removed={v8i['starter_dups_removed']}, "
         f"isolated={v8i['isolated']}"

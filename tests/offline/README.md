@@ -37,8 +37,11 @@ lune run tests/offline/schema_v8_contract_tests.luau
 # 8. Schema v1–v7 -> v8 deterministic migration, R3.2-F01..F04 reliability, manifest & SkillService cross-check tests (137 assertions)
 lune run tests/offline/schema_v8_migration_tests.luau
 
-# 9. R3.3 / R3.3.1 isolated DurableSettlement, MutationCoordinator, receipt ledger, strict fencing, RAM sync gate, storage-cap pending claims & v7 future-schema guard tests (130 assertions)
+# 9. R3.3 / R3.3.1 / R3.4-A1..A3 isolated DurableSettlement, MutationCoordinator, receipt ledger, strict fencing, proof-bound RAM sync gate, storage-cap pending claims & v7 future-schema guard tests (144 assertions)
 lune run tests/offline/durable_settlement_tests.luau
+
+# 10. R3.4 Cross-Server Session Fence (180s), 5-Minute Rejoin Contract (300s, M11/A29), Isolated Runtime Harness & R3StudioVerifySuite tests (25 assertions)
+lune run tests/offline/session_fence_rejoin_tests.luau
 
 # 10. Offline v1–v7 -> v8 dry-run migration tool over all 13 synthetic fixtures (zero DataStore, zero mutation)
 lune run tools/migrate_v8_dryrun.luau

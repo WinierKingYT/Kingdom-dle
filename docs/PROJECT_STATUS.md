@@ -912,3 +912,22 @@
   - **Offline Lune Testleri:** **`843/843` PASS** (önceki `798` + `45` yeni R3.3.1 assertion; `durable_settlement_tests` `85 → 130/130` PASS).
   - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, izole v8 `runtime_importers=0`, `ds_forbidden=0`, **`Baseline comparison diffs=0`**.
 - **Sıradaki Aşama:** Kullanıcı onayıyla **R3.4** (Cross-Server Session Fence, 5 dk Rejoin kontratı ve `RunR3VerifySuite`). R3.4 ve R4 henüz başlatılmadı.
+
+---
+
+## 45. V0.5 R3.4 Session Fencing, 5 Dk Rejoin & R3 Kapanışı (`development/v0.5`, 2026-12-13)
+
+- **R3.3.1 Kalan 3 Güvenlik Kusuru Kapatıldı (Offline):**
+  - **A1:** `countGrantReceiptsInRewardLedger` ile `PendingRewardClaim` makbuzları `rewardReceiptCap` yeni-grant hesabından ayrıldı; eşleşen kabul edilmiş intent yerleşimi yeni-grant kapısıyla bloke edilmez; `ClaimPendingReward` `pendingIntents[opId]` çakışmasını (`IntentOperationIdCollision`) reddeder.
+  - **A2:** `ReconcileOperation` `SavePlayer`/`ExitSave` için `curRev >= expectedPostCommitRevision` kısayolu kaldırıldı; yalnızca `lastSaveOperationId == opId` (`Committed`) veya `curRev == minExpectedRevision` (`NotCommitted`) kabul edilir, aksi halde `SaveOutcomeIndeterminate` ile `Unknown` korunur.
+  - **A3:** `ReconcileOperation` `operationKind` zorunlu kılar ve `(userId, opId, sessionId, generation, revision)` bağlamlı tek-kullanımlık `proofToken` üretir; `CompleteRamReconciliation` kanıtsız, uyuşmaz bağlamlı veya tekrarlı çağrıları reddeder.
+- **Yeni İzole Modüller & Kabul Paketi:**
+  - [SessionFenceRejoin.luau](../src/ServerScriptService/Services/Persistence/SessionFenceRejoin.luau): 180sn DataStore oturum kilidi (`AcquireSession`, `RenewSessionLock`, `ReleaseSession`, `ValidateSessionAuthority`, `HandleSessionLost`), 300sn yerel rejoin rezerv defteri (`CreateRejoinRegistry` — `hasWriteAuthority = false`, ≤300sn tekil reattach, >300sn süre aşımı, farklı sunucuda `CrossServerTakeoverInvalidated`) ve uçtan uca izole runtime harness (`CreateIsolatedRuntimeHarness`).
+  - [R3StudioVerifySuite.luau](../src/ServerScriptService/Services/R3StudioVerifySuite.luau) + `StudioTestSuite.Run` (`RunR3VerifySuite`): `A02`, `A03`, `A04`, `R1-F01`, `R3.3-F01`, `R3.3.1`, `M11/A29` doğrulamaları (yalnız Studio; izole adaptörle live v7 DataStore'a v8 yazmaz).
+  - [SESSION_FENCING_AND_REJOIN_SPEC.md](v0.5/SESSION_FENCING_AND_REJOIN_SPEC.md): Teknik sözleşme belgelendi.
+- **R3 Çıkış Kapısı & Doğrulama:**
+  - **Derleme:** `src/` **`59/59`**, `tests/` **`10/10`**, `tools/` **`2/2`** PASS.
+  - **Offline Lune Testleri:** **`882/882` PASS** (önceki `843` + `14` A1–A3 assertion + `25` `session_fence_rejoin_tests` assertion).
+  - **Statik Denetim & Rojo:** `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `runtime_importers=0`, `studio_only_guarded=True`, `isolated=True`.
+  - **A01–A04 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`** (`F05 W6`, canlı DataStore doğrulaması, `R3.3.1-TD01`).
+- **Sıradaki Aşama:** Kullanıcı onayıyla **R4 (Kale ve Merge sistemi)**. R4 henüz başlatılmadı.

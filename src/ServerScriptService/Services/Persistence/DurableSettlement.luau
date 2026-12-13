@@ -161,6 +161,20 @@ local function countMapEntries(t: any): number
 	return n
 end
 
+-- R3.4-A1: Count only new reward-grant receipts (exclude PendingRewardClaim redemptions) against rewardReceiptCap
+local function countGrantReceiptsInRewardLedger(rewardReceipts: any): number
+	if type(rewardReceipts) ~= "table" then
+		return 0
+	end
+	local n = 0
+	for _, entry in pairs(rewardReceipts) do
+		if type(entry) == "table" and entry.kind ~= DurableSettlement.OPERATION_KINDS.PendingRewardClaim then
+			n += 1
+		end
+	end
+	return n
+end
+
 local function sortedKeys(t: { [any]: any }): { any }
 	local keys = {}
 	for k in pairs(t) do
@@ -234,6 +248,18 @@ end
 -- Per-Player Mutation Coordinator (R3.3-C / R3.3.1-C)
 -- ============================================================================
 
+export type ReconcileProof = {
+	token: string,
+	userId: number,
+	operationId: string,
+	operationKind: string,
+	sessionId: string?,
+	generation: number,
+	revision: number,
+	authoritativeStatus: string,
+	consumed: boolean,
+}
+
 export type CoordinatorPlayerState = {
 	active: boolean,
 	activeKind: string?,
@@ -241,6 +267,9 @@ export type CoordinatorPlayerState = {
 	unknownOpId: string?,
 	unknownKind: string?,
 	unknownReason: string?,
+	reconcileProof: ReconcileProof?,
+	lastSyncedRevision: number?,
+	lastSyncedGeneration: number?,
 	testSession: boolean,
 	sessionLost: boolean,
 	disconnected: boolean,
@@ -257,6 +286,7 @@ export type CoordinatorPlayerState = {
 function DurableSettlement.CreateCoordinator()
 	local coordinator = {}
 	local players: { [number]: CoordinatorPlayerState } = {}
+	local proofCounter = 0
 
 	local function getOrCreate(userId: number): CoordinatorPlayerState
 		local st = players[userId]
@@ -268,6 +298,9 @@ function DurableSettlement.CreateCoordinator()
 				unknownOpId = nil,
 				unknownKind = nil,
 				unknownReason = nil,
+				reconcileProof = nil,
+				lastSyncedRevision = nil,
+				lastSyncedGeneration = nil,
 				testSession = false,
 				sessionLost = false,
 				disconnected = false,
@@ -297,6 +330,7 @@ function DurableSettlement.CreateCoordinator()
 		st.unknownOpId = opId
 		st.unknownKind = kind
 		st.unknownReason = reason or "Belirsiz işlem sonucu doğrulanmadı"
+		st.reconcileProof = nil -- Invalidate any previous proof whenever entering Unknown
 	end
 
 	function coordinator:ClearUnknownState(userId: number, opId: string?)
@@ -308,25 +342,102 @@ function DurableSettlement.CreateCoordinator()
 			st.unknownOpId = nil
 			st.unknownKind = nil
 			st.unknownReason = nil
+			st.reconcileProof = nil
 		end
 	end
 
-	-- R3.3.1-C: Explicit RAM reconciliation confirmation gate.
-	-- Only clears Unknown when syncSucceeded == true AND opId matches the active Unknown operation.
-	function coordinator:CompleteRamReconciliation(userId: number, opId: string, syncSucceeded: boolean): boolean
+	-- R3.4-A3: Records single-use authoritative verification proof bound to (userId, opId, sessionId, generation, revision).
+	function coordinator:RecordAuthoritativeProof(
+		userId: number,
+		proofInput: {
+			operationId: string,
+			operationKind: string,
+			sessionId: string?,
+			generation: number,
+			revision: number,
+			authoritativeStatus: string,
+		}
+	): string
+		local st = getOrCreate(userId)
+		proofCounter += 1
+		local token = string.format("proof_%d_%d", userId, proofCounter)
+		st.reconcileProof = {
+			token = token,
+			userId = userId,
+			operationId = proofInput.operationId,
+			operationKind = proofInput.operationKind,
+			sessionId = proofInput.sessionId,
+			generation = proofInput.generation,
+			revision = proofInput.revision,
+			authoritativeStatus = proofInput.authoritativeStatus,
+			consumed = false,
+		}
+		return token
+	end
+
+	function coordinator:RecordSyncedState(userId: number, revision: number?, generation: number?)
+		local st = getOrCreate(userId)
+		if isNonNegInt(revision) then
+			st.lastSyncedRevision = revision
+		end
+		if isPosInt(generation) then
+			st.lastSyncedGeneration = generation
+		end
+	end
+
+	function coordinator:GetLastSyncedState(userId: number): (number?, number?)
 		local st = players[userId]
-		if not st or st.unknownOpId == nil then
+		if not st then
+			return nil, nil
+		end
+		return st.lastSyncedRevision, st.lastSyncedGeneration
+	end
+
+	-- R3.3.1-C / R3.4-A3: Proof-bound single-use RAM reconciliation gate.
+	-- Cannot unlock Unknown without a valid, unconsumed proofToken produced by ReconcileOperation.
+	function coordinator:CompleteRamReconciliation(
+		userId: number,
+		opId: string,
+		syncSucceeded: boolean,
+		proofToken: string?,
+		expectedContext: { sessionId: string?, generation: number?, revision: number? }?
+	): boolean
+		local st = players[userId]
+		if not st or st.unknownOpId == nil or st.unknownOpId ~= opId then
 			return false
 		end
-		if st.unknownOpId ~= opId then
+		local proof = st.reconcileProof
+		if proof == nil or proof.consumed == true then
 			return false
 		end
+		if type(proofToken) ~= "string" or proofToken == "" or proof.token ~= proofToken then
+			return false
+		end
+		if proof.userId ~= userId or proof.operationId ~= opId then
+			return false
+		end
+		if type(expectedContext) == "table" then
+			if expectedContext.sessionId ~= nil and proof.sessionId ~= expectedContext.sessionId then
+				return false
+			end
+			if expectedContext.generation ~= nil and proof.generation ~= expectedContext.generation then
+				return false
+			end
+			if expectedContext.revision ~= nil and proof.revision ~= expectedContext.revision then
+				return false
+			end
+		end
+		-- Always consume proof token so old verification proofs can NEVER be replayed!
+		proof.consumed = true
 		if syncSucceeded ~= true then
 			return false
 		end
 		st.unknownOpId = nil
 		st.unknownKind = nil
 		st.unknownReason = nil
+		st.reconcileProof = nil
+		st.lastSyncedRevision = proof.revision
+		st.lastSyncedGeneration = proof.generation
 		return true
 	end
 
@@ -1307,11 +1418,17 @@ local function runCoordinatedUpdate(
 			}
 		end
 
+		local newRev = updated.operations and updated.operations.saveRevision or meta.newRevision
+		local newGen = updated.kingdom and updated.kingdom.generation or nil
+		if coordinator then
+			coordinator:RecordSyncedState(userId, newRev, newGen)
+		end
+
 		return {
 			status = DurableSettlement.STATUS.Committed,
 			reason = nil,
 			isDuplicate = meta.isDuplicate == true,
-			newRevision = updated.operations and updated.operations.saveRevision or meta.newRevision,
+			newRevision = newRev,
 			authoritativeRecord = deepCopy(updated),
 			appliedSummary = meta.appliedSummary,
 			purchaseDecision = meta.purchaseDecision or "PurchaseGranted",
@@ -1428,11 +1545,15 @@ function DurableSettlement.CommitIntent(adapter: any, req: { [string]: any }, co
 			end
 
 			-- Reserve receipt capacity at CommitIntent time so accepted intents can NEVER be starved later!
+			-- R3.4-A1: rewardReceipts cap counts only grant receipts (excludes PendingRewardClaim redemptions).
 			local cap = if targetMapName == "rewardReceipts"
 				then (tonumber(retention.rewardReceiptCap) or DurableSettlement.DEFAULT_REWARD_RECEIPT_CAP)
 				elseif targetMapName == "duelReceipts" then (tonumber(retention.duelReceiptCap) or DurableSettlement.DEFAULT_DUEL_RECEIPT_CAP)
 				else (tonumber(retention.purchaseReceiptCap) or DurableSettlement.DEFAULT_PURCHASE_RECEIPT_CAP)
-			local usedSlots = countMapEntries(op[targetMapName]) + countPendingIntentsForLedger(intents, targetMapName, nil)
+			local existingLedgerCount = if targetMapName == "rewardReceipts"
+				then countGrantReceiptsInRewardLedger(op.rewardReceipts)
+				else countMapEntries(op[targetMapName])
+			local usedSlots = existingLedgerCount + countPendingIntentsForLedger(intents, targetMapName, nil)
 			if usedSlots >= cap then
 				meta.aborted = true
 				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
@@ -1556,19 +1677,23 @@ function DurableSettlement.CommitDurableReward(adapter: any, req: { [string]: an
 				return nil
 			end
 
-			-- Bounded ledger cap check reserving slots for OTHER accepted pendingIntents
-			local cap = tonumber(retention.rewardReceiptCap) or DurableSettlement.DEFAULT_REWARD_RECEIPT_CAP
-			local reservedByOtherIntents = countPendingIntentsForLedger(op.pendingIntents, "rewardReceipts", if hasMatchingIntent then req.operationId else nil)
-			if countMapEntries(op.rewardReceipts) + reservedByOtherIntents >= cap then
-				meta.aborted = true
-				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = string.format(
-					"ReceiptLedgerCapReached: rewardReceipts kapasitesi dolu (%d+%d/%d)",
-					countMapEntries(op.rewardReceipts),
-					reservedByOtherIntents,
-					cap
-				)
-				return nil
+			-- Bounded ledger cap check reserving slots for OTHER accepted pendingIntents.
+			-- R3.4-A1: Settling an already-accepted matching intent is NEVER blocked by cap; new non-intent grants count only grant receipts.
+			if not hasMatchingIntent then
+				local cap = tonumber(retention.rewardReceiptCap) or DurableSettlement.DEFAULT_REWARD_RECEIPT_CAP
+				local grantCount = countGrantReceiptsInRewardLedger(op.rewardReceipts)
+				local reservedByOtherIntents = countPendingIntentsForLedger(op.pendingIntents, "rewardReceipts", nil)
+				if grantCount + reservedByOtherIntents >= cap then
+					meta.aborted = true
+					meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+					meta.abortReason = string.format(
+						"ReceiptLedgerCapReached: rewardReceipts kapasitesi dolu (%d+%d/%d)",
+						grantCount,
+						reservedByOtherIntents,
+						cap
+					)
+					return nil
+				end
 			end
 
 			-- Classify & validate pending reward using SchemaV8 parity rules BEFORE mutating
@@ -1758,18 +1883,20 @@ local function commitCompetitiveResult(adapter: any, req: { [string]: any }, exp
 				return nil
 			end
 
-			local cap = tonumber(retention.duelReceiptCap) or DurableSettlement.DEFAULT_DUEL_RECEIPT_CAP
-			local reservedByOtherIntents = countPendingIntentsForLedger(op.pendingIntents, "duelReceipts", if hasMatchingIntent then req.operationId else nil)
-			if countMapEntries(op.duelReceipts) + reservedByOtherIntents >= cap then
-				meta.aborted = true
-				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = string.format(
-					"ReceiptLedgerCapReached: duelReceipts kapasitesi dolu (%d+%d/%d)",
-					countMapEntries(op.duelReceipts),
-					reservedByOtherIntents,
-					cap
-				)
-				return nil
+			if not hasMatchingIntent then
+				local cap = tonumber(retention.duelReceiptCap) or DurableSettlement.DEFAULT_DUEL_RECEIPT_CAP
+				local reservedByOtherIntents = countPendingIntentsForLedger(op.pendingIntents, "duelReceipts", nil)
+				if countMapEntries(op.duelReceipts) + reservedByOtherIntents >= cap then
+					meta.aborted = true
+					meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+					meta.abortReason = string.format(
+						"ReceiptLedgerCapReached: duelReceipts kapasitesi dolu (%d+%d/%d)",
+						countMapEntries(op.duelReceipts),
+						reservedByOtherIntents,
+						cap
+					)
+					return nil
+				end
 			end
 
 			if expectedMode == "ArmyDuel" then
@@ -1900,19 +2027,21 @@ function DurableSettlement.CommitPurchaseReceipt(adapter: any, req: { [string]: 
 				return nil
 			end
 
-			local cap = tonumber(retention.purchaseReceiptCap) or DurableSettlement.DEFAULT_PURCHASE_RECEIPT_CAP
-			local reservedByOtherIntents = countPendingIntentsForLedger(op.pendingIntents, "purchaseReceipts", if hasMatchingIntent then req.operationId else nil)
-			if countMapEntries(op.purchaseReceipts) + reservedByOtherIntents >= cap then
-				meta.aborted = true
-				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
-				meta.abortReason = string.format(
-					"PurchaseReceiptCapReached: purchaseReceipts kapasitesi dolu (%d+%d/%d); ücretli makbuz silinmez",
-					countMapEntries(op.purchaseReceipts),
-					reservedByOtherIntents,
-					cap
-				)
-				meta.purchaseDecision = "NotProcessedYet"
-				return nil
+			if not hasMatchingIntent then
+				local cap = tonumber(retention.purchaseReceiptCap) or DurableSettlement.DEFAULT_PURCHASE_RECEIPT_CAP
+				local reservedByOtherIntents = countPendingIntentsForLedger(op.pendingIntents, "purchaseReceipts", nil)
+				if countMapEntries(op.purchaseReceipts) + reservedByOtherIntents >= cap then
+					meta.aborted = true
+					meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+					meta.abortReason = string.format(
+						"PurchaseReceiptCapReached: purchaseReceipts kapasitesi dolu (%d+%d/%d); ücretli makbuz silinmez",
+						countMapEntries(op.purchaseReceipts),
+						reservedByOtherIntents,
+						cap
+					)
+					meta.purchaseDecision = "NotProcessedYet"
+					return nil
+				end
 			end
 
 			local grantBag = deepCopy(outcome.items or outcome)
@@ -2042,8 +2171,16 @@ function DurableSettlement.ClaimPendingReward(adapter: any, req: { [string]: any
 				return nil
 			end
 
-			-- R3.3.1-B/E: Already-earned pending rewards MUST NEVER be permanently blocked by rewardReceiptCap!
-			-- (Only new grants & intents are gated by rewardReceiptCap; claim redemption still writes dedup receipt.)
+			-- R3.4-A1: Prevent ClaimPendingReward operationId from colliding with an existing pendingIntent
+			if type(op.pendingIntents) == "table" and op.pendingIntents[req.operationId] ~= nil then
+				meta.aborted = true
+				meta.abortStatus = DurableSettlement.STATUS.DefinitiveFailure
+				meta.abortReason = "IntentOperationIdCollision: claim operationId bekleyen bir intent ile çakışıyor"
+				return nil
+			end
+
+			-- R3.3.1-B/E & R3.4-A1: Already-earned pending rewards MUST NEVER be permanently blocked by rewardReceiptCap!
+			-- (New grants/intents count only non-claim receipts against rewardReceiptCap; claim redemption writes dedup receipt.)
 
 			local channel, idx, entry = findPendingReward(rec.kingdom.pendingRewards, outcome.rewardId)
 			if not channel or not idx or not entry then
@@ -2248,6 +2385,9 @@ function DurableSettlement.ReconcileOperation(adapter: any, req: { [string]: any
 	if not isPosInt(req.userId) or type(req.operationId) ~= "string" or req.operationId == "" then
 		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidReconcileRequest", reconciled = false, ramSynced = false }
 	end
+	if type(req.operationKind) ~= "string" or not VALID_OP_KINDS[req.operationKind] then
+		return { status = DurableSettlement.STATUS.DefinitiveFailure, reason = "InvalidReconcileRequest: geçerli operationKind zorunludur", reconciled = false, ramSynced = false }
+	end
 
 	local function execute(): any
 		local key = DurableSettlement.GetPlayerKey(req.userId)
@@ -2315,11 +2455,23 @@ function DurableSettlement.ReconcileOperation(adapter: any, req: { [string]: any
 				end
 			end
 		elseif kind == DurableSettlement.OPERATION_KINDS.SavePlayer or kind == DurableSettlement.OPERATION_KINDS.ExitSave then
-			if op.lastSaveOperationId == req.operationId
-				or (req.expectedPostCommitRevision ~= nil and isNonNegInt(req.expectedPostCommitRevision) and curRev >= req.expectedPostCommitRevision)
-			then
+			-- R3.4-A2: Never infer SavePlayer success solely from revision advancement!
+			-- Require operation-specific lastSaveOperationId proof; if revision moved without matching ID, keep Unknown!
+			if op.lastSaveOperationId == req.operationId then
 				resolvedStatus = DurableSettlement.STATUS.Committed
 				wasAlreadyCommitted = true
+			elseif req.minExpectedRevision ~= nil and isNonNegInt(req.minExpectedRevision) and curRev == req.minExpectedRevision then
+				resolvedStatus = DurableSettlement.STATUS.NotCommitted
+				wasAlreadyCommitted = false
+			else
+				return {
+					status = DurableSettlement.STATUS.Unknown,
+					reason = "SaveOutcomeIndeterminate: revision başka bir işlemle ilerlemiş ve lastSaveOperationId eşleşmiyor; Unknown korunur",
+					reconciled = false,
+					ramSynced = false,
+					newRevision = curRev,
+					authoritativeRecord = deepCopy(rec),
+				}
 			end
 		elseif kind == DurableSettlement.OPERATION_KINDS.Merge or kind == DurableSettlement.OPERATION_KINDS.NewWorld then
 			if type(op.recentTransitions) == "table" then
@@ -2357,14 +2509,24 @@ function DurableSettlement.ReconcileOperation(adapter: any, req: { [string]: any
 			end
 		end
 
-		-- R3.3.1-C: Mandatory RAM Reconciliation Gate before clearing Unknown!
+		-- R3.3.1-C / R3.4-A3: Proof-bound mandatory RAM Reconciliation Gate before clearing Unknown!
 		local authCopy = deepCopy(rec)
 		local ramSynced = false
+		local proofToken: string? = nil
 		if coordinator then
+			proofToken = coordinator:RecordAuthoritativeProof(req.userId, {
+				operationId = req.operationId,
+				operationKind = kind,
+				sessionId = type(op.sessionFence) == "table" and op.sessionFence.sessionId or nil,
+				generation = tonumber(rec.kingdom and rec.kingdom.generation) or 1,
+				revision = curRev,
+				authoritativeStatus = resolvedStatus,
+			})
 			if type(req.applyRamSync) == "function" then
 				local syncCallOk, syncResult, syncErr = pcall(req.applyRamSync, deepCopy(authCopy), resolvedStatus)
 				if not syncCallOk or syncResult ~= true then
-					-- RAM sync failed -> KEEP Unknown gate LOCKED!
+					-- RAM sync failed -> invalidate proof & KEEP Unknown gate LOCKED!
+					coordinator:CompleteRamReconciliation(req.userId, req.operationId, false, proofToken)
 					return {
 						status = DurableSettlement.STATUS.Unknown,
 						reason = "RamSyncFailed: " .. tostring(if not syncCallOk then syncResult else (syncErr or "RAM uzlaştırması false döndü")),
@@ -2375,16 +2537,26 @@ function DurableSettlement.ReconcileOperation(adapter: any, req: { [string]: any
 						newRevision = curRev,
 					}
 				end
-				ramSynced = true
-				coordinator:CompleteRamReconciliation(req.userId, req.operationId, true)
+				ramSynced = coordinator:CompleteRamReconciliation(req.userId, req.operationId, true, proofToken)
+				if not ramSynced then
+					return {
+						status = DurableSettlement.STATUS.Unknown,
+						reason = "RamSyncProofValidationFailed: yetkili doğrulama kanıtı eşleşmedi",
+						reconciled = false,
+						ramSynced = false,
+						authoritativeRecord = authCopy,
+						newRevision = curRev,
+					}
+				end
 			else
-				-- No applyRamSync callback provided -> keep Unknown LOCKED until caller confirms via CompleteRamReconciliation!
+				-- No applyRamSync callback provided -> return single-use proofToken & keep Unknown LOCKED!
 				return {
 					status = resolvedStatus,
 					reconciled = false,
 					reconciledRead = true,
 					ramSynced = false,
 					awaitingRamSync = true,
+					proofToken = proofToken,
 					wasAlreadyCommitted = wasAlreadyCommitted,
 					newRevision = curRev,
 					authoritativeRecord = authCopy,
@@ -2397,6 +2569,7 @@ function DurableSettlement.ReconcileOperation(adapter: any, req: { [string]: any
 			reconciled = true,
 			reconciledRead = true,
 			ramSynced = ramSynced,
+			proofToken = proofToken,
 			wasAlreadyCommitted = wasAlreadyCommitted,
 			newRevision = curRev,
 			authoritativeRecord = authCopy,

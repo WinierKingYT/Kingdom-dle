@@ -138,4 +138,15 @@
 | 7 | **R3.1** `Schema v8` veri sözleşmesi | R3.0 + `U02/U03/U05` onayı | Orta | Tek commit revert (izole store) |
 | 8 | **R3.2** `v1..v7 → v8` migrasyon + dry-run raporu | R3.1 | Orta | Tek commit revert |
 | 9 | **R3.3** Dayanıklı ödül / Arena / makbuz katmanı (`F05`) — *Tamamlandı (Offline/Statik İzole Çekirdek, `DURABLE_SETTLEMENT_SPECIFICATION.md`)* | R3.2 | Yüksek | Tek commit revert |
-| 10 | **R3.4** Session fence / rejoin kontratı + `RunR3VerifySuite` | R3.3 | Orta | Tek commit revert |
+| 10 | **R3.4** Session fence / rejoin kontratı + `RunR3VerifySuite` — *Tamamlandı (`OfflineVerified`; `RuntimeVerificationPending` · `ProductionActivationBlocked`)* | R3.3 | Orta | Tek commit revert |
+
+---
+
+## 4. R3 Çıkış Kapısı Durumu (`A01–A04`)
+
+| Kriter | Offline/Statik (`O`) | Canlı Studio / DataStore (`S/DS/M`) | Üretim Aktivasyonu |
+|---|---|---|---|
+| **A01** | `OfflineVerified` (`59/59` src, `Rojo exit=0`, `0` cycle, `0` duplicate) | `RuntimeVerificationPending` | `ProductionActivationBlocked` (`9/9` bayrak `false`) |
+| **A02** | `OfflineVerified` (13 fixture, `10/13` loss=0 idempotent, `3/13` ret, `137` assertion) | `RuntimeVerificationPending` | `ProductionActivationBlocked` |
+| **A03** | `OfflineVerified` (`SessionFenceRejoin` + `DurableSettlement` + `RunR3VerifySuite`) | `RuntimeVerificationPending` | `ProductionActivationBlocked` |
+| **A04** | `OfflineVerified` (`144` assertion; A1–A3 kapalı) | `RuntimeVerificationPending` | `ProductionActivationBlocked` (`F05 W6` + `R3.3.1-TD01`) |

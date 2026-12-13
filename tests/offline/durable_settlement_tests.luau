@@ -1704,9 +1704,182 @@ do
 	}, coord)
 	check("41_conflicting_mutation_blocked_until_ram_synced", stillBlocked.status == "Unknown")
 
-	-- 3) CompleteRamReconciliation(false) does NOT unlock; CompleteRamReconciliation(true) unlocks!
-	check("41_complete_ram_false_does_not_unlock", coord:CompleteRamReconciliation(uid, "RamGate:Op:1", false) == false and coord:IsUnknownBlocked(uid) == true)
-	check("41_complete_ram_true_unlocks", coord:CompleteRamReconciliation(uid, "RamGate:Op:1", true) == true and coord:IsUnknownBlocked(uid) == false)
+	-- 3) R3.4-A3: CompleteRamReconciliation requires valid single-use proofToken from ReconcileOperation!
+	local rFreshProof = DurableSettlement.ReconcileOperation(adapter, {
+		userId = uid,
+		operationId = "RamGate:Op:1",
+		operationKind = "DurableReward",
+	}, coord)
+	check("41_complete_ram_without_proof_rejected", coord:CompleteRamReconciliation(uid, "RamGate:Op:1", true, nil) == false and coord:IsUnknownBlocked(uid) == true)
+	check("41_complete_ram_with_valid_proof_unlocks", type(rFreshProof.proofToken) == "string" and coord:CompleteRamReconciliation(uid, "RamGate:Op:1", true, rFreshProof.proofToken) == true and coord:IsUnknownBlocked(uid) == false)
+end
+
+-- [42] R3.4-A1: ClaimPendingReward receipt MUST NOT starve an already-reserved pendingIntent, AND claim opId cannot collide with pendingIntent
+do
+	local adapter = createMemoryAdapter()
+	local coord = DurableSettlement.CreateCoordinator()
+	local uid = 7010
+	local rec = makeV8Record(uid, "S7J", 1)
+	rec.operations.receiptRetention.rewardReceiptCap = 2
+	adapter:Seed(uid, rec)
+
+	-- 1/2 grant receipt + creates a pending reward
+	local rGrant = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "A1:Grant:1",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Event",
+		expectedSessionId = "S7J",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8800,
+		immutableOutcome = {
+			pendingReward = { rewardId = "PR_A1_1", category = "ShardOrCollection", items = { shards = 10 } },
+		},
+	}, coord)
+	check("42_a1_grant_committed", rGrant.status == "Committed")
+
+	-- Slot 2/2 reserved by CommitIntent
+	local rInt = DurableSettlement.CommitIntent(adapter, {
+		operationId = "A1:Intent:2",
+		targetKind = "DurableReward",
+		userId = uid,
+		source = "Boss",
+		expectedSessionId = "S7J",
+		expectedRevision = rGrant.newRevision,
+		expectedGeneration = 1,
+		now = 8801,
+		immutableOutcome = { shards = 30 },
+	}, coord)
+	check("42_a1_intent_reserved_slot2", rInt.status == "Committed")
+
+	-- Claim with SAME operationId as pendingIntent -> IntentOperationIdCollision!
+	local claimCollide = DurableSettlement.ClaimPendingReward(adapter, {
+		operationId = "A1:Intent:2",
+		operationKind = "PendingRewardClaim",
+		userId = uid,
+		source = "UI",
+		expectedSessionId = "S7J",
+		expectedRevision = rInt.newRevision,
+		expectedGeneration = 1,
+		now = 8802,
+		immutableOutcome = { rewardId = "PR_A1_1" },
+	}, coord)
+	check("42_a1_claim_intent_id_collision_rejected", claimCollide.status == "DefinitiveFailure" and string.find(tostring(claimCollide.reason), "IntentOperationIdCollision", 1, true) ~= nil)
+
+	-- Valid ClaimPendingReward writes a claim receipt (total map entries in rewardReceipts becomes 2 == cap!)
+	local rClaim = DurableSettlement.ClaimPendingReward(adapter, {
+		operationId = "A1:Claim:1",
+		operationKind = "PendingRewardClaim",
+		userId = uid,
+		source = "UI",
+		expectedSessionId = "S7J",
+		expectedRevision = rInt.newRevision,
+		expectedGeneration = 1,
+		now = 8803,
+		immutableOutcome = { rewardId = "PR_A1_1" },
+	}, coord)
+	check("42_a1_claim_committed", rClaim.status == "Committed")
+
+	-- Previously reserved intent MUST STILL settle cleanly!
+	local recov = DurableSettlement.RecoverPendingIntents(adapter, uid, { sessionId = "S7J", expectedGeneration = 1, now = 8804 }, coord)
+	check("42_a1_reserved_intent_not_starved_by_claim", #recov.recovered == 1 and adapter:Peek(uid).profile.shards == 40)
+
+	-- New direct grant after 2 grant receipts (2/2) MUST still be blocked!
+	local extraGrant = DurableSettlement.CommitDurableReward(adapter, {
+		operationId = "A1:ExtraGrant:3",
+		operationKind = "DurableReward",
+		userId = uid,
+		source = "Mob",
+		expectedSessionId = "S7J",
+		expectedRevision = adapter:Peek(uid).operations.saveRevision,
+		expectedGeneration = 1,
+		now = 8805,
+		immutableOutcome = { shards = 5 },
+	}, coord)
+	check("42_a1_new_grant_still_capped", extraGrant.status == "DefinitiveFailure" and string.find(tostring(extraGrant.reason), "ReceiptLedgerCapReached", 1, true) ~= nil)
+end
+
+-- [43] R3.4-A2: Unknown SavePlayer reconciliation MUST NOT return false Committed when another op bumps revision!
+do
+	local adapter = createMemoryAdapter()
+	local coord = DurableSettlement.CreateCoordinator()
+	local uid = 7011
+	adapter:Seed(uid, makeV8Record(uid, "S7K", 1))
+
+	-- SavePlayer fails pre-write with uncertain error -> Unknown (did NOT write!)
+	adapter.failNextPreWrite = "NetworkDrop"
+	local saveUnk = DurableSettlement.CoordinateSaveSnapshot(adapter, {
+		operationId = "Save:FailedOp:1",
+		operationKind = "SavePlayer",
+		userId = uid,
+		source = "Autosave",
+		expectedSessionId = "S7K",
+		expectedRevision = 1,
+		expectedGeneration = 1,
+		now = 8900,
+		kingdomPatch = { keepLevel = 2 },
+	}, coord)
+	check("43_a2_save_enters_unknown", saveUnk.status == "Unknown")
+
+	-- Simulate another operation advancing saveRevision 1 -> 2 WITHOUT writing Save:FailedOp:1!
+	local rec = adapter:Peek(uid)
+	rec.operations.saveRevision = 2
+	rec.operations.lastSaveOperationId = "Save:OtherServer:99"
+	adapter:Seed(uid, rec)
+
+	local recIndet = DurableSettlement.ReconcileOperation(adapter, {
+		userId = uid,
+		operationId = "Save:FailedOp:1",
+		operationKind = "SavePlayer",
+		minExpectedRevision = 1,
+		expectedPostCommitRevision = 2, -- old buggy field MUST be ignored!
+		applyRamSync = okRamSync,
+	}, coord)
+	check("43_a2_unrelated_rev_bump_stays_unknown", recIndet.status == "Unknown" and string.find(tostring(recIndet.reason), "SaveOutcomeIndeterminate", 1, true) ~= nil and coord:IsUnknownBlocked(uid) == true)
+
+	-- When rev has NOT moved (rev == minExpectedRevision), ReconcileOperation proves NotCommitted!
+	rec.operations.saveRevision = 1
+	rec.operations.lastSaveOperationId = nil
+	adapter:Seed(uid, rec)
+	local recNotCommitted = DurableSettlement.ReconcileOperation(adapter, {
+		userId = uid,
+		operationId = "Save:FailedOp:1",
+		operationKind = "SavePlayer",
+		minExpectedRevision = 1,
+		applyRamSync = okRamSync,
+	}, coord)
+	check("43_a2_unchanged_rev_proves_not_committed", recNotCommitted.status == "NotCommitted" and coord:IsUnknownBlocked(uid) == false)
+end
+
+-- [44] R3.4-A3: CompleteRamReconciliation rejects unverified calls, mismatched context, and replayed proof tokens!
+do
+	local adapter = createMemoryAdapter()
+	local coord = DurableSettlement.CreateCoordinator()
+	local uid = 7012
+	adapter:Seed(uid, makeV8Record(uid, "S7L", 1))
+
+	coord:SetUnknownState(uid, "OpA3:1", "DurableReward", "Sim")
+	-- Without ReconcileOperation, CompleteRamReconciliation MUST fail!
+	check("44_a3_unlock_without_reconcile_rejected", coord:CompleteRamReconciliation(uid, "OpA3:1", true, "proof_7012_1") == false and coord:IsUnknownBlocked(uid) == true)
+
+	-- ReconcileOperation without operationKind MUST fail!
+	local missingKind = DurableSettlement.ReconcileOperation(adapter, { userId = uid, operationId = "OpA3:1" }, coord)
+	check("44_a3_reconcile_requires_operation_kind", missingKind.status == "DefinitiveFailure")
+
+	-- Valid reconcile produces single-use proofToken
+	local recRes = DurableSettlement.ReconcileOperation(adapter, {
+		userId = uid,
+		operationId = "OpA3:1",
+		operationKind = "DurableReward",
+	}, coord)
+	local tok = recRes.proofToken
+	check("44_a3_wrong_context_rejected", coord:CompleteRamReconciliation(uid, "OpA3:1", true, tok, { sessionId = "WRONG_SESS" }) == false and coord:IsUnknownBlocked(uid) == true)
+	check("44_a3_valid_context_unlocks", coord:CompleteRamReconciliation(uid, "OpA3:1", true, tok, { sessionId = "S7L", generation = 1, revision = 1 }) == true and coord:IsUnknownBlocked(uid) == false)
+
+	-- Replaying old consumed proofToken on a new Unknown state MUST fail!
+	coord:SetUnknownState(uid, "OpA3:1", "DurableReward", "Sim2")
+	check("44_a3_replayed_proof_token_rejected", coord:CompleteRamReconciliation(uid, "OpA3:1", true, tok) == false and coord:IsUnknownBlocked(uid) == true)
 end
 
 print(string.format("DURABLE_SETTLEMENT_TESTS: %d passed, %d failed", passed, failed))

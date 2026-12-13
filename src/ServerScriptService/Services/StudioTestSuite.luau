@@ -7365,6 +7365,8 @@ function StudioTestSuite.Run(action: string, args: { any }, ctx: any): (any, boo
 		return runG9VerifySuite(args[1]), true
 	elseif action == "RunG94VerifySuite" then
 		return runG94VerifySuite(args[1]), true
+	elseif action == "RunR3VerifySuite" then
+		return require(script.Parent.R3StudioVerifySuite).Run(args[1]), true
 	end
 	return nil, false
 end

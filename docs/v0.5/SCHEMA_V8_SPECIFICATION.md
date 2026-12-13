@@ -86,7 +86,7 @@ Aşağıdaki tablo yalnızca tasarım belgelerinden değil, doğrudan `src/Serve
 - `offlineSnapshot`, `lastAccountedAt`, `pendingRewards: { normal, paid }`, `marketQuota`, `mergeProtectionUntil`.
 
 ### 2.3 `operations`
-- `sessionFence: { sessionId, sessionLockExpiresAt, serverWorldRunId, fenceGeneration }`.
+- `sessionFence: { sessionId, sessionLockExpiresAt, serverWorldRunId, fenceGeneration }` (180sn DataStore oturum kilidi; 300sn yerel rejoin rezervinden ayrıdır — bkz. `docs/v0.5/SESSION_FENCING_AND_REJOIN_SPEC.md`).
 - `saveRevision`, `recentTransitions`.
 - `rewardReceipts`, `duelReceipts`, `purchaseReceipts`: kısa FIFO listesiyle silinmeyen, `operationId` / `mode:runId` / `receiptId` anahtarlı kalıcı harita sözleşmesi (`operationId`, `kind`, `status`, `fingerprint`, `committedAt`, `revision`, `epoch`).
 - `pendingIntents` *(R3.3)*: `{ [operationId]: { operationId, operationKind, source, createdAt, fingerprint, epoch?, immutableOutcome } }` — commit öncesi dayanıklı kurtarma niyeti defteri (`DurableSettlement.CommitIntent` / `RecoverPendingIntents`).

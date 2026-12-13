@@ -221,11 +221,18 @@ function V05GameRuntime.CreateRuntime(config: {
 			end,
 			migrationHook = function(rawRec: any)
 				if type(rawRec) == "table" and rawRec.schemaVersion ~= nil and rawRec.schemaVersion < 8 and d.SchemaV8Migration then
-					local mRes = d.SchemaV8Migration.MigrateRecord(rawRec, { now = now })
-					if mRes.ok then
-						return true, mRes.migratedRecord, nil
+					local v8Rec, _manifest, errMsg = d.SchemaV8Migration.MigrateToV8(rawRec, {
+						SchemaV8 = d.SchemaV8,
+						Config = d.Config,
+						ContentCatalog = d.ContentCatalog,
+						RecipeCatalog = d.RecipeCatalog,
+						userId = userId,
+						migratedAt = now,
+					})
+					if v8Rec ~= nil then
+						return true, v8Rec, nil
 					end
-					return false, nil, mRes.reason
+					return false, nil, errMsg or "MigrationRejected"
 				end
 				return true, rawRec, nil
 			end,
@@ -329,8 +336,9 @@ function V05GameRuntime.CreateRuntime(config: {
 		end
 		flushTransientState(pEntry)
 		pEntry.online = false
-		local okD, resD = rt.rejoinBridge.OnPlayerDisconnected(userId, pEntry.session, now)
+		-- Release DataStore session lock BEFORE OnPlayerDisconnected revokes session.active = false!
 		d.SessionFenceRejoin.ReleaseSession(rt.adapter, pEntry.session, now, rt.coordinator)
+		local okD, resD = rt.rejoinBridge.OnPlayerDisconnected(userId, pEntry.session, now)
 		rt.telemetry.disconnects += 1
 		return okD, resD
 	end
@@ -521,14 +529,14 @@ function V05GameRuntime.CreateRuntime(config: {
 		-- R20-B/C Multiplayer RAM bounding: prune old resolved raids/dungeons/arena matches (>600s)
 		if rt.defenseState and type(rt.defenseState.raids) == "table" then
 			for rId, r in pairs(rt.defenseState.raids) do
-				if type(r) == "table" and (r.status == "Resolved" or r.status == "Cancelled") and (now - (r.resolvedAt or r.scheduledAt or now)) > 600 then
+				if type(r) == "table" and (r.state == "Won" or r.state == "Lost" or r.state == "Cancelled") and (now - (r.resolvedAt or r.scheduledAt or now)) > 600 then
 					rt.defenseState.raids[rId] = nil
 				end
 			end
 		end
 		if rt.dungeonState and type(rt.dungeonState.runs) == "table" then
 			for runId, run in pairs(rt.dungeonState.runs) do
-				if type(run) == "table" and run.status ~= "Active" and (now - (run.endedAt or run.startedAt or now)) > 600 then
+				if type(run) == "table" and (run.state == "Completed" or run.state == "Failed" or run.state == "Cancelled") and (now - (run.endedAt or run.startedAt or now)) > 600 then
 					rt.dungeonState.runs[runId] = nil
 				end
 			end
@@ -541,7 +549,7 @@ function V05GameRuntime.CreateRuntime(config: {
 				end
 			end
 			for mId, m in pairs(rt.arenaState.matches) do
-				if type(m) == "table" and m.status == "Resolved" and not pendingMatchIds[mId] and (now - (m.resolvedAt or m.createdAt or now)) > 600 then
+				if type(m) == "table" and m.state == "Finalized" and not pendingMatchIds[mId] and (now - (m.resolvedAt or m.createdAt or now)) > 600 then
 					rt.arenaState.matches[mId] = nil
 				end
 			end

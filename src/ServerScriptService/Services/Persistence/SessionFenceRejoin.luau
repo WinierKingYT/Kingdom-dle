@@ -708,12 +708,31 @@ function SessionFenceRejoin.CreateIsolatedRuntimeHarness(deps: {
 		sessions[userId] = acq.session
 		ramRecords[userId] = deepCopy(acq.authoritativeRecord)
 
-		-- Recover any persisted pendingIntents before normal gameplay resumes
+		-- Recover any persisted pendingIntents before normal gameplay resumes (R3.4-F01 fail-closed guard!)
 		local recov = DS.RecoverPendingIntents(adapter, userId, {
 			sessionId = acq.session.sessionId,
 			expectedGeneration = acq.session.generation,
 			now = now,
 		}, coordinator)
+
+		if recov.haltedOnUnknown then
+			return {
+				status = "Unknown",
+				reason = "IntentRecoveryHaltedOnUnknown: bekleyen intent kurtarması belirsiz sonuçla durdu",
+				session = acq.session,
+				migratedFromVersion = acq.migratedFromVersion,
+				recoveredIntents = recov.recovered,
+			}
+		end
+		if #recov.failed > 0 then
+			return {
+				status = "DefinitiveFailure",
+				reason = "IntentRecoveryFailed: " .. tostring(recov.failed[1].reason),
+				session = acq.session,
+				migratedFromVersion = acq.migratedFromVersion,
+				recoveredIntents = recov.recovered,
+			}
+		end
 
 		if #recov.recovered > 0 then
 			-- Re-read authoritative state via cache-bypassing probe to keep RAM exact
@@ -725,9 +744,17 @@ function SessionFenceRejoin.CreateIsolatedRuntimeHarness(deps: {
 				end)
 				return captured
 			end)
-			if okSync and type(syncedRec) == "table" then
-				syncRamFromCommitted(userId, syncedRec)
+			if not okSync or type(syncedRec) ~= "table" then
+				coordinator:SetUnknownState(userId, "LoadRamSync:" .. sid, "SavePlayer", "PostRecoveryRamSyncFailed")
+				return {
+					status = "Unknown",
+					reason = "PostRecoveryRamSyncFailed: yetkili kayıt RAM ile senkronize edilemedi",
+					session = acq.session,
+					migratedFromVersion = acq.migratedFromVersion,
+					recoveredIntents = recov.recovered,
+				}
 			end
+			syncRamFromCommitted(userId, syncedRec)
 		end
 
 		-- Attempt same-server 5-min rejoin reattach AFTER authoritative session is verified

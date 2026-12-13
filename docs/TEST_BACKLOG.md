@@ -40,3 +40,17 @@ Tüm M3, G6, G7, G8, G9.2/G9.3 ve G9.4 sunucu testleri [StudioTestSuite.luau](..
 - **G6 Başlangıç Ekipmanı Solo Denge:** `BanditHideout` Aşama 1–2 spawn mesafeleri ve açılış vuruş gecikmeleri kademelendirildi; gerçek oynanışta `WoodenSword + LeatherArmor` ile solo tamamlama oranı doğrulanmalıdır.
 - **M3 Toplam Savunma Kulesi Yoğunluğu (Bölüm 8):** `ArcherTower` (`maks 2`) ve `MageTower` (`maks 2`) ayrı kapasitelere sahiptir (toplam `4` kule). İleride küresel savunma sınırı (`GlobalDefenseCap`) değerlendirilmelidir.
 - **Önceki Açık Denge Notları:** Ucuz banner duplicate Shard arbitrajı, doğal Merge 1/2/3 erişim süreleri, savunmasız kamp kesinti oranı, `Longbow`/`Frost` aggro-karşılık dengesi.
+
+---
+
+## R3.4 & R4 Canlı Çalışma Zamanı Doğrulama Backlog'u (`RuntimeVerificationPending` / `ProductionActivationBlocked`)
+
+> **Önemli Not (`RunR3VerifySuite`):** `R3StudioVerifySuite.luau` / `RunR3VerifySuite` mevcut v7 canlı DataStore'a v8 yazmamak için izole **in-memory** adaptör kullanır; gerçek Roblox DataStore eşzamanlılık/throttling/çökme testi yerine geçmez.
+
+| Test ID | Kapsam | Offline Durum | Canlı Durum | Üretim Kapısı |
+|---|---|---|---|---|
+| `R3-LIVE-DS` | İzole gerçek Roblox DataStore (`IdleKingdoms_Studio_V1`) üzerinde v7→v8 migrasyon, `UpdateAsync` CAS retry, 180sn cross-server kilit devralma ve 300sn rejoin rezervi | `OfflineVerified` (in-memory) | `RuntimeVerificationPending` | `ProductionActivationBlocked` |
+| `R4-A05-LIVE` | Canlı v8 runtime'da Age'siz erişim, M0–M3 sınıf açılımı, legacy Age 3 Demir hakkı, Kale tavanı (`5/10/15/20` U01) ve Kale değiştirilemezliği | `OfflineVerified` (`r4_progression_merge_tests`) | `RuntimeVerificationPending` | `ProductionActivationBlocked` |
+| `R4-A06-LIVE` | Canlı DataStore üzerinde atomik kısmi-sıfırlamalı Merge, `Unknown` dondurma, mükerrer istek dedup ve post-commit rebuild hatasında geri almama | `OfflineVerified` (`r4_progression_merge_tests`) | `RuntimeVerificationPending` | `ProductionActivationBlocked` |
+| `R4-A07-LIVE` | Canlı Merge sonrası 20 kalıcı bölüm korunumu, 2 başlangıç işçisinin U03 #12 (`Gıda→Odun→Taş→Demir→Diğer`) önceliğiyle yerleşimi ve stale NPC nesli reddi | `OfflineVerified` (`r4_progression_merge_tests`) | `RuntimeVerificationPending` | `ProductionActivationBlocked` |
+| `R4-A08-LIVE` | Aynı sunucuda fethedilen bölgeler/kamplar/kuleler/ileri kışlalar/Kadim Kale korunumu, 600sn kalıcı Merge koruması (çıkış/girişle sıfırlanmadan) ve aktif raid sırasında Merge engeli | `OfflineVerified` (`r4_progression_merge_tests`) | `RuntimeVerificationPending` | `ProductionActivationBlocked` |

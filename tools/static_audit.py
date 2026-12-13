@@ -705,6 +705,10 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     mig_rel = "src/ServerScriptService/Services/Persistence/SchemaV8Migration.luau"
     ds_rel = "src/ServerScriptService/Services/Persistence/DurableSettlement.luau"
     sfr_rel = "src/ServerScriptService/Services/Persistence/SessionFenceRejoin.luau"
+    r4_cfg_rel = "src/ReplicatedStorage/Shared/ProgressionConfigV05.luau"
+    r4_res_rel = "src/ServerScriptService/Services/Progression/ProgressionResolver.luau"
+    r4_mrg_rel = "src/ServerScriptService/Services/Progression/KingdomMergeService.luau"
+    r4_hud_rel = "src/StarterPlayer/StarterPlayerScripts/HUD/ProgressionV05PanelHelper.luau"
     ps_rel = "src/ServerScriptService/Services/Persistence/ProfileSanitizer.luau"
     studio_test_files = {
         "src/ServerScriptService/Services/StudioTestSuite.luau",
@@ -720,6 +724,9 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     ds_text = "\n".join(ds_lines)
     sfr_lines = files.get(sfr_rel, [])
     sfr_text = "\n".join(sfr_lines)
+    r4_cfg_text = "\n".join(files.get(r4_cfg_rel, []))
+    r4_res_lines = files.get(r4_res_rel, [])
+    r4_mrg_lines = files.get(r4_mrg_rel, [])
     ps_text = "\n".join(files.get(ps_rel, []))
 
     active_v7 = "SchemaMigrations.SCHEMA_VERSION = 7" in sm_text
@@ -732,17 +739,36 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         and "SESSION_LOCK_TTL_SECONDS = 180" in sfr_text
         and "REJOIN_RESERVE_TTL_SECONDS = 300" in sfr_text
     )
+    r4_defined = (
+        r4_cfg_rel in files
+        and r4_res_rel in files
+        and r4_mrg_rel in files
+        and r4_hud_rel in files
+        and "PROVISIONAL_UNAPPROVED = true" in r4_cfg_text
+        and "ENABLED_IN_PRODUCTION = false" in r4_cfg_text
+    )
 
     runtime_importers = []
     studio_test_importers = []
+    isolated_v8_all = {v8_rel, mig_rel, ds_rel, sfr_rel, r4_cfg_rel, r4_res_rel, r4_mrg_rel, r4_hud_rel}
+    v8_tokens = (
+        "SchemaV8",
+        "SchemaV8Migration",
+        "DurableSettlement",
+        "SessionFenceRejoin",
+        "ProgressionConfigV05",
+        "ProgressionResolver",
+        "KingdomMergeService",
+        "ProgressionV05PanelHelper",
+    )
     for rel, lines in sorted(files.items()):
-        if rel in (v8_rel, mig_rel, ds_rel, sfr_rel):
+        if rel in isolated_v8_all:
             continue
         for idx, line in enumerate(lines, 1):
             s = line.strip()
             if s.startswith("--"):
                 continue
-            if "require(" in s and any(tok in s for tok in ("SchemaV8", "SchemaV8Migration", "DurableSettlement", "SessionFenceRejoin")):
+            if "require(" in s and any(tok in s for tok in v8_tokens):
                 if rel in studio_test_files:
                     studio_test_importers.append(f"{rel}:{idx}")
                 else:
@@ -766,7 +792,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
 
     ds_update_async_count = 0
     ds_forbidden_bindings = []
-    for rel, lines in ((ds_rel, ds_lines), (sfr_rel, sfr_lines)):
+    for rel, lines in ((ds_rel, ds_lines), (sfr_rel, sfr_lines), (r4_res_rel, r4_res_lines), (r4_mrg_rel, r4_mrg_lines)):
         for idx, line in enumerate(lines, 1):
             s = line.strip()
             if s.startswith("--"):
@@ -787,6 +813,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         and mig_defined
         and ds_defined
         and sfr_defined
+        and r4_defined
         and not runtime_importers
         and not datastore_calls
         and not ds_forbidden_bindings
@@ -800,6 +827,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         "mig_defined": mig_defined,
         "ds_defined": ds_defined,
         "sfr_defined": sfr_defined,
+        "r4_defined": r4_defined,
         "ds_update_async_count": ds_update_async_count,
         "ds_forbidden_bindings": ds_forbidden_bindings,
         "runtime_importers": runtime_importers,

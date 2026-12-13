@@ -931,3 +931,22 @@
   - **Statik Denetim & Rojo:** `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `runtime_importers=0`, `studio_only_guarded=True`, `isolated=True`.
   - **A01–A04 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`** (`F05 W6`, canlı DataStore doğrulaması, `R3.3.1-TD01`).
 - **Sıradaki Aşama:** Kullanıcı onayıyla **R4 (Kale ve Merge sistemi)**. R4 henüz başlatılmadı.
+
+---
+
+## 46. V0.5 R4 Kale İlerlemesi ve Kalıcı Krallık Merge Sistemi (`development/v0.5`, 2026-12-13)
+
+- **Aktif Şema & Güvenlik İzolasyonu:** `SchemaMigrations.SCHEMA_VERSION = 7` **aktif kayıt formatı olarak korundu**; hiçbir aktif v7 servisi veya HUD modülü değiştirilmedi (`runtime_importers = 0`, `9/9` üretim güvenlik bayrağı `false`). Tüm R4 sayısal denge değerleri `PROVISIONAL_UNAPPROVED = true`, `ENABLED_IN_PRODUCTION = false` olarak işaretlendi (`U01`).
+- **Yeni İzole R4 Modülleri & `R3.4-F01` Kapanışı:**
+  - [ProgressionConfigV05.luau](../src/ReplicatedStorage/Shared/ProgressionConfigV05.luau): `CONFIG_VERSION = "V0.5-R4-PROVISIONAL-U01"`, `MAX_MERGE = 3` (Merge 4 yok), `MERGE_PROTECTION_SECONDS = 600`, `POST_MERGE_STARTER_WORKERS = 2`, `POST_MERGE_SOLDIERS = 0`, `ASSIGNMENT_REFILL_PRIORITY = { "Food", "Wood", "Stone", "Iron", "OtherSaved" }`, M0–M3 katmanları, Kale Lv.1–20 geçici tablosu, Age'siz `CONTENT_ACCESS` ve 24 dosyalık eski v7 Age bağımlılık haritası.
+  - [ProgressionResolver.luau](../src/ServerScriptService/Services/Progression/ProgressionResolver.luau): Eski `age`/`v03Age`/`minAge`/istemci alanlarını yok sayan ortak erişim ve kapasite çözümleyici; M0–M3 sınıf sırası (`Infantry`/`Cavalry`/`Archer`/`Mage`), Merge 1 Demir + `U02 #2` legacy Age 3 Demir hakkı, bina/sur `<= keepLevel`, Kale değiştirilemezliği ve R6-hazır `BuildKeepUpgradeJobRequest`.
+  - [KingdomMergeService.luau](../src/ServerScriptService/Services/Progression/KingdomMergeService.luau): R3 `DurableSettlement`/fencing/coordinator üzerinde atomik `StartKeepUpgrade`, `CompleteKeepUpgradeJob`, ortak `BuildMergePreview` & `CommitPersistentMerge` (5 kaynak `0`, 2 başlangıç işçisi / 0 asker, `trainingJobs` iadesiz temizlik, 20 kalıcı bölüm & `U03 #9` bekleyen ödül politikası korunumu, `U03 #12` şablon doldurma, stale NPC generation engeli, R7 `AssignNewlyTrainedNpc` kancası, aynı sunucu dış sahiplik adaptörü, 600sn kalıcı `mergeProtectionUntil`, non-rollback post-commit rebuild ve `BuildProgressionHudSnapshot`).
+  - [ProgressionV05PanelHelper.luau](../src/StarterPlayer/StarterPlayerScripts/HUD/ProgressionV05PanelHelper.luau): Sunucu-yetkili snapshot'tan saf istemci biçimlendirme (`0` RemoteEvent, `0` döngü).
+  - [SessionFenceRejoin.luau](../src/ServerScriptService/Services/Persistence/SessionFenceRejoin.luau): `R3.4-F01` onarıldı (`LoadAndMigratePlayer` intent kurtarma `Unknown`/hata veya RAM sync hatasında fail-closed döner).
+  - [R4_KEEP_AND_MERGE_SPEC.md](v0.5/R4_KEEP_AND_MERGE_SPEC.md): Görev A–G sözleşmeleri, U01 karar tablosu ve `A05–A08` kabul matrisi belgelendi.
+- **R4 Doğrulama Sonuçları (Offline / Statik — Canlı Studio/DataStore Değildir):**
+  - **Luau Bayt-Kod Derlemesi (`lune 0.10.5`):** `src/` **`63/63`**, `tests/` **`11/11`**, `tools/` **`2/2`** PASS.
+  - **Kalıcı Offline Lune Testleri (`965/965` PASS):** Önceki **`882/882`** korundu + yeni [r4_progression_merge_tests.luau](../tests/offline/r4_progression_merge_tests.luau) (**`83/83` PASS** — `A05–A08`, Görev G ve `R3.4-F01`).
+  - **Dry-Run & Statik Denetim:** `migrate_v8_dryrun` `10/13` migrated + `3/13` expected rejected (`0` unexpected); `Rojo build exit=0`, `0` döngü, `0` duplicate, `9/9` güvenlik bayrağı `false`, aktif v7 `update_async=5`, `r4_defined=True`, `runtime_importers=0`, `isolated=True`, `Baseline comparison diffs=0`.
+  - **A05–A08 Durumu:** `OfflineVerified` · **`RuntimeVerificationPending`** · **`ProductionActivationBlocked`** (`U01` onayı, `F05 W6`, `R3.3.1-TD01`, `R3.4-F02`, canlı Studio/DataStore testleri bekliyor).
+- **Sıradaki Aşama:** Kullanıcı onayıyla **R5** (Köy Alanı, İnşaat & Yerleşim Genişlemesi) ve `U01` denge kararlarının onaylanması. R5 henüz başlatılmadı.

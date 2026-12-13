@@ -43,10 +43,13 @@ lune run tests/offline/durable_settlement_tests.luau
 # 10. R3.4 Cross-Server Session Fence (180s), 5-Minute Rejoin Contract (300s, M11/A29), Isolated Runtime Harness & R3StudioVerifySuite tests (25 assertions)
 lune run tests/offline/session_fence_rejoin_tests.luau
 
-# 10. Offline v1–v7 -> v8 dry-run migration tool over all 13 synthetic fixtures (zero DataStore, zero mutation)
+# 11. R4 Keep Progression, Age-Free Access Resolver, Persistent-Kingdom Partial-Reset Merge (A05–A08), HUD Helper & R3.4-F01 tests (83 assertions)
+lune run tests/offline/r4_progression_merge_tests.luau
+
+# 12. Offline v1–v7 -> v8 dry-run migration tool over all 13 synthetic fixtures (zero DataStore, zero mutation)
 lune run tools/migrate_v8_dryrun.luau
 
-# 11. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD/Persistence/Schema v8+Migration+DurableSettlement isolation checks)
+# 13. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD/Persistence/Schema v8+Migration+DurableSettlement+R4 isolation checks)
 python tools/static_audit.py
 ```
 

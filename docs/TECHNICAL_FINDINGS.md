@@ -188,3 +188,27 @@
 - **Tahmini Karmaşıklık:** Çok düşük.
 - **Bağımlılıklar:** Yok.
 - **Gerekli Doğrulama:** `TransitionUnknown` altında `KingMoveInput` reddi testi.
+
+---
+
+## R3.4 & R4 Teknik Bulgular ve Üretim Aktivasyon Backlog'u (2026-12-13)
+
+### `R3.4-F01` — `LoadAndMigratePlayer` Intent Kurtarma Başarısızlığında `Committed` Dönüşü (OFFLINE ONARILDI)
+- **Konum:** `src/ServerScriptService/Services/Persistence/SessionFenceRejoin.luau` (`LoadAndMigratePlayer`)
+- **Sorun:** `RecoverPendingIntents` sonucu `haltedOnUnknown == true` veya `#recov.failed > 0` olduğunda ya da kurtarma sonrası RAM senkronizasyonu başarısız olduğunda `LoadAndMigratePlayer` yine de `Committed` döndürebiliyordu.
+- **Düzeltme (R4):** `recov.haltedOnUnknown` durumunda `Unknown`, `#recov.failed > 0` durumunda `DefinitiveFailure`, kurtarma sonrası cache-bypassing RAM okuması başarısızsa `coordinator:SetUnknownState(...)` + `Unknown` döndürülerek fail-closed kapandı.
+- **Doğrulama:** `tests/offline/r4_progression_merge_tests.luau` (`R34_F01_recovery_unknown_blocks_committed_load` PASS). Canlı DataStore doğrulaması `RuntimeVerificationPending`.
+
+### `R3.4-F02` — `CompleteRamReconciliation` İsteğe Bağlı `expectedContext` Alanı (AÇIK BACKLOG — Üretim Aktivasyonu Öncesi)
+- **Konum:** `src/ServerScriptService/Services/Persistence/DurableSettlement.luau` (`CompleteRamReconciliation`)
+- **Risk:** `expectedContext` (`sessionId`, `generation`, `revision`) şu an isteğe bağlıdır; v8 üretim aktivasyonu öncesinde çağıran tüm canlı servislerin bağlamı zorunlu geçmesi için sıkılaştırılmalıdır.
+- **Durum:** `ProductionActivationBlocked` backlog maddesi.
+
+### `R3.4-CAVEAT` — `RunR3VerifySuite` In-Memory Adaptör Sınırı
+- **Konum:** `src/ServerScriptService/Services/R3StudioVerifySuite.luau`
+- **Sınır:** `RunR3VerifySuite` mevcut v7 canlı DataStore'a yanlışlıkla v8 yazmamak için izole **in-memory** adaptör kullanır. Bu nedenle gerçek Roblox DataStore eşzamanlılık, throttling, ağ zaman aşımı ve çok sunuculu çakışma doğrulaması **değildir**. Gerçek izole DataStore (`IdleKingdoms_Studio_V1`) canlı testleri `RuntimeVerificationPending` olarak kalır.
+
+### Korunan Üretim Aktivasyon Engelleri (`ProductionActivationBlocked`)
+- **`F05` W6:** Olay tamamlama → ilk dayanıklı DataStore yazımı arasındaki ani sunucu çökmesi penceresi (tek-anahtarlı DataStore mimari sınırı).
+- **`R3.3.1-TD01`:** Uzun vadeli güvenli harici receipt arşivleme çözümü olmadan `CompactReceipts` devre dışıdır.
+- **`U01` Geçici Denge:** `ProgressionConfigV05.luau` içindeki Kale tavanları (`5/10/15/20`), Merge Altın bedelleri (`10k/25k/60k`) ve Kale maliyetleri `PROVISIONAL_UNAPPROVED = true`, `ENABLED_IN_PRODUCTION = false` olarak işaretlidir; kullanıcı onayı olmadan üretimde açılamaz.

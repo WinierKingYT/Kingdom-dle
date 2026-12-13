@@ -256,17 +256,19 @@ local partialV8 = {
 		-- Intentionally omit kingdomId to prove NormalizeRecord does NOT invent random IDs
 		generation = 4,
 		keepLevel = 5,
+		buildings = {},
 		resources = { Wood = 1200, Stone = 800, Food = 500, Gold = 2500, Iron = 90 },
 	},
 	operations = { saveRevision = 12 },
+	legacyMeta = {},
 	extraRootUnknown = { note = "keep_me" },
 }
 local norm1, nErr1 = SchemaV8.NormalizeRecord(partialV8)
-check("08_norm1_ok", norm1 ~= nil and nErr1 == nil)
-check("08_no_random_kingdomId_invented", norm1.kingdom.kingdomId == nil)
+check("08_norm1_ok", norm1 ~= nil and nErr1 == nil, tostring(nErr1))
+check("08_no_random_kingdomId_invented", norm1 ~= nil and norm1.kingdom.kingdomId == nil)
 local norm2, nErr2 = SchemaV8.NormalizeRecord(norm1)
-check("08_norm2_ok", norm2 ~= nil and nErr2 == nil)
-check("08_idempotent_deep_equal", deepEquals(norm1, norm2))
+check("08_norm2_ok", norm2 ~= nil and nErr2 == nil, tostring(nErr2))
+check("08_idempotent_deep_equal", norm1 ~= nil and norm2 ~= nil and deepEquals(norm1, norm2))
 
 -- ============================================================================
 -- 9. NaN / Infinity / negative handling & non-clipping of valid high legacy values
@@ -620,11 +622,164 @@ check("23_unknowns_preserved", normUnk ~= nil and unkErr == nil
 	and normUnk.legacyMeta.unmappedFields["operations.customTrace"] == "trace_77")
 check("23_quarantine_report_counts", unkDiag.quarantinedFields == 4 and normUnk.legacyMeta.quarantineReport.preservedFieldCount == 4 and normUnk.legacyMeta.quarantineReport.truncated == false)
 
--- Quarantine soft byte limit guard
+-- Quarantine soft byte limit guard (R3.1-F01: MUST fail-closed with QuarantineLimitExceeded, NEVER silently drop!)
 local hugeUnknown = SchemaV8.CloneRecord(defRec)
 hugeUnknown.hugeBlob = string.rep("A", 5000)
-local normTrunc = SchemaV8.NormalizeRecord(hugeUnknown, { quarantineSoftByteLimit = 512 })
-check("23_quarantine_soft_limit_truncates_safely", normTrunc ~= nil and normTrunc.legacyMeta.quarantineReport.truncated == true)
+local hugeBefore = SchemaV8.CloneRecord(hugeUnknown)
+local normTrunc, truncErr, truncDiag = SchemaV8.NormalizeRecord(hugeUnknown, { quarantineSoftByteLimit = 512 })
+check("23_R31_F01_quarantine_overflow_fails_closed", normTrunc == nil and type(truncErr) == "string" and string.find(truncErr, "QuarantineLimitExceeded", 1, true) ~= nil, tostring(truncErr))
+check("23_R31_F01_quarantine_overflow_reports_blocked_path", truncDiag ~= nil and type(truncDiag.blockedFields) == "table" and #truncDiag.blockedFields >= 1 and truncDiag.blockedFields[1].path == "root.hugeBlob")
+check("23_R31_F01_input_unmodified_on_overflow", deepEquals(hugeUnknown, hugeBefore))
+
+-- R3.1-F01: Quarantine key collision with different content MUST fail-closed; identical content succeeds idempotently
+local colDiff = SchemaV8.CloneRecord(defRec)
+colDiff.legacyMeta.unmappedFields["root.x"] = 1
+colDiff.x = 2
+local normColDiff, colDiffErr = SchemaV8.NormalizeRecord(colDiff)
+check("23_R31_F01_quarantine_collision_fails_closed", normColDiff == nil and type(colDiffErr) == "string" and string.find(colDiffErr, "QuarantineKeyCollision", 1, true) ~= nil, tostring(colDiffErr))
+
+local colSame = SchemaV8.CloneRecord(defRec)
+colSame.legacyMeta.unmappedFields["root.x"] = 1
+colSame.x = 1
+local normColSame, colSameErr = SchemaV8.NormalizeRecord(colSame)
+check("23_R31_F01_quarantine_identical_key_idempotent", normColSame ~= nil and colSameErr == nil and normColSame.legacyMeta.unmappedFields["root.x"] == 1)
+
+-- R3.1-F01: Previously truncated record MUST NOT be certified lossless
+local prevTrunc = SchemaV8.CloneRecord(defRec)
+prevTrunc.legacyMeta.quarantineReport.truncated = true
+local okPrevTrunc, errsPrevTrunc = SchemaV8.ValidateRecord(prevTrunc)
+check("23_R31_F01_validate_rejects_previously_truncated", not okPrevTrunc and hasErrorCode(errsPrevTrunc, "QUARANTINE_PREVIOUSLY_TRUNCATED"))
+local normPrevTrunc, errPrevTrunc = SchemaV8.NormalizeRecord(prevTrunc)
+check("23_R31_F01_normalize_rejects_previously_truncated", normPrevTrunc == nil and type(errPrevTrunc) == "string" and string.find(errPrevTrunc, "QuarantinePreviouslyTruncated", 1, true) ~= nil)
+
+-- ============================================================================
+-- R3.1-F02: Missing mandatory sections / critical fields MUST fail-closed (never auto-zero player)
+-- ============================================================================
+local missingSections = { schemaVersion = 8, profile = SchemaV8.CloneRecord(defRec.profile) }
+local nMissSec, eMissSec = SchemaV8.NormalizeRecord(missingSections)
+check("R31_F02_missing_section_fails_closed", nMissSec == nil and type(eMissSec) == "string" and string.find(eMissSec, "MissingMandatorySection", 1, true) ~= nil, tostring(eMissSec))
+
+local missingRes = SchemaV8.CloneRecord(defRec)
+missingRes.kingdom.resources = nil
+local nMissRes, eMissRes = SchemaV8.NormalizeRecord(missingRes)
+check("R31_F02_missing_resources_fails_closed", nMissRes == nil and type(eMissRes) == "string")
+
+local missingCol = SchemaV8.CloneRecord(defRec)
+missingCol.profile.collection = nil
+local nMissCol, eMissCol = SchemaV8.NormalizeRecord(missingCol)
+check("R31_F02_missing_collection_fails_closed", nMissCol == nil and type(eMissCol) == "string")
+
+local corruptResType = SchemaV8.CloneRecord(defRec)
+corruptResType.kingdom.resources.Wood = "bad_number" :: any
+local nBadRes, eBadRes = SchemaV8.NormalizeRecord(corruptResType)
+check("R31_F02_corrupt_resource_type_fails_closed", nBadRes == nil and type(eBadRes) == "string")
+
+local corruptOptTable = SchemaV8.CloneRecord(defRec)
+corruptOptTable.kingdom.wall = "broken_wall" :: any
+local nBadWall, eBadWall = SchemaV8.NormalizeRecord(corruptOptTable)
+check("R31_F02_corrupt_optional_section_fails_closed", nBadWall == nil and type(eBadWall) == "string")
+
+-- ============================================================================
+-- R3.1-F03: Unknown nested fields across ALL subtables preserved losslessly (zero silent loss)
+-- ============================================================================
+local nestedRec = SchemaV8.CloneRecord(defRec)
+nestedRec.profile.collection.StandardInfantry.extraColTag = "col_meta"
+nestedRec.profile.pity.extraPity = 9
+nestedRec.profile.royalSpinEntitlements.extraSpin = "bonus"
+nestedRec.profile.dungeon.extraDung = true
+nestedRec.profile.duelStats.extraDuel = 4
+nestedRec.profile.arenaStats.extraArena = 5
+nestedRec.profile.daily.extraDaily = "d7"
+nestedRec.profile.legacyEntitlements.extraLeg = "ent"
+nestedRec.profile.legacyEntitlements.battleTowerLegacyMapping.extraTower = 11
+nestedRec.kingdom.wall.extraWall = "stone_trim"
+nestedRec.kingdom.offlineSnapshot.extraOff = 33
+nestedRec.kingdom.offlineSnapshot.ratesPerMin.ExtraResRate = 7
+nestedRec.kingdom.marketQuota.extraMarket = "m1"
+nestedRec.kingdom.pendingRewards.extraChannel = { "raw" }
+nestedRec.operations.sessionFence.extraFence = "f1"
+nestedRec.legacyMeta.extraLegacyKey = "lm1"
+nestedRec.legacyMeta.quarantineReport.extraQKey = "q1"
+
+local normNested, errNested = SchemaV8.NormalizeRecord(nestedRec)
+check("R31_F03_nested_normalize_ok", normNested ~= nil and errNested == nil, tostring(errNested))
+if normNested then
+	local u = normNested.legacyMeta.unmappedFields
+	check("R31_F03_nested_collection_preserved", u["profile.collection.StandardInfantry.extraColTag"] == "col_meta")
+	check("R31_F03_nested_pity_preserved", u["profile.pity.extraPity"] == 9)
+	check("R31_F03_nested_royalSpin_preserved", u["profile.royalSpinEntitlements.extraSpin"] == "bonus")
+	check("R31_F03_nested_dungeon_preserved", u["profile.dungeon.extraDung"] == true)
+	check("R31_F03_nested_duel_arena_preserved", u["profile.duelStats.extraDuel"] == 4 and u["profile.arenaStats.extraArena"] == 5)
+	check("R31_F03_nested_daily_legacyEnt_preserved", u["profile.daily.extraDaily"] == "d7" and u["profile.legacyEntitlements.extraLeg"] == "ent" and u["profile.legacyEntitlements.battleTowerLegacyMapping.extraTower"] == 11)
+	check("R31_F03_nested_wall_offline_market_preserved", u["kingdom.wall.extraWall"] == "stone_trim" and u["kingdom.offlineSnapshot.extraOff"] == 33 and u["kingdom.offlineSnapshot.ratesPerMin.ExtraResRate"] == 7 and u["kingdom.marketQuota.extraMarket"] == "m1")
+	check("R31_F03_nested_pending_fence_legacyMeta_preserved", u["kingdom.pendingRewards.extraChannel"] ~= nil and u["operations.sessionFence.extraFence"] == "f1" and u["legacyMeta.extraLegacyKey"] == "lm1" and u["legacyMeta.quarantineReport.extraQKey"] == "q1")
+	local normNested2, errNested2 = SchemaV8.NormalizeRecord(normNested)
+	check("R31_F03_nested_idempotent", normNested2 ~= nil and errNested2 == nil and deepEquals(normNested, normNested2))
+end
+
+local nestedOverflow = SchemaV8.CloneRecord(defRec)
+nestedOverflow.kingdom.wall.hugeWallMeta = string.rep("W", 2000)
+local nNestOv, eNestOv = SchemaV8.NormalizeRecord(nestedOverflow, { quarantineSoftByteLimit = 256 })
+check("R31_F03_nested_overflow_fails_closed", nNestOv == nil and type(eNestOv) == "string" and string.find(eNestOv, "QuarantineLimitExceeded", 1, true) ~= nil)
+
+-- ============================================================================
+-- R3.1-F04: Pending reward remaining undeclared grant, collection/entitlement, duplicate rewardId, deliveryState, migration quota exemption
+-- ============================================================================
+local f04Undeclared = SchemaV8.CloneRecord(defRec)
+local badRemEntry = SchemaV8.CloneRecord(prNormalRes)
+badRemEntry.remaining = { resources = { Wood = 500, Gold = 999 }, shards = 50 } -- Gold & shards NOT in items!
+table.insert(f04Undeclared.kingdom.pendingRewards.normal, badRemEntry)
+local okUndecl, errsUndecl = SchemaV8.ValidateRecord(f04Undeclared)
+check("R31_F04_undeclared_remaining_rejected", not okUndecl and hasErrorCode(errsUndecl, "REMAINING_UNDECLARED_GRANT"))
+
+local f04ColEnt = SchemaV8.CloneRecord(defRec)
+local colEntEntry = {
+	rewardId = "RW_COL_ENT_1",
+	source = "Purchase",
+	rewardType = "Entitlement",
+	category = SchemaV8.PENDING_REWARD_CATEGORIES.PaidEntitlement,
+	protected = true,
+	mergePolicy = "PreserveOnMerge",
+	deliveryState = "PartiallyDelivered",
+	items = { collectionIds = { "RoyalKnight" }, entitlements = { RoyalSpinPack = 5 } },
+	remaining = { collectionIds = { "RoyalKnight" }, entitlements = { RoyalSpinPack = 2 } },
+	partialDelivery = { delivered = { entitlements = { RoyalSpinPack = 3 } }, claimCount = 1, lastClaimedAt = 1700000100 },
+	operationId = "OP_COL_ENT_1",
+	createdAt = 1700000005,
+	expiresAt = nil,
+}
+table.insert(f04ColEnt.kingdom.pendingRewards.paid, colEntEntry)
+check("R31_F04_valid_collection_entitlement_partial_passes", SchemaV8.ValidateRecord(f04ColEnt))
+
+local f04BadCol = SchemaV8.CloneRecord(f04ColEnt)
+f04BadCol.kingdom.pendingRewards.paid[1].remaining.collectionIds = { "UnownedFakeSkin" }
+local okBadCol, errsBadCol = SchemaV8.ValidateRecord(f04BadCol)
+check("R31_F04_undeclared_collection_remaining_rejected", not okBadCol and hasErrorCode(errsBadCol, "REMAINING_UNDECLARED_GRANT"))
+
+local f04BadEntOver = SchemaV8.CloneRecord(f04ColEnt)
+f04BadEntOver.kingdom.pendingRewards.paid[1].remaining.entitlements.RoyalSpinPack = 9
+local okBadEnt, errsBadEnt = SchemaV8.ValidateRecord(f04BadEntOver)
+check("R31_F04_entitlement_overflow_rejected", not okBadEnt and hasErrorCode(errsBadEnt, "PARTIAL_OVERFLOW"))
+
+local f04BadState = SchemaV8.CloneRecord(f04ColEnt)
+f04BadState.kingdom.pendingRewards.paid[1].deliveryState = "FullyDelivered" -- still has remaining!
+local okBadSt, errsBadSt = SchemaV8.ValidateRecord(f04BadState)
+check("R31_F04_deliveryState_mismatch_rejected", not okBadSt and hasErrorCode(errsBadSt, "DELIVERY_STATE_MISMATCH"))
+
+local f04DupId = SchemaV8.CloneRecord(defRec)
+table.insert(f04DupId.kingdom.pendingRewards.normal, SchemaV8.CloneRecord(prNormalRes))
+local dupPaid = SchemaV8.CloneRecord(prPaid)
+dupPaid.rewardId = prNormalRes.rewardId -- collision across normal & paid!
+table.insert(f04DupId.kingdom.pendingRewards.paid, dupPaid)
+local okDupId, errsDupId = SchemaV8.ValidateRecord(f04DupId)
+check("R31_F04_duplicate_rewardId_across_channels_rejected", not okDupId and hasErrorCode(errsDupId, "DUPLICATE_REWARD_ID"))
+
+-- ProtectedMigrationCompensation MUST NOT be blocked by a full 50-record normal special-reward quota
+local migOkWhenFull = SchemaV8.CheckPendingRewardQuota(quotaRec, prMigComp)
+check("R31_F04_migration_comp_exempt_from_50_normal_quota", migOkWhenFull)
+local migQuotaTest = SchemaV8.CloneRecord(quotaRec)
+table.insert(migQuotaTest.kingdom.pendingRewards.normal, SchemaV8.CloneRecord(prMigComp))
+check("R31_F04_50_normal_plus_migration_comp_validates", SchemaV8.ValidateRecord(migQuotaTest))
 
 -- ============================================================================
 -- 24. Serialized record size measurements (default, mid-progression, heavy/quarantine)

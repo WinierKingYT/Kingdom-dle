@@ -1072,6 +1072,23 @@ function V05GameRuntime.CreateRuntime(config: {
 		local normPending = (rec.operations and rec.operations.pendingRewards and rec.operations.pendingRewards.normal) or {}
 		local paidPending = (rec.operations and rec.operations.pendingRewards and rec.operations.pendingRewards.paid) or {}
 
+		local mDeps = makeDepsWithRuntime()
+		local progSnap = if d.KingdomMergeService and type(d.KingdomMergeService.BuildProgressionHudSnapshot) == "function"
+			then d.KingdomMergeService.BuildProgressionHudSnapshot(rec, { now = now }, mDeps)
+			else nil
+		local econSnap = if d.EconomyLedgerService and type(d.EconomyLedgerService.BuildEconomyHudSnapshot) == "function"
+			then d.EconomyLedgerService.BuildEconomyHudSnapshot(rec, {}, mDeps)
+			else nil
+		local consSnap = if d.ConstructionService and type(d.ConstructionService.BuildConstructionHudSnapshot) == "function"
+			then d.ConstructionService.BuildConstructionHudSnapshot(rec, now, mDeps)
+			else nil
+		local villSnap = if d.VillageNpcService and type(d.VillageNpcService.BuildVillageHudSnapshot) == "function"
+			then d.VillageNpcService.BuildVillageHudSnapshot(rec, now, mDeps)
+			else nil
+		local collSnap = if d.CollectionService and type(d.CollectionService.BuildCollectionHudSnapshot) == "function"
+			then d.CollectionService.BuildCollectionHudSnapshot(rec, mDeps)
+			else nil
+
 		-- Explicitly sanitized public view model ONLY (never leaks operations receipts or opponent preparing loadout)
 		return {
 			worldRunId = rt.worldRunId,
@@ -1086,6 +1103,11 @@ function V05GameRuntime.CreateRuntime(config: {
 			shards = rec.profile.shards or 0,
 			kingChunkId = pEntry.kingChunkId,
 			villageChunkId = pEntry.villageChunkId,
+			progression = progSnap,
+			economy = econSnap,
+			construction = consSnap,
+			village = villSnap,
+			collection = collSnap,
 			world = d.DynamicWorldService.BuildWorldHudSnapshot(rt.world, userId),
 			territory = d.TerritoryConquestService.BuildTerritoryHudSnapshot(rt.world, rt.territoryState, userId),
 			army = d.ArmyCombatServiceV05.BuildArmyHudSnapshot(rt.combatState, userId),

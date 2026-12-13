@@ -1,0 +1,1651 @@
+{
+  "style": "Crownwood — Krallık El İşçiliği",
+  "version": "R21-V1",
+  "totalAssets": 85,
+  "uploadedCount": 0,
+  "notes": "Zero fabricated rbxassetid:// values. Import assets/ui/ via Roblox Studio Asset Manager Bulk Import and bind real IDs in AssetRegistry.luau.",
+  "assets": [
+    {
+      "assetId": "panel_wood_main",
+      "category": "Panel",
+      "sourcePath": "assets/ui/panels/panel_wood_main.png",
+      "sourceSheet": "assets/ui/source/sheet_panels_buttons.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        36,
+        36,
+        220,
+        220
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreatePanel"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "panel_parchment_inner",
+      "category": "Panel",
+      "sourcePath": "assets/ui/panels/panel_parchment_inner.png",
+      "sourceSheet": "assets/ui/source/sheet_panels_buttons.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        32,
+        32,
+        224,
+        224
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreatePanel",
+        "CollectionBookScreen"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "panel_iron_dark",
+      "category": "Panel",
+      "sourcePath": "assets/ui/panels/panel_iron_dark.png",
+      "sourceSheet": "assets/ui/source/sheet_panels_buttons.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        32,
+        32,
+        224,
+        224
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreatePanel",
+        "MainHudView"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "banner_header_royal",
+      "category": "Panel",
+      "sourcePath": "assets/ui/panels/banner_header_royal.png",
+      "sourceSheet": "assets/ui/source/sheet_panels_buttons.png",
+      "width": 256,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        40,
+        20,
+        216,
+        108
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreatePanel"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "tooltip_frame",
+      "category": "Panel",
+      "sourcePath": "assets/ui/panels/tooltip_frame.png",
+      "sourceSheet": "assets/ui/source/sheet_panels_buttons.png",
+      "width": 256,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        24,
+        24,
+        232,
+        104
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreateTooltip"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "divider_ornate_gold",
+      "category": "Panel",
+      "sourcePath": "assets/ui/panels/divider_ornate_gold.png",
+      "sourceSheet": "assets/ui/source/sheet_panels_buttons.png",
+      "width": 256,
+      "height": 64,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        48,
+        12,
+        208,
+        52
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreatePanel"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "btn_primary_gold",
+      "category": "Button",
+      "sourcePath": "assets/ui/buttons/btn_primary_gold.png",
+      "sourceSheet": "assets/ui/source/sheet_panels_buttons.png",
+      "width": 256,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        32,
+        24,
+        224,
+        104
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreateButton"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "btn_secondary_wood",
+      "category": "Button",
+      "sourcePath": "assets/ui/buttons/btn_secondary_wood.png",
+      "sourceSheet": "assets/ui/source/sheet_panels_buttons.png",
+      "width": 256,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        32,
+        24,
+        224,
+        104
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreateButton"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "btn_confirm_green",
+      "category": "Button",
+      "sourcePath": "assets/ui/buttons/btn_confirm_green.png",
+      "sourceSheet": "assets/ui/source/sheet_panels_buttons.png",
+      "width": 256,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        32,
+        24,
+        224,
+        104
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreateButton"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "btn_danger_crimson",
+      "category": "Button",
+      "sourcePath": "assets/ui/buttons/btn_danger_crimson.png",
+      "sourceSheet": "assets/ui/source/sheet_panels_buttons.png",
+      "width": 256,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        32,
+        24,
+        224,
+        104
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreateButton"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "btn_locked_iron",
+      "category": "Button",
+      "sourcePath": "assets/ui/buttons/btn_locked_iron.png",
+      "sourceSheet": "assets/ui/source/sheet_panels_buttons.png",
+      "width": 256,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        32,
+        24,
+        224,
+        104
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreateButton"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "btn_tab_banner",
+      "category": "Button",
+      "sourcePath": "assets/ui/buttons/btn_tab_banner.png",
+      "sourceSheet": "assets/ui/source/sheet_panels_buttons.png",
+      "width": 256,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        32,
+        24,
+        224,
+        104
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "MainHudView",
+        "Components.CreateButton"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "rarity_common_iron",
+      "category": "RarityFrame",
+      "sourcePath": "assets/ui/rarity/rarity_common_iron.png",
+      "sourceSheet": "assets/ui/source/sheet_rarity_stages.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        36,
+        36,
+        220,
+        220
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreateRarityCard"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "rarity_uncommon_forest",
+      "category": "RarityFrame",
+      "sourcePath": "assets/ui/rarity/rarity_uncommon_forest.png",
+      "sourceSheet": "assets/ui/source/sheet_rarity_stages.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        36,
+        36,
+        220,
+        220
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreateRarityCard"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "rarity_rare_cobalt",
+      "category": "RarityFrame",
+      "sourcePath": "assets/ui/rarity/rarity_rare_cobalt.png",
+      "sourceSheet": "assets/ui/source/sheet_rarity_stages.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        36,
+        36,
+        220,
+        220
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreateRarityCard"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "rarity_epic_amethyst",
+      "category": "RarityFrame",
+      "sourcePath": "assets/ui/rarity/rarity_epic_amethyst.png",
+      "sourceSheet": "assets/ui/source/sheet_rarity_stages.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        36,
+        36,
+        220,
+        220
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreateRarityCard"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "rarity_legendary_gold",
+      "category": "RarityFrame",
+      "sourcePath": "assets/ui/rarity/rarity_legendary_gold.png",
+      "sourceSheet": "assets/ui/source/sheet_rarity_stages.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        36,
+        36,
+        220,
+        220
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreateRarityCard"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "rarity_mythic_astral",
+      "category": "RarityFrame",
+      "sourcePath": "assets/ui/rarity/rarity_mythic_astral.png",
+      "sourceSheet": "assets/ui/source/sheet_rarity_stages.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": true,
+      "sliceCenter": [
+        36,
+        36,
+        220,
+        220
+      ],
+      "sliceScale": 1,
+      "usedBy": [
+        "Components.CreateRarityCard"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "stage_1_bronze",
+      "category": "StageBadge",
+      "sourcePath": "assets/ui/badges/stage_1_bronze.png",
+      "sourceSheet": "assets/ui/source/sheet_rarity_stages.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "Components.CreateRarityCard",
+        "CollectionBookScreen"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "stage_2_silver",
+      "category": "StageBadge",
+      "sourcePath": "assets/ui/badges/stage_2_silver.png",
+      "sourceSheet": "assets/ui/source/sheet_rarity_stages.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "Components.CreateRarityCard",
+        "CollectionBookScreen"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "stage_3_gold",
+      "category": "StageBadge",
+      "sourcePath": "assets/ui/badges/stage_3_gold.png",
+      "sourceSheet": "assets/ui/source/sheet_rarity_stages.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "Components.CreateRarityCard",
+        "CollectionBookScreen"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "stage_4_crown",
+      "category": "StageBadge",
+      "sourcePath": "assets/ui/badges/stage_4_crown.png",
+      "sourceSheet": "assets/ui/source/sheet_rarity_stages.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "Components.CreateRarityCard",
+        "CollectionBookScreen"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "res_wood",
+      "category": "ResourceIcon",
+      "sourcePath": "assets/ui/icons/resources/res_wood.png",
+      "sourceSheet": "assets/ui/source/sheet_resource_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MainHudView",
+        "MarketWheelBuffScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "res_stone",
+      "category": "ResourceIcon",
+      "sourcePath": "assets/ui/icons/resources/res_stone.png",
+      "sourceSheet": "assets/ui/source/sheet_resource_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MainHudView",
+        "MarketWheelBuffScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "res_food",
+      "category": "ResourceIcon",
+      "sourcePath": "assets/ui/icons/resources/res_food.png",
+      "sourceSheet": "assets/ui/source/sheet_resource_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MainHudView",
+        "MarketWheelBuffScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "res_gold",
+      "category": "ResourceIcon",
+      "sourcePath": "assets/ui/icons/resources/res_gold.png",
+      "sourceSheet": "assets/ui/source/sheet_resource_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MainHudView",
+        "MarketWheelBuffScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "res_iron",
+      "category": "ResourceIcon",
+      "sourcePath": "assets/ui/icons/resources/res_iron.png",
+      "sourceSheet": "assets/ui/source/sheet_resource_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MainHudView",
+        "MarketWheelBuffScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "res_shard",
+      "category": "ResourceIcon",
+      "sourcePath": "assets/ui/icons/resources/res_shard.png",
+      "sourceSheet": "assets/ui/source/sheet_resource_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MainHudView",
+        "CollectionBookScreen"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_keep",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_keep.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens",
+        "KeepMergeSkillScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_house",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_house.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_lumber_yard",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_lumber_yard.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_quarry",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_quarry.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_farm",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_farm.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_iron_mine",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_iron_mine.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_storage",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_storage.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_barracks",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_barracks.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens",
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_stable",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_stable.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens",
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_archery_range",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_archery_range.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens",
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_mage_academy",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_mage_academy.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens",
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_archer_tower",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_archer_tower.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_mage_tower",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_mage_tower.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_wall_gate",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_wall_gate.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "WorldRaidBossDungeonScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_monument",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_monument.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MetaArenaSettingsScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "bldg_external_camp",
+      "category": "BuildingIcon",
+      "sourcePath": "assets/ui/icons/buildings/bldg_external_camp.png",
+      "sourceSheet": "assets/ui/source/sheet_building_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "WorldRaidBossDungeonScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "unit_worker",
+      "category": "UnitIcon",
+      "sourcePath": "assets/ui/icons/units/unit_worker.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "VillageAndBuildScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "unit_infantry",
+      "category": "UnitIcon",
+      "sourcePath": "assets/ui/icons/units/unit_infantry.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "unit_cavalry",
+      "category": "UnitIcon",
+      "sourcePath": "assets/ui/icons/units/unit_cavalry.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "unit_archer",
+      "category": "UnitIcon",
+      "sourcePath": "assets/ui/icons/units/unit_archer.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "unit_mage",
+      "category": "UnitIcon",
+      "sourcePath": "assets/ui/icons/units/unit_mage.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "unit_king",
+      "category": "UnitIcon",
+      "sourcePath": "assets/ui/icons/units/unit_king.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "cmd_move",
+      "category": "CommandIcon",
+      "sourcePath": "assets/ui/icons/units/cmd_move.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "cmd_attack",
+      "category": "CommandIcon",
+      "sourcePath": "assets/ui/icons/units/cmd_attack.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "cmd_defend",
+      "category": "CommandIcon",
+      "sourcePath": "assets/ui/icons/units/cmd_defend.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "cmd_hold",
+      "category": "CommandIcon",
+      "sourcePath": "assets/ui/icons/units/cmd_hold.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "cmd_return",
+      "category": "CommandIcon",
+      "sourcePath": "assets/ui/icons/units/cmd_return.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "cmd_capture",
+      "category": "CommandIcon",
+      "sourcePath": "assets/ui/icons/units/cmd_capture.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "form_balanced",
+      "category": "FormationIcon",
+      "sourcePath": "assets/ui/icons/units/form_balanced.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "form_defensive",
+      "category": "FormationIcon",
+      "sourcePath": "assets/ui/icons/units/form_defensive.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "form_offensive",
+      "category": "FormationIcon",
+      "sourcePath": "assets/ui/icons/units/form_offensive.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "form_scattered",
+      "category": "FormationIcon",
+      "sourcePath": "assets/ui/icons/units/form_scattered.png",
+      "sourceSheet": "assets/ui/source/sheet_unit_command_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "sys_skill_tree",
+      "category": "SystemIcon",
+      "sourcePath": "assets/ui/icons/system/sys_skill_tree.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "KeepMergeSkillScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "sys_merge",
+      "category": "SystemIcon",
+      "sourcePath": "assets/ui/icons/system/sys_merge.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "KeepMergeSkillScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "sys_boss",
+      "category": "SystemIcon",
+      "sourcePath": "assets/ui/icons/system/sys_boss.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "WorldRaidBossDungeonScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "sys_citadel",
+      "category": "SystemIcon",
+      "sourcePath": "assets/ui/icons/system/sys_citadel.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "WorldRaidBossDungeonScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "sys_dungeon",
+      "category": "SystemIcon",
+      "sourcePath": "assets/ui/icons/system/sys_dungeon.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "WorldRaidBossDungeonScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "sys_market",
+      "category": "SystemIcon",
+      "sourcePath": "assets/ui/icons/system/sys_market.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MarketWheelBuffScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "sys_wheel",
+      "category": "SystemIcon",
+      "sourcePath": "assets/ui/icons/system/sys_wheel.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MarketWheelBuffScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "sys_collection",
+      "category": "SystemIcon",
+      "sourcePath": "assets/ui/icons/system/sys_collection.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "CollectionBookScreen"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "sys_achievement",
+      "category": "SystemIcon",
+      "sourcePath": "assets/ui/icons/system/sys_achievement.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MetaArenaSettingsScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "sys_daily",
+      "category": "SystemIcon",
+      "sourcePath": "assets/ui/icons/system/sys_daily.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MetaArenaSettingsScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "sys_ranking",
+      "category": "SystemIcon",
+      "sourcePath": "assets/ui/icons/system/sys_ranking.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MetaArenaSettingsScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "sys_arena",
+      "category": "SystemIcon",
+      "sourcePath": "assets/ui/icons/system/sys_arena.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MetaArenaSettingsScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "potion_prod",
+      "category": "PotionIcon",
+      "sourcePath": "assets/ui/icons/system/potion_prod.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MarketWheelBuffScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "potion_combat",
+      "category": "PotionIcon",
+      "sourcePath": "assets/ui/icons/system/potion_combat.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MarketWheelBuffScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "potion_build",
+      "category": "PotionIcon",
+      "sourcePath": "assets/ui/icons/system/potion_build.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MarketWheelBuffScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "sys_pending_chest",
+      "category": "SystemIcon",
+      "sourcePath": "assets/ui/icons/system/sys_pending_chest.png",
+      "sourceSheet": "assets/ui/source/sheet_system_potion_icons.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MarketWheelBuffScreens",
+        "MainHudView"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "wheel_gold_frame",
+      "category": "Wheel",
+      "sourcePath": "assets/ui/cards/wheel_gold_frame.png",
+      "sourceSheet": "assets/ui/source/sheet_wheels_portraits.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MarketWheelBuffScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "wheel_royal_frame",
+      "category": "Wheel",
+      "sourcePath": "assets/ui/cards/wheel_royal_frame.png",
+      "sourceSheet": "assets/ui/source/sheet_wheels_portraits.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MarketWheelBuffScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "wheel_pointer_crest",
+      "category": "Wheel",
+      "sourcePath": "assets/ui/cards/wheel_pointer_crest.png",
+      "sourceSheet": "assets/ui/source/sheet_wheels_portraits.png",
+      "width": 128,
+      "height": 128,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "MarketWheelBuffScreens"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "portrait_king_aurelius",
+      "category": "Portrait",
+      "sourcePath": "assets/ui/portraits/portrait_king_aurelius.png",
+      "sourceSheet": "assets/ui/source/sheet_wheels_portraits.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens",
+        "CollectionBookScreen"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "portrait_race_human",
+      "category": "Portrait",
+      "sourcePath": "assets/ui/portraits/portrait_race_human.png",
+      "sourceSheet": "assets/ui/source/sheet_wheels_portraits.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "CollectionBookScreen"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "portrait_race_dwarf",
+      "category": "Portrait",
+      "sourcePath": "assets/ui/portraits/portrait_race_dwarf.png",
+      "sourceSheet": "assets/ui/source/sheet_wheels_portraits.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "CollectionBookScreen"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "portrait_race_orc",
+      "category": "Portrait",
+      "sourcePath": "assets/ui/portraits/portrait_race_orc.png",
+      "sourceSheet": "assets/ui/source/sheet_wheels_portraits.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "CollectionBookScreen"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "portrait_unit_paladin",
+      "category": "Portrait",
+      "sourcePath": "assets/ui/portraits/portrait_unit_paladin.png",
+      "sourceSheet": "assets/ui/source/sheet_wheels_portraits.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens",
+        "CollectionBookScreen"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    },
+    {
+      "assetId": "portrait_unit_ranged",
+      "category": "Portrait",
+      "sourcePath": "assets/ui/portraits/portrait_unit_ranged.png",
+      "sourceSheet": "assets/ui/source/sheet_wheels_portraits.png",
+      "width": 256,
+      "height": 256,
+      "version": "R21-V1",
+      "isNineSlice": false,
+      "sliceCenter": null,
+      "sliceScale": null,
+      "usedBy": [
+        "ArmyAndKingScreens",
+        "CollectionBookScreen"
+      ],
+      "generator": "Nano Banana + tools/process_ui_assets.py",
+      "robloxAssetId": "",
+      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox"
+    }
+  ]
+}

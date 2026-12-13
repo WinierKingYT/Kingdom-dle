@@ -85,6 +85,9 @@ local V05GameRuntime = require(V05RuntimeFolder:WaitForChild("V05GameRuntime"))
 local V05WorkspaceBuilder = require(V05TestServerFolder:WaitForChild("V05WorkspaceBuilder"))
 
 local deps = {
+	Config = require(Shared:WaitForChild("Config")),
+	ContentCatalog = require(Shared:WaitForChild("ContentCatalog")),
+	RecipeCatalog = require(Shared:WaitForChild("RecipeCatalog")),
 	SchemaV8 = require(Persistence:WaitForChild("SchemaV8")),
 	SchemaV8Migration = require(Persistence:WaitForChild("SchemaV8Migration")),
 	DurableSettlement = require(Persistence:WaitForChild("DurableSettlement")),

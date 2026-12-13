@@ -88,7 +88,9 @@ Aşağıdaki tablo yalnızca tasarım belgelerinden değil, doğrudan `src/Serve
 ### 2.3 `operations`
 - `sessionFence: { sessionId, sessionLockExpiresAt, serverWorldRunId, fenceGeneration }`.
 - `saveRevision`, `recentTransitions`.
-- `rewardReceipts`, `duelReceipts`, `purchaseReceipts`: kısa FIFO listesiyle silinmeyen, `operationId` / `mode:runId` / `receiptId` anahtarlı kalıcı harita sözleşmesi (gerçek `DurableSettlement`, defter arşivleme/bütçe ve `ProcessReceipt` uygulaması R3.3/R23'tedir).
+- `rewardReceipts`, `duelReceipts`, `purchaseReceipts`: kısa FIFO listesiyle silinmeyen, `operationId` / `mode:runId` / `receiptId` anahtarlı kalıcı harita sözleşmesi (`operationId`, `kind`, `status`, `fingerprint`, `committedAt`, `revision`, `epoch`).
+- `pendingIntents` *(R3.3)*: `{ [operationId]: { operationId, operationKind, source, createdAt, fingerprint, epoch?, immutableOutcome } }` — commit öncesi dayanıklı kurtarma niyeti defteri (`DurableSettlement.CommitIntent` / `RecoverPendingIntents`).
+- `receiptRetention` *(R3.3)*: `{ rewardReceiptCap = 200, duelReceiptCap = 200, purchaseReceiptCap = 500, archivedRewardEpoch = 0, archivedDuelEpoch = 0, archivedCounts = { reward = 0, duel = 0, purchase = 0 } }` — güvenli kapasite blokajı ve epoch bazlı arşivleme politikası (detay: `docs/v0.5/DURABLE_SETTLEMENT_SPECIFICATION.md`).
 
 ### 2.4 `legacyMeta` / Karantina
 - `migrationSourceVersion`, `migrationPolicyVersion`, `migratedAt`, `v03Age`, `v03IronOre`, `v03Smelters`, `v03PendingOutputs`, `v03KeepVariants`, `v03ActiveKeepVariant`, `v03HighestTowerFloor`, `v03EncounterFirstClears`, `v03RemovedSkills`, `v03WorldRunId`, `v03CivilizationRunId`.

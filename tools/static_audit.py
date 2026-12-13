@@ -623,9 +623,16 @@ def extract_persistence_audit(files: dict[str, list[str]]) -> dict:
         if called:
             external_calls[rel] = sorted(called)
 
-    # 3. Sub-modules audit: reverse requires, duplicate state tables, UpdateAsync count, loops
+    # 3. Sub-modules audit (active v7 runtime only; isolated v8 modules audited in extract_schema_v8_isolation)
+    isolated_v8_set = {
+        "src/ServerScriptService/Services/Persistence/SchemaV8.luau",
+        "src/ServerScriptService/Services/Persistence/SchemaV8Migration.luau",
+        "src/ServerScriptService/Services/Persistence/DurableSettlement.luau",
+    }
     pers_files = [ps_rel] + [
-        rel for rel in sorted(files) if rel.startswith("src/ServerScriptService/Services/Persistence/")
+        rel
+        for rel in sorted(files)
+        if rel.startswith("src/ServerScriptService/Services/Persistence/") and rel not in isolated_v8_set
     ]
     update_async_count = 0
     reverse_requires = []
@@ -688,6 +695,7 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     sm_rel = "src/ServerScriptService/Services/Persistence/SchemaMigrations.luau"
     v8_rel = "src/ServerScriptService/Services/Persistence/SchemaV8.luau"
     mig_rel = "src/ServerScriptService/Services/Persistence/SchemaV8Migration.luau"
+    ds_rel = "src/ServerScriptService/Services/Persistence/DurableSettlement.luau"
     ps_rel = "src/ServerScriptService/Services/Persistence/ProfileSanitizer.luau"
 
     sm_text = "\n".join(files.get(sm_rel, []))
@@ -695,21 +703,24 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
     v8_text = "\n".join(v8_lines)
     mig_lines = files.get(mig_rel, [])
     mig_text = "\n".join(mig_lines)
+    ds_lines = files.get(ds_rel, [])
+    ds_text = "\n".join(ds_lines)
     ps_text = "\n".join(files.get(ps_rel, []))
 
     active_v7 = "SchemaMigrations.SCHEMA_VERSION = 7" in sm_text
     v8_defined = v8_rel in files and "SchemaV8.SCHEMA_VERSION = 8" in v8_text
     mig_defined = mig_rel in files and "SchemaV8Migration.TARGET_SCHEMA_VERSION = 8" in mig_text
+    ds_defined = ds_rel in files and "DurableSettlement.TARGET_SCHEMA_VERSION = 8" in ds_text
 
     runtime_importers = []
     for rel, lines in sorted(files.items()):
-        if rel in (v8_rel, mig_rel):
+        if rel in (v8_rel, mig_rel, ds_rel):
             continue
         for idx, line in enumerate(lines, 1):
             s = line.strip()
             if s.startswith("--"):
                 continue
-            if "require(" in s and ("SchemaV8" in s or "SchemaV8Migration" in s):
+            if "require(" in s and ("SchemaV8" in s or "SchemaV8Migration" in s or "DurableSettlement" in s):
                 runtime_importers.append(f"{rel}:{idx}")
 
     datastore_calls = []
@@ -728,6 +739,17 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
             if rel == mig_rel and any(tok in s for tok in ("os.time(", "GenerateGUID(")):
                 nondeterministic_mig_calls.append(f"{rel}:{idx}")
 
+    ds_update_async_count = 0
+    ds_forbidden_bindings = []
+    for idx, line in enumerate(ds_lines, 1):
+        s = line.strip()
+        if s.startswith("--"):
+            continue
+        if ":UpdateAsync(" in s:
+            ds_update_async_count += 1
+        if any(tok in s for tok in ("DataStoreService", "MarketplaceService", "ProcessReceipt", "require(")):
+            ds_forbidden_bindings.append(f"{ds_rel}:{idx}")
+
     starter_dups_removed = (
         "BASE_STARTER_IDS" not in ps_text
         and "FALLBACK_DEFAULT_VARIANT_IDS" not in ps_text
@@ -737,8 +759,10 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         active_v7
         and v8_defined
         and mig_defined
+        and ds_defined
         and not runtime_importers
         and not datastore_calls
+        and not ds_forbidden_bindings
         and not hardcoded_starters
         and not nondeterministic_mig_calls
         and starter_dups_removed
@@ -747,6 +771,9 @@ def extract_schema_v8_isolation(files: dict[str, list[str]]) -> dict:
         "active_v7": active_v7,
         "v8_defined": v8_defined,
         "mig_defined": mig_defined,
+        "ds_defined": ds_defined,
+        "ds_update_async_count": ds_update_async_count,
+        "ds_forbidden_bindings": ds_forbidden_bindings,
         "runtime_importers": runtime_importers,
         "datastore_calls": datastore_calls,
         "hardcoded_starters": hardcoded_starters,
@@ -991,7 +1018,9 @@ def main() -> int:
     v8i = snap["schema_v8_isolation"]
     print(
         f"Schema v8 isolation: active_v7={v8i['active_v7']}, v8_defined={v8i['v8_defined']}, "
-        f"mig_defined={v8i['mig_defined']}, runtime_importers={len(v8i['runtime_importers'])}, "
+        f"mig_defined={v8i['mig_defined']}, ds_defined={v8i['ds_defined']}, "
+        f"ds_update_async={v8i['ds_update_async_count']}, ds_forbidden={len(v8i['ds_forbidden_bindings'])}, "
+        f"runtime_importers={len(v8i['runtime_importers'])}, "
         f"datastore_calls={len(v8i['datastore_calls'])}, hardcoded_starters={len(v8i['hardcoded_starters'])}, "
         f"nondet_mig={len(v8i['nondeterministic_mig_calls'])}, starter_dups_removed={v8i['starter_dups_removed']}, "
         f"isolated={v8i['isolated']}"

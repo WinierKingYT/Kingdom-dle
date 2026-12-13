@@ -37,10 +37,13 @@ lune run tests/offline/schema_v8_contract_tests.luau
 # 8. Schema v1–v7 -> v8 deterministic migration, R3.2-F01..F04 reliability, manifest & SkillService cross-check tests (137 assertions)
 lune run tests/offline/schema_v8_migration_tests.luau
 
-# 9. Offline v1–v7 -> v8 dry-run migration tool over all 13 synthetic fixtures (zero DataStore, zero mutation)
+# 9. R3.3 isolated DurableSettlement, MutationCoordinator, receipt ledger, pending claims, crash/concurrency & v7 future-schema guard tests (85 assertions)
+lune run tests/offline/durable_settlement_tests.luau
+
+# 10. Offline v1–v7 -> v8 dry-run migration tool over all 13 synthetic fixtures (zero DataStore, zero mutation)
 lune run tools/migrate_v8_dryrun.luau
 
-# 10. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD/Persistence/Schema v8+Migration isolation checks)
+# 11. Static architecture audit + Rojo build (cycles, duplicates, safety flags, Remotes, Combat/HUD/Persistence/Schema v8+Migration+DurableSettlement isolation checks)
 python tools/static_audit.py
 ```
 

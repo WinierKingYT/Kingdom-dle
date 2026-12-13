@@ -132,6 +132,23 @@ local OPERATIONS_KEYS: { [string]: boolean } = {
 	rewardReceipts = true,
 	duelReceipts = true,
 	purchaseReceipts = true,
+	pendingIntents = true,
+	receiptRetention = true,
+}
+
+local RECEIPT_RETENTION_KEYS: { [string]: boolean } = {
+	rewardReceiptCap = true,
+	duelReceiptCap = true,
+	purchaseReceiptCap = true,
+	archivedRewardEpoch = true,
+	archivedDuelEpoch = true,
+	archivedCounts = true,
+}
+
+local ARCHIVED_COUNTS_KEYS: { [string]: boolean } = {
+	reward = true,
+	duel = true,
+	purchase = true,
 }
 
 -- R3.1-F03: Known key sets for EVERY reconstructed nested subtable so zero nested unknown keys are silently lost
@@ -884,6 +901,19 @@ function SchemaV8.CreateDefaultRecord(opts: {
 			rewardReceipts = {},
 			duelReceipts = {},
 			purchaseReceipts = {},
+			pendingIntents = {},
+			receiptRetention = {
+				rewardReceiptCap = 200,
+				duelReceiptCap = 200,
+				purchaseReceiptCap = 500,
+				archivedRewardEpoch = 0,
+				archivedDuelEpoch = 0,
+				archivedCounts = {
+					reward = 0,
+					duel = 0,
+					purchase = 0,
+				},
+			},
 		},
 		legacyMeta = buildEmptyLegacyMeta(),
 	}
@@ -1499,6 +1529,56 @@ function SchemaV8.ValidateRecord(
 	validateReceiptMap(op.rewardReceipts, "operations.rewardReceipts", errors)
 	validateReceiptMap(op.duelReceipts, "operations.duelReceipts", errors)
 	validateReceiptMap(op.purchaseReceipts, "operations.purchaseReceipts", errors)
+	if op.pendingIntents ~= nil then
+		if type(op.pendingIntents) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", "operations.pendingIntents", "pendingIntents tablo olmalı")
+		else
+			for opId, intent in pairs(op.pendingIntents) do
+				local ipath = "operations.pendingIntents." .. tostring(opId)
+				if type(opId) ~= "string" or opId == "" then
+					addIssue(errors, "INVALID_KEY", ipath, "pendingIntents anahtarı boş olmayan string olmalı")
+				elseif type(intent) ~= "table" then
+					addIssue(errors, "INVALID_TYPE", ipath, "pendingIntent girdisi tablo olmalı")
+				else
+					if type(intent.operationId) ~= "string" or intent.operationId ~= opId then
+						addIssue(errors, "INVALID_FIELD", ipath .. ".operationId", "intent.operationId anahtarla eşleşmeli")
+					end
+					if type(intent.operationKind) ~= "string" or intent.operationKind == "" then
+						addIssue(errors, "MISSING_FIELD", ipath .. ".operationKind", "intent.operationKind gerekli")
+					end
+					if not isNonNegNumber(intent.createdAt) then
+						addIssue(errors, "INVALID_NUMBER", ipath .. ".createdAt", "intent.createdAt >= 0 sonlu sayı olmalı")
+					end
+				end
+			end
+		end
+	end
+	if op.receiptRetention ~= nil then
+		if type(op.receiptRetention) ~= "table" then
+			addIssue(errors, "INVALID_TYPE", "operations.receiptRetention", "receiptRetention tablo olmalı")
+		else
+			local rr = op.receiptRetention
+			for _, capKey in ipairs({ "rewardReceiptCap", "duelReceiptCap", "purchaseReceiptCap" }) do
+				if not isPosInt(rr[capKey]) then
+					addIssue(errors, "INVALID_NUMBER", "operations.receiptRetention." .. capKey, capKey .. " >= 1 tam sayı olmalı")
+				end
+			end
+			for _, epKey in ipairs({ "archivedRewardEpoch", "archivedDuelEpoch" }) do
+				if not isNonNegInt(rr[epKey]) then
+					addIssue(errors, "INVALID_NUMBER", "operations.receiptRetention." .. epKey, epKey .. " >= 0 tam sayı olmalı")
+				end
+			end
+			if type(rr.archivedCounts) ~= "table" then
+				addIssue(errors, "INVALID_TYPE", "operations.receiptRetention.archivedCounts", "archivedCounts tablo olmalı")
+			else
+				for _, ck in ipairs({ "reward", "duel", "purchase" }) do
+					if not isNonNegInt(rr.archivedCounts[ck]) then
+						addIssue(errors, "INVALID_NUMBER", "operations.receiptRetention.archivedCounts." .. ck, ck .. " >= 0 tam sayı olmalı")
+					end
+				end
+			end
+		end
+	end
 
 	-- Size & quarantine diagnostics
 	local sizeInfo = SchemaV8.EstimateSerializedSize(record)
@@ -1667,7 +1747,7 @@ function SchemaV8.NormalizeRecord(
 			return nil, string.format("CorruptField: kingdom.%s tablo değil", optField), nil
 		end
 	end
-	for _, optField in ipairs({ "sessionFence", "recentTransitions", "rewardReceipts", "duelReceipts", "purchaseReceipts" }) do
+	for _, optField in ipairs({ "sessionFence", "recentTransitions", "rewardReceipts", "duelReceipts", "purchaseReceipts", "pendingIntents", "receiptRetention" }) do
 		if rawO[optField] ~= nil and type(rawO[optField]) ~= "table" then
 			return nil, string.format("CorruptField: operations.%s tablo değil", optField), nil
 		end
@@ -1735,6 +1815,10 @@ function SchemaV8.NormalizeRecord(
 	captureUnknownSubkeys(rawK.marketQuota, MARKET_QUOTA_KEYS, "kingdom.marketQuota", unmapped, softLimit, qState, diag)
 	captureUnknownSubkeys(rawK.pendingRewards, PENDING_REWARDS_KEYS, "kingdom.pendingRewards", unmapped, softLimit, qState, diag)
 	captureUnknownSubkeys(rawO.sessionFence, SESSION_FENCE_KEYS, "operations.sessionFence", unmapped, softLimit, qState, diag)
+	captureUnknownSubkeys(rawO.receiptRetention, RECEIPT_RETENTION_KEYS, "operations.receiptRetention", unmapped, softLimit, qState, diag)
+	if type(rawO.receiptRetention) == "table" then
+		captureUnknownSubkeys(rawO.receiptRetention.archivedCounts, ARCHIVED_COUNTS_KEYS, "operations.receiptRetention.archivedCounts", unmapped, softLimit, qState, diag)
+	end
 	captureUnknownSubkeys(rawLegacy, LEGACY_META_KEYS, "legacyMeta", unmapped, softLimit, qState, diag)
 	captureUnknownSubkeys(rawLegacy.quarantineReport, QUARANTINE_REPORT_KEYS, "legacyMeta.quarantineReport", unmapped, softLimit, qState, diag)
 
@@ -1926,6 +2010,22 @@ function SchemaV8.NormalizeRecord(
 	out.operations.rewardReceipts = if type(rawO.rewardReceipts) == "table" then deepCopy(rawO.rewardReceipts) else {}
 	out.operations.duelReceipts = if type(rawO.duelReceipts) == "table" then deepCopy(rawO.duelReceipts) else {}
 	out.operations.purchaseReceipts = if type(rawO.purchaseReceipts) == "table" then deepCopy(rawO.purchaseReceipts) else {}
+	out.operations.pendingIntents = if type(rawO.pendingIntents) == "table" then deepCopy(rawO.pendingIntents) else {}
+	if type(rawO.receiptRetention) == "table" then
+		local rr = rawO.receiptRetention
+		out.operations.receiptRetention = {
+			rewardReceiptCap = normPosInt(rr.rewardReceiptCap, 200, "operations.receiptRetention.rewardReceiptCap"),
+			duelReceiptCap = normPosInt(rr.duelReceiptCap, 200, "operations.receiptRetention.duelReceiptCap"),
+			purchaseReceiptCap = normPosInt(rr.purchaseReceiptCap, 500, "operations.receiptRetention.purchaseReceiptCap"),
+			archivedRewardEpoch = normNonNegInt(rr.archivedRewardEpoch, 0, "operations.receiptRetention.archivedRewardEpoch"),
+			archivedDuelEpoch = normNonNegInt(rr.archivedDuelEpoch, 0, "operations.receiptRetention.archivedDuelEpoch"),
+			archivedCounts = {
+				reward = if type(rr.archivedCounts) == "table" then normNonNegInt(rr.archivedCounts.reward, 0, "operations.receiptRetention.archivedCounts.reward") else 0,
+				duel = if type(rr.archivedCounts) == "table" then normNonNegInt(rr.archivedCounts.duel, 0, "operations.receiptRetention.archivedCounts.duel") else 0,
+				purchase = if type(rr.archivedCounts) == "table" then normNonNegInt(rr.archivedCounts.purchase, 0, "operations.receiptRetention.archivedCounts.purchase") else 0,
+			},
+		}
+	end
 
 	-- STEP 5: R3.1-F01 Fail-closed quarantine collision & overflow gates (original rawRecord is untouched!)
 	if #qState.collisionFields > 0 then

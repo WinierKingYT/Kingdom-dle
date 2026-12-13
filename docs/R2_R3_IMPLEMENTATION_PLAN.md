@@ -137,5 +137,5 @@
 | 6 | **R3.0** `R1-F01` & `F10` düzeltmesi + v1–v7 fixture | R2.3 | Düşük | Tek commit revert |
 | 7 | **R3.1** `Schema v8` veri sözleşmesi | R3.0 + `U02/U03/U05` onayı | Orta | Tek commit revert (izole store) |
 | 8 | **R3.2** `v1..v7 → v8` migrasyon + dry-run raporu | R3.1 | Orta | Tek commit revert |
-| 9 | **R3.3** Dayanıklı ödül / Arena / makbuz katmanı (`F05`) | R3.2 | Yüksek | Tek commit revert |
+| 9 | **R3.3** Dayanıklı ödül / Arena / makbuz katmanı (`F05`) — *Tamamlandı (Offline/Statik İzole Çekirdek, `DURABLE_SETTLEMENT_SPECIFICATION.md`)* | R3.2 | Yüksek | Tek commit revert |
 | 10 | **R3.4** Session fence / rejoin kontratı + `RunR3VerifySuite` | R3.3 | Orta | Tek commit revert |

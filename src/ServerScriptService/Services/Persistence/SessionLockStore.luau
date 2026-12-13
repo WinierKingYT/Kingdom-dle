@@ -209,6 +209,7 @@ end
 -- P2.1: Safely release ONLY the DataStore session lock without touching any saved progression data
 function SessionLockStore.ReleaseSessionLockOnly(ctx: any, player: Player): (boolean, string?)
 	local state = ctx.state
+	local SCHEMA_VERSION = ctx.persistence.SchemaMigrations.SCHEMA_VERSION
 	local userId = player.UserId
 	local dataStore = state.dataStore
 	if not dataStore then
@@ -235,6 +236,10 @@ function SessionLockStore.ReleaseSessionLockOnly(ctx: any, player: Player): (boo
 	local ok, result = pcall(function()
 		return dataStore:UpdateAsync(SessionLockStore.GetKey(userId), function(oldData)
 			if type(oldData) ~= "table" then
+				return nil
+			end
+			if (tonumber(oldData.schemaVersion) or 0) > SCHEMA_VERSION then
+				abortedByConflict = true
 				return nil
 			end
 			local oldRev = tonumber(oldData.saveRevision) or 0
@@ -341,6 +346,10 @@ function SessionLockStore.SavePlayer(ctx: any, player: Player, releaseLock: bool
 		ok, result = pcall(function()
 			return dataStore:UpdateAsync(SessionLockStore.GetKey(userId), function(oldData)
 				if type(oldData) == "table" then
+					if (tonumber(oldData.schemaVersion) or 0) > SCHEMA_VERSION then
+						abortedByConflict = true
+						return nil
+					end
 					local oldRev = tonumber(oldData.saveRevision) or 0
 					if oldRev > myRev then
 						abortedByConflict = true

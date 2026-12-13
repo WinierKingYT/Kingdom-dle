@@ -1,8 +1,13 @@
 --!strict
 -- V05TestBootstrap.server.luau
--- R20-A (Görev E & I): Isolated Studio-only V0.5 prototype test bootstrap.
+-- R20-B (§4): Isolated Studio-only V0.5 prototype test bootstrap.
 -- Mounted ONLY by v05_test.project.json (NEVER by active v7 default.project.json!).
--- Uses isolated DataStore namespace "IdleKingdoms_V05_IsolatedTest_V1".
+-- Supports two explicit test modes:
+--   1. "MemoryTest" (DEFAULT): ZERO DataStore calls; safe local/multiplayer testing.
+--   2. "IsolatedDataStoreTest": Requires explicit opt-in via ServerStorage attributes
+--      V05_TestMode = "IsolatedDataStoreTest" AND V05_AllowIsolatedDataStore = true.
+--      Uses isolated namespace "IdleKingdoms_V05_IsolatedTest_V1" and FAILS CLOSED
+--      (never silently falls back to MemoryTest) if DataStore is unavailable.
 
 local RunService = game:GetService("RunService")
 if not RunService:IsStudio() then
@@ -13,37 +18,53 @@ end
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
+local ServerStorage = game:GetService("ServerStorage")
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
 
 local TEST_DATASTORE_NAME = "IdleKingdoms_V05_IsolatedTest_V1"
-local dsOk, testStore = pcall(function()
-	return DataStoreService:GetDataStore(TEST_DATASTORE_NAME)
-end)
+local requestedMode = tostring(ServerStorage:GetAttribute("V05_TestMode") or "MemoryTest")
+local allowIsolatedDs = ServerStorage:GetAttribute("V05_AllowIsolatedDataStore") == true
 
--- Safe in-memory fallback when Studio API Services are disabled in local place
-local memoryFallback: { [string]: any } = {}
+local testMode = "MemoryTest"
 local adapter: any = {}
-function adapter:GetAsync(key: string)
-	if dsOk and testStore then
+
+if requestedMode == "IsolatedDataStoreTest" then
+	if not allowIsolatedDs then
+		error("[V05TestBootstrap] IsolatedDataStoreTest requires explicit ServerStorage attribute V05_AllowIsolatedDataStore = true (fail-closed; no silent MemoryTest fallback).")
+	end
+	local dsOk, testStore = pcall(function()
+		return DataStoreService:GetDataStore(TEST_DATASTORE_NAME)
+	end)
+	if not dsOk or not testStore then
+		error("[V05TestBootstrap] IsolatedDataStoreTest failed to open DataStore '" .. TEST_DATASTORE_NAME .. "' (fail-closed; refusing silent MemoryTest fallback): " .. tostring(testStore))
+	end
+	testMode = "IsolatedDataStoreTest"
+	function adapter:GetAsync(key: string)
 		return testStore:GetAsync(key)
 	end
-	return memoryFallback[key]
-end
-function adapter:UpdateAsync(key: string, transformFn: (any) -> any?)
-	if dsOk and testStore then
+	function adapter:UpdateAsync(key: string, transformFn: (any) -> any?)
 		return testStore:UpdateAsync(key, transformFn)
 	end
-	local nextVal = transformFn(memoryFallback[key])
-	if nextVal ~= nil then
-		memoryFallback[key] = nextVal
+else
+	testMode = "MemoryTest"
+	local memoryStore: { [string]: any } = {}
+	function adapter:GetAsync(key: string)
+		return memoryStore[key]
 	end
-	return memoryFallback[key]
+	function adapter:UpdateAsync(key: string, transformFn: (any) -> any?)
+		local nextVal = transformFn(memoryStore[key])
+		if nextVal ~= nil then
+			memoryStore[key] = nextVal
+		end
+		return memoryStore[key]
+	end
 end
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Services = ServerScriptService:WaitForChild("Services")
 local V05RuntimeFolder = ServerScriptService:WaitForChild("V05Runtime")
+local V05TestServerFolder = script.Parent
 
 local Persistence = Services:WaitForChild("Persistence")
 local Progression = Services:WaitForChild("Progression")
@@ -61,6 +82,7 @@ local Dungeon = Services:WaitForChild("Dungeon")
 local Arena = Services:WaitForChild("Arena")
 
 local V05GameRuntime = require(V05RuntimeFolder:WaitForChild("V05GameRuntime"))
+local V05WorkspaceBuilder = require(V05TestServerFolder:WaitForChild("V05WorkspaceBuilder"))
 
 local deps = {
 	SchemaV8 = require(Persistence:WaitForChild("SchemaV8")),
@@ -110,15 +132,19 @@ local okRt, runtime = V05GameRuntime.CreateRuntime({
 	adapter = adapter,
 	deps = deps,
 	now = os.time(),
+	allowStudioDebug = false, -- Debug actions NEVER exposed via normal client remotes
 })
 if not okRt then
 	error("[V05TestBootstrap] Failed to initialize V05GameRuntime")
 end
 
+V05WorkspaceBuilder.Init(runtime)
+
 -- Create isolated V0.5 test remotes (separate from active v7 Remotes!)
 local remotesFolder = Instance.new("Folder")
 remotesFolder.Name = "V05TestRemotes"
 remotesFolder.Parent = ReplicatedStorage
+remotesFolder:SetAttribute("TestMode", testMode)
 
 local dispatchRemote = Instance.new("RemoteFunction")
 dispatchRemote.Name = "DispatchAction"
@@ -128,9 +154,10 @@ local snapshotRemote = Instance.new("RemoteEvent")
 snapshotRemote.Name = "SnapshotUpdated"
 snapshotRemote.Parent = remotesFolder
 
-local function pushSnapshot(player: Player)
-	local snap = runtime:BuildClientSnapshot(player.UserId, os.time())
+local function pushSnapshot(player: Player, force: boolean)
+	local snap = runtime:BuildClientSnapshot(player.UserId, os.time(), force)
 	if snap then
+		snap.testMode = testMode
 		snapshotRemote:FireClient(player, snap)
 	end
 end
@@ -140,30 +167,48 @@ dispatchRemote.OnServerInvoke = function(player: Player, actionName: string, pay
 		return { ok = false, reason = "InvalidActionName" }
 	end
 	local ok, res = runtime:DispatchAction(player.UserId, actionName, if type(payload) == "table" then payload else {}, os.time())
-	pushSnapshot(player)
+	V05WorkspaceBuilder.SyncWorldVisuals(runtime)
+	pushSnapshot(player, true)
 	return { ok = ok, result = res }
 end
 
-Players.PlayerAdded:Connect(function(player: Player)
-	local okJ = runtime:JoinPlayer(player.UserId, os.time())
+local function onPlayerAdded(player: Player)
+	local okJ = runtime:JoinOrRejoinPlayer(player.UserId, os.time())
 	if okJ then
-		pushSnapshot(player)
+		V05WorkspaceBuilder.SyncWorldVisuals(runtime)
+		pushSnapshot(player, true)
 	end
-end)
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, existingPlayer in ipairs(Players:GetPlayers()) do
+	onPlayerAdded(existingPlayer)
+end
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	runtime:DisconnectPlayer(player.UserId, os.time())
+	V05WorkspaceBuilder.SyncWorldVisuals(runtime)
 end)
 
--- 1 Hz server tick loop for online potions, workerless production, node respawns, rejoin expiry
+game:BindToClose(function()
+	local now = os.time()
+	for _, p in ipairs(Players:GetPlayers()) do
+		pcall(function()
+			runtime:DisconnectPlayer(p.UserId, now)
+		end)
+	end
+end)
+
+-- 1 Hz server tick loop for timers, online buffs, workerless production, node respawns, session TTL renewal
 task.spawn(function()
 	while true do
 		task.wait(1)
 		runtime:Tick(1, os.time())
+		V05WorkspaceBuilder.SyncWorldVisuals(runtime)
 		for _, p in ipairs(Players:GetPlayers()) do
-			pushSnapshot(p)
+			pushSnapshot(p, false)
 		end
 	end
 end)
 
-print("[V05TestBootstrap] Isolated Studio V0.5 Runtime ready | worldRunId=" .. worldRunId .. " | ds=" .. TEST_DATASTORE_NAME)
+print("[V05TestBootstrap] Ready | mode=" .. testMode .. " | worldRunId=" .. worldRunId)

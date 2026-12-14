@@ -1095,3 +1095,15 @@
   - `src/` `101/101`, `tests/` `19/19`, `tools/` `3/3`, `v05_test_src/` `18/18` Luau derlemesi PASS; **18 offline Lune test paketi `1397/1397` PASS** (yeni `r21_gui_system_tests.luau` `42/42` PASS); `IdleKingdoms_V05_MemoryTest.rbxlx` Rojo build `exit=0`; `tools/static_audit.py --compare r20_final_after.json` **`Baseline comparison diffs=0`**.
   - Canlı Studio ekran görüntüleri, canlı çözünürlük görsel QA (`1366×768`..`2560×1440`) ve Roblox Asset Manager Bulk Import `NotRun` / `RuntimeVerificationPending` olarak kaydedildi.
 - **Sıradaki Aşama:** Kullanıcı onayıyla canlı Studio görsel inceleme & asset yükleme sonrası **R22** (3D modelleme). **R22, mobil deneyim ve R23 başlatılmadı.**
+
+---
+
+## 55. V0.5 R21.1 & R21.2 — Virality Skills Araştırması ve Crownwood GUI Kalite İyileştirmesi (`development/v0.5`, 2026-12-14)
+
+- **R21.1 Araştırma (`c544258`):** [R21_1_VIRALITY_SKILLS_RESEARCH.md](research/R21_1_VIRALITY_SKILLS_RESEARCH.md) ve [VIRALITY_SKILLS_USAGE_GUIDE.md](research/VIRALITY_SKILLS_USAGE_GUIDE.md) ile `Intelfy-Co/virality-skills` (çevrimdışı 99 oyun / 920 paket + canlı Intelfy API 19.113 oyun niş analizi) incelendi; harici varlıklar kopyalanmadı, zorunlu bağımlılık yapılmadı.
+- **R21.2 Görsel Varlık Onarımları (`b0b1532`):**
+  - 85 varlıkta yapılan otomatik kenar kırpılma taramasında **78 varlık temiz**, `sheet_panels_buttons.png` içindeki **7 varlık** (`panel_wood_main`, `panel_parchment_inner`, `panel_iron_dark`, `banner_header_royal`, `tooltip_frame`, `divider_ornate_gold`, `btn_secondary_wood`) sabit `H/4` kesiminden kırpık bulundu.
+  - `tools/process_ui_assets.py` boşluk-vadisi projeksiyon kesimi, `--only` hedefli yenileme, SHA-256/`bytes` manifesti, `assets/ui/preview_sheet.jpg` ve `assets/ui/screens/r21_2_before_after_qc.png` ile güncellendi; yalnız kırpık 7 varlık yenilendi (78 temiz varlığa dokunulmadı).
+  - `rarity_legendary_gold.png` üst taç filigranı `rarity_legendary_crown_crest.png` (`128×64`, `isNineSlice=false`) olarak ayrıldı ve `Components.CreateRarityCard` içine esnemeyen merkezli katman olarak bağlandı (`86/86` varlık, `0` kırpık, `0` uydurma `rbxassetid://`).
+- **R21.2 Ekran İyileştirmeleri (`3fbedda`):** `Components.CreateGrid` eklendi; `VillageAndBuildScreens` (4 KPI kartı + 2 sütunlu İnşa ızgarası + 2 sütunlu işçi kartları), `CollectionBookScreen` (3 sütunlu Kraliyet Koleksiyon Kitabı ızgarası) ve `MetaArenaSettingsScreens` (gerçek `ProgressionMetaConfigV05` verili 7 günlük görsel ödül şeridi) iyileştirildi.
+- **Doğrulama:** `src/` `101/101`, `tests/` `19/19`, `tools/` `3/3`, `v05_test_src/` `18/18` derleme PASS; **18 offline Lune test paketi `1401/1401` PASS** (`r21_gui_system_tests` `46/46`); `IdleKingdoms_V05_MemoryTest.rbxlx` Rojo build `exit=0`; `tools/static_audit.py --compare r21_after.json` **`Baseline comparison diffs=0`**. Canlı Studio Bulk Import & ekran görüntüleri `RuntimeVerificationPending` olarak korunur; R22/R23 başlatılmadı.

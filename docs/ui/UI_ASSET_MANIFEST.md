@@ -1,17 +1,17 @@
 # Idle Kingdoms V0.5 — R21 Görsel Varlık Manifesti & Studio İçe Aktarma Kılavuzu
 
 - **Makine Okunur Manifest:** `assets/ui/manifest.json`
-- **Toplam Üretilen Katmanlı Şeffaf PNG:** **85** (7 kaynak sprite sayfasından `tools/process_ui_assets.py` ile kenar flood-fill alpha temizliği + ortalama yapılarak kesildi)
-- **Konsept & Referans Görselleri (`assets/ui/screens/`):** 4 tasarım/HUD mockup'ı + 2 R22 2D stil referans sayfası = **6**
+- **Toplam Üretilen Katmanlı Şeffaf PNG:** **86** (`85` ana varlık + R21.2'de 9-Slice gövdeden ayrılan `rarity_legendary_crown_crest.png`; her biri `manifest.json` içinde `sha256` ve `bytes` ile doğrulanır, `0` kenar kırpığı)
+- **Konsept, Referans & QC Görselleri (`assets/ui/screens/` & `assets/ui/`):** 4 tasarım/HUD mockup'ı + 2 R22 2D stil referans sayfası + `r21_2_before_after_qc.png` + `assets/ui/preview_sheet.jpg`
 - **Roblox'a Yüklenen (`UploadedToRoblox`):** **`0`** *(üretim/bulut yerine yayın yapılmadı; sıfır uydurma `rbxassetid://`)*
-- **Yerel Hazır Kaynak (`LocalSourceReady_NotUploadedToRoblox`):** **85 / 85**
+- **Yerel Hazır Kaynak (`LocalSourceReady_NotUploadedToRoblox`):** **86 / 86**
 
 ## Kategori Dağılımı (`assets/ui/`)
 | Kategori | Dizin | Adet | Boyut | 9-Slice |
 | --- | --- | --- | --- | --- |
 | Paneller & Sancaklar | `assets/ui/panels/` | 6 | `256×256` / `256×128` / `256×64` | Evet |
 | Butonlar | `assets/ui/buttons/` | 6 | `256×128` | Evet |
-| Nadirlik Çerçeveleri | `assets/ui/rarity/` | 6 | `256×256` | Evet |
+| Nadirlik Çerçeveleri & Taç Arması | `assets/ui/rarity/` | 7 (`6` çerçeve + `1` esnemeyen taç) | `256×256` / `128×64` | Çerçeveler Evet, Taç Hayır |
 | Koleksiyon Çağ Armaları | `assets/ui/badges/` | 4 | `128×128` | Hayır |
 | Kaynak İkonları | `assets/ui/icons/resources/` | 6 | `128×128` | Hayır |
 | Bina İkonları | `assets/ui/icons/buildings/` | 16 | `128×128` | Hayır |

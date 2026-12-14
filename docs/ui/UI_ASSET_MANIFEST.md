@@ -1,10 +1,10 @@
 # Idle Kingdoms V0.5 — R21 Görsel Varlık Manifesti & Studio İçe Aktarma Kılavuzu
 
-- **Makine Okunur Manifest:** `assets/ui/manifest.json`
+- **Makine Okunur Manifest:** `assets/ui/manifest.json` (`version: "R21.3"`, `integrationState: "AssetUploadPending"`, `uploadedSha256`/`ownership`/`lastVerificationStatus`/`lastVerifiedAt` yaşam döngüsü alanları)
 - **Toplam Üretilen Katmanlı Şeffaf PNG:** **86** (`85` ana varlık + R21.2'de 9-Slice gövdeden ayrılan `rarity_legendary_crown_crest.png`; her biri `manifest.json` içinde `sha256` ve `bytes` ile doğrulanır, `0` kenar kırpığı)
-- **Konsept, Referans & QC Görselleri (`assets/ui/screens/` & `assets/ui/`):** 4 tasarım/HUD mockup'ı + 2 R22 2D stil referans sayfası + `r21_2_before_after_qc.png` + `assets/ui/preview_sheet.jpg`
-- **Roblox'a Yüklenen (`UploadedToRoblox`):** **`0`** *(üretim/bulut yerine yayın yapılmadı; sıfır uydurma `rbxassetid://`)*
-- **Yerel Hazır Kaynak (`LocalSourceReady_NotUploadedToRoblox`):** **86 / 86**
+- **Konsept, Referans & QC Görselleri (`assets/ui/screens/` & `assets/ui/`):** 4 tasarım/HUD mockup'ı + 2 R22 2D stil referans sayfası + `r21_2_before_after_qc.png` + `assets/ui/preview_sheet.jpg` *(üretim yükleme listesine dahil edilmez)*
+- **Roblox'a Yüklenen (`UploadedToRoblox`):** **`0 / 86`** *(durum: `AssetUploadPending`; üretim/bulut yerine yayın yapılmadı; sıfır uydurma `rbxassetid://`)*
+- **Yerel Hazır Kaynak (`LocalSourceReady_NotUploadedToRoblox`):** **86 / 86** (`python tools/ui_asset_sync.py verify` → `errors=0`)
 
 ## Kategori Dağılımı (`assets/ui/`)
 | Kategori | Dizin | Adet | Boyut | 9-Slice |
@@ -22,8 +22,11 @@
 | Kaynak Sprite Sayfaları | `assets/ui/source/` | 7 | Orijinal PNG | Kaynak |
 | Konsept & R22 Sayfaları | `assets/ui/screens/` | 6 | `1600×900` / `1920×1080` | Referans |
 
-## Roblox Studio İçe Aktarma (Bulk Import) Talimatı
-1. İzole test yerini (`IdleKingdoms_V05_MemoryTest.rbxlx`) Roblox Studio'da açın (aktif bulut v7 üretim yerine **yüklemeyin**).
-2. `View -> Asset Manager -> Images -> Bulk Import` ile `assets/ui/panels`, `buttons`, `rarity`, `badges`, `icons`, `cards`, `portraits` klasörlerindeki 85 PNG'yi içe aktarın.
-3. Oluşan gerçek `rbxassetid://<id>` değerlerini `v05_test_src/Client/CrownwoodUI/AssetRegistry.luau` içindeki ilgili `assetId` alanlarına bağlayın (veya başlangıçta `AssetRegistry.BindUploadedIds(map)` çağırın).
-4. İçe aktarma yapılana kadar Crownwood GUI, katmanlı ahşap/parşömen/altın `UIGradient` + `UIStroke` yedeğiyle hatasız ve boş kutusuz çalışır.
+## Roblox Studio İçe Aktarma (Bulk Import) ve R21.3 Eşleştirme Akışı
+Ayrıntılı yöntem karşılaştırması ve 6 durumlu yaşam döngüsü için bkz. [`R21_3_STUDIO_ASSET_INTEGRATION.md`](R21_3_STUDIO_ASSET_INTEGRATION.md).
+
+1. `python tools/ui_asset_sync.py verify` ve `python tools/ui_asset_sync.py stage-bulk-import` çalıştırarak **yalnız 86 üretim PNG'sini** gitignored `assets/ui/.bulk_import_stage/` klasörüne hazırlayın.
+2. İzole test yerini (`IdleKingdoms_V05_MemoryTest.rbxlx`) Roblox Studio'da açın (aktif bulut v7 üretim yerine **yüklemeyin**).
+3. `View -> Asset Manager -> Images -> Bulk Import` ile `assets/ui/.bulk_import_stage/*.png` dosyalarını içe aktarın.
+4. Dönen gerçek `rbxassetid://<id>` değerlerini `uploaded_ids.json` dosyasına yazıp `python tools/ui_asset_sync.py apply-ids uploaded_ids.json` çalıştırın; araç `assets/ui/manifest.json` ile `v05_test_src/Client/CrownwoodUI/UploadedAssetIds.luau` dosyasını otomatik günceller ve `AssetRegistry.luau` çalışma zamanında bunları doğrulanmış biçimde bağlar.
+5. İçe aktarma yapılana kadar Crownwood GUI, katmanlı ahşap/parşömen/altın `UIGradient` + `UIStroke` yedeğiyle hatasız ve boş kutusuz çalışır.

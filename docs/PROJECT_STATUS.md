@@ -1107,3 +1107,19 @@
   - `rarity_legendary_gold.png` üst taç filigranı `rarity_legendary_crown_crest.png` (`128×64`, `isNineSlice=false`) olarak ayrıldı ve `Components.CreateRarityCard` içine esnemeyen merkezli katman olarak bağlandı (`86/86` varlık, `0` kırpık, `0` uydurma `rbxassetid://`).
 - **R21.2 Ekran İyileştirmeleri (`3fbedda`):** `Components.CreateGrid` eklendi; `VillageAndBuildScreens` (4 KPI kartı + 2 sütunlu İnşa ızgarası + 2 sütunlu işçi kartları), `CollectionBookScreen` (3 sütunlu Kraliyet Koleksiyon Kitabı ızgarası) ve `MetaArenaSettingsScreens` (gerçek `ProgressionMetaConfigV05` verili 7 günlük görsel ödül şeridi) iyileştirildi.
 - **Doğrulama:** `src/` `101/101`, `tests/` `19/19`, `tools/` `3/3`, `v05_test_src/` `18/18` derleme PASS; **18 offline Lune test paketi `1401/1401` PASS** (`r21_gui_system_tests` `46/46`); `IdleKingdoms_V05_MemoryTest.rbxlx` Rojo build `exit=0`; `tools/static_audit.py --compare r21_after.json` **`Baseline comparison diffs=0`**. Canlı Studio Bulk Import & ekran görüntüleri `RuntimeVerificationPending` olarak korunur; R22/R23 başlatılmadı.
+
+---
+
+## 56. V0.5 R21.3 — Roblox Studio Asset Integration (`development/v0.5`, 2026-12-14)
+
+- **Aktif Şema & Güvenlik İzolasyonu:** `default.project.json`, aktif v7 `HUD/`, `V05GameRuntime.luau` ve `SchemaMigrations.SCHEMA_VERSION = 7` **dokunulmadan korundu** (`runtime_importers = 0`, `9/9` güvenlik bayrağı `false`, `Baseline comparison diffs = 0`). Bulut v7 yerine (`placeId: 87777069132474`) dokunulmadı; `main` (`7212bc7`) ve `v0.3-mechanics-baseline` (`24797e1`) korundu.
+- **Yöntem Seçimi & İş Akışı ([R21_3_STUDIO_ASSET_INTEGRATION.md](ui/R21_3_STUDIO_ASSET_INTEGRATION.md)):** 5 resmî Roblox yükleme yöntemi karşılaştırıldı; ilk 86 PNG için **Roblox Studio Asset Manager Bulk Import** birincil, ilerideki tekil güncellemeler için **Open Cloud Assets API v1 (`assetType: "Image"`)** ikincil yöntem olarak belirlendi.
+- **Tek Manifest Yaşam Döngüsü & Preflight Aracı (`e836e80`):**
+  - `assets/ui/manifest.json` (`version: "R21.3"`, `integrationState: "AssetUploadPending"`) `uploadedSha256`, `ownership`, `lastVerificationStatus`, `lastVerifiedAt` ve `uploadError` alanlarıyla genişletildi; `tools/process_ui_assets.py --manifest-only` PNG baytlarına dokunmadan manifest yeniler.
+  - `tools/ui_asset_sync.py` (`verify`, `stage-bulk-import`, `apply-ids`, `status`) oluşturuldu; 86 üretim PNG'si `errors=0` ile doğrulandı ve `assets/ui/.bulk_import_stage/` (`.gitignore` içinde) paketlendi.
+- **Çalışma Zamanı Bağlantısı & Güvenli Fallback (`8b58ba3`):**
+  - `v05_test_src/Client/CrownwoodUI/UploadedAssetIds.luau` (`{}` — `0` uydurma `rbxassetid://`) eklendi.
+  - `AssetRegistry.luau` otomatik `UploadedAssetIds` bağlama, `BindUploadedIds` bozuk/`0`/bilinmeyen/çift ID reddi, tekil `MarkLoadFailed`/`ClearLoadFailure` fallback izolasyonu ve 6 durumlu `ClassifyLifecycleState` ile güçlendirildi; `Components.luau` `applyNineSliceOverlay` `pcall` korumasına alındı.
+- **Ayrıştırılmış Durum (Dürüst Raporlama):**
+  - **Hazırlık:** **`86 / 86` Hazır (`PASS`)** · **Roblox Yüklemesi:** **`0 / 86` (`AssetUploadPending`)** · **ID Eşleştirme:** **`0 / 86`** · **Canlı Studio Doğrulaması:** **`NotRun` / `RuntimeVerificationPending`** (bağlı Studio oturumu `studios: []` ve `ROBLOX_API_KEY` yok).
+- **Doğrulama:** `src/` `101/101`, `tests/` `19/19`, `tools/` `3/3`, `v05_test_src/` `19/19` Luau derlemesi PASS; **18 offline Lune test paketi `1417/1417` PASS** (`r21_gui_system_tests` `62/62`); `IdleKingdoms_V05_MemoryTest.rbxlx` Rojo build `exit=0`; `tools/static_audit.py --compare r21_2_after.json` **`Baseline comparison diffs=0`**. R21.4, R22 ve R23 başlatılmadı.

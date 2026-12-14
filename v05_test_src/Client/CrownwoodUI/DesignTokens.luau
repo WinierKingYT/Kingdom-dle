@@ -78,6 +78,7 @@ DesignTokens.RARITIES = {
 		label = "Efsanevi",
 		shapeCue = "Altın Taç Filigranı",
 		frameAssetId = "rarity_legendary_gold",
+		crestAssetId = "rarity_legendary_crown_crest",
 		order = 5,
 	},
 	Mythic = {

@@ -365,6 +365,38 @@ function Components.CreateRarityCard(opts: {
 
 	applyNineSliceOverlay(card, rSpec.frameAssetId, 4)
 
+	-- R21.2: Non-stretching centered crest overlay (e.g. Legendary gold crown separated from 9-Slice frame)
+	if rSpec.crestAssetId then
+		local crestProps = AssetRegistry.GetImageProps(rSpec.crestAssetId)
+		if crestProps.hasUploadedAsset then
+			local crest = Instance.new("ImageLabel")
+			crest.Name = "RarityCrest_" .. rSpec.crestAssetId
+			crest.Size = UDim2.fromOffset(64, 32)
+			crest.AnchorPoint = Vector2.new(0.5, 0.78)
+			crest.Position = UDim2.new(0.5, 0, 0, 4)
+			crest.BackgroundTransparency = 1
+			crest.Image = crestProps.image
+			crest.ScaleType = Enum.ScaleType.Fit
+			crest.Active = false
+			crest.ZIndex = 6
+			crest.Parent = card
+		else
+			local pip = Instance.new("Frame")
+			pip.Name = "RarityCrestFallback"
+			pip.Size = UDim2.fromOffset(36, 5)
+			pip.AnchorPoint = Vector2.new(0.5, 0.5)
+			pip.Position = UDim2.new(0.5, 0, 0, 0)
+			pip.BackgroundColor3 = Theme.Color(rSpec.hex)
+			pip.BorderSizePixel = 0
+			pip.Active = false
+			pip.ZIndex = 6
+			pip.Parent = card
+			local pc = Instance.new("UICorner")
+			pc.CornerRadius = UDim.new(0, 3)
+			pc.Parent = pip
+		end
+	end
+
 	-- Non-color rarity crest pill at top-left
 	local rBadge = Instance.new("TextLabel")
 	rBadge.Size = UDim2.new(0.65, 0, 0, 16)

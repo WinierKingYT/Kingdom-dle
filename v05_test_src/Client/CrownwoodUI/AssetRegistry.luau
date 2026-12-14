@@ -66,8 +66,9 @@ AssetRegistry.ASSETS = {
 	rarity_uncommon_forest = entry("rarity_uncommon_forest", "RarityFrame", "assets/ui/rarity/rarity_uncommon_forest.png", 256, 256, true, { 36, 36, 220, 220 }),
 	rarity_rare_cobalt = entry("rarity_rare_cobalt", "RarityFrame", "assets/ui/rarity/rarity_rare_cobalt.png", 256, 256, true, { 36, 36, 220, 220 }),
 	rarity_epic_amethyst = entry("rarity_epic_amethyst", "RarityFrame", "assets/ui/rarity/rarity_epic_amethyst.png", 256, 256, true, { 36, 36, 220, 220 }),
-	rarity_legendary_gold = entry("rarity_legendary_gold", "RarityFrame", "assets/ui/rarity/rarity_legendary_gold.png", 256, 256, true, { 36, 36, 220, 220 }),
-	rarity_mythic_astral = entry("rarity_mythic_astral", "RarityFrame", "assets/ui/rarity/rarity_mythic_astral.png", 256, 256, true, { 36, 36, 220, 220 }),
+	rarity_legendary_gold = entry("rarity_legendary_gold", "RarityFrame", "assets/ui/rarity/rarity_legendary_gold.png", 256, 256, true, { 40, 40, 216, 216 }),
+	rarity_legendary_crown_crest = entry("rarity_legendary_crown_crest", "RarityCrest", "assets/ui/rarity/rarity_legendary_crown_crest.png", 128, 64, false),
+	rarity_mythic_astral = entry("rarity_mythic_astral", "RarityFrame", "assets/ui/rarity/rarity_mythic_astral.png", 256, 256, true, { 44, 44, 212, 212 }),
 
 	-- 4 Collection Stage Badges
 	stage_1_bronze = entry("stage_1_bronze", "StageBadge", "assets/ui/badges/stage_1_bronze.png", 128, 128, false),

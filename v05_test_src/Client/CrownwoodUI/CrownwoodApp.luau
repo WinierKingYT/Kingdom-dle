@@ -55,7 +55,7 @@ function CrownwoodApp.Mount(playerGui: Instance, dispatchRemote: RemoteFunction,
 
 	local function renderActiveWindow()
 		for _, child in ipairs(layers.MainWindows:GetChildren()) do
-			if child.Name == "ActiveMainWindow" then
+			if child.Name == "ActiveMainWindow" or child.Name == "WindowBackdrop" then
 				child:Destroy()
 			end
 		end
@@ -64,10 +64,20 @@ function CrownwoodApp.Mount(playerGui: Instance, dispatchRemote: RemoteFunction,
 			return
 		end
 
+		local backdrop = Instance.new("Frame")
+		backdrop.Name = "WindowBackdrop"
+		backdrop.Size = UDim2.fromScale(1, 1)
+		backdrop.BackgroundColor3 = Color3.fromRGB(16, 10, 6)
+		backdrop.BackgroundTransparency = 0.72
+		backdrop.BorderSizePixel = 0
+		backdrop.Active = false
+		backdrop.ZIndex = 0
+		backdrop.Parent = layers.MainWindows
+
 		local _, body = Components.CreatePanel({
 			name = "ActiveMainWindow",
 			material = "WalnutMain",
-			size = UDim2.fromOffset(660, 440),
+			size = UDim2.fromOffset(920, 580),
 			title = WINDOW_TITLES[winId] or winId,
 			closable = true,
 			onClose = function()

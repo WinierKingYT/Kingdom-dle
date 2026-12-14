@@ -1,16 +1,117 @@
 --!strict
 -- MainHudView.luau
--- R21 (§18–§19): Crownwood Persistent HUD, 6-Resource Bar (with cap, rate, fill, lock, overflow,
--- Food-0 speed penalty alert), Left Objectives/Queues rail, Right World Events/Raid/Minimap rail,
--- Bottom 5 Approved Main Tabs (Köy, İnşa, Ordu, Gelişim, Koleksiyon), and Contextual Dock.
+-- R21.4 Golden Slice: Breathable Front-Page Roblox Tycoon x Medieval Fantasy HUD.
+-- Zero empty side boxes: Top-Left Kingdom Crest + dynamic active-only task pills,
+-- Top-Center floating 3D resource capsules with oversized painted PNG icons,
+-- Right vertical quick-icon rail, and Bottom-Center chunky 3D 5-tab navigation dock.
 
 local CrownwoodUI = script.Parent.Parent
 local Tokens = require(CrownwoodUI:WaitForChild("DesignTokens"))
 local Theme = require(CrownwoodUI:WaitForChild("Theme"))
-local AssetRegistry = require(CrownwoodUI:WaitForChild("AssetRegistry"))
 local Components = require(CrownwoodUI:WaitForChild("Components"))
 
 local MainHudView = {}
+
+local function createQuickRailButton(opts: {
+	name: string,
+	label: string,
+	iconAssetId: string,
+	variant: string,
+	onClick: () -> (),
+	parent: Instance,
+}): (TextButton, TextLabel)
+	local v = Theme.BUTTON_VARIANTS[opts.variant] or Theme.BUTTON_VARIANTS.Secondary
+	local btn = Instance.new("TextButton")
+	btn.Name = opts.name
+	btn.Size = UDim2.fromOffset(62, 62)
+	btn.BackgroundTransparency = 1
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	btn.ZIndex = 6
+	btn.Parent = opts.parent
+
+	local lip = Instance.new("Frame")
+	lip.Size = UDim2.fromScale(1, 1)
+	lip.BackgroundColor3 = Theme.Color(v.lipHex)
+	lip.BorderSizePixel = 0
+	lip.Active = false
+	lip.ZIndex = 6
+	lip.Parent = btn
+	local lc = Instance.new("UICorner")
+	lc.CornerRadius = UDim.new(0, 14)
+	lc.Parent = lip
+	local ls = Instance.new("UIStroke")
+	ls.Color = Theme.Color(v.border)
+	ls.Thickness = 2.5
+	ls.Parent = lip
+
+	local face = Instance.new("Frame")
+	face.Size = UDim2.new(1, 0, 1, -4)
+	face.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	face.BorderSizePixel = 0
+	face.Active = false
+	face.ZIndex = 7
+	face.Parent = btn
+	local fc = Instance.new("UICorner")
+	fc.CornerRadius = UDim.new(0, 13)
+	fc.Parent = face
+	local fg = Instance.new("UIGradient")
+	fg.Rotation = 90
+	fg.Color = ColorSequence.new(Theme.Color(v.topHex), Theme.Color(v.botHex))
+	fg.Parent = face
+
+	local gloss = Instance.new("Frame")
+	gloss.Size = UDim2.new(1, -10, 0, 7)
+	gloss.Position = UDim2.fromOffset(5, 3)
+	gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	gloss.BackgroundTransparency = 0.72
+	gloss.BorderSizePixel = 0
+	gloss.Active = false
+	gloss.ZIndex = 8
+	gloss.Parent = face
+	local gc = Instance.new("UICorner")
+	gc.CornerRadius = UDim.new(0, 4)
+	gc.Parent = gloss
+
+	Components.CreateIconImage(face, opts.iconAssetId, UDim2.fromOffset(32, 32), UDim2.new(0.5, 0, 0, 6), 9, Vector2.new(0.5, 0))
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -4, 0, 16)
+	lbl.Position = UDim2.new(0, 2, 1, -18)
+	lbl.BackgroundTransparency = 1
+	lbl.FontFace = Components.GetFont("ExtraBold")
+	lbl.TextSize = 11
+	lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	lbl.Text = opts.label
+	lbl.Active = false
+	lbl.ZIndex = 9
+	lbl.Parent = face
+	Components.ApplyTextStroke(lbl, v.textStrokeHex, 1.6)
+
+	local badge = Instance.new("TextLabel")
+	badge.Name = "CountBadge"
+	badge.Size = UDim2.fromOffset(22, 22)
+	badge.Position = UDim2.new(1, -14, 0, -6)
+	badge.BackgroundColor3 = Theme.Color(Tokens.HEX.Crimson)
+	badge.FontFace = Components.GetFont("ExtraBold")
+	badge.TextSize = 11
+	badge.TextColor3 = Color3.fromRGB(255, 255, 255)
+	badge.Text = ""
+	badge.Visible = false
+	badge.Active = false
+	badge.ZIndex = 11
+	badge.Parent = btn
+	local bc = Instance.new("UICorner")
+	bc.CornerRadius = UDim.new(1, 0)
+	bc.Parent = badge
+	local bs = Instance.new("UIStroke")
+	bs.Color = Theme.Color("#4A0D0A")
+	bs.Thickness = 2
+	bs.Parent = badge
+
+	btn.Activated:Connect(opts.onClick)
+	return btn, badge
+end
 
 function MainHudView.Mount(
 	layers: { [string]: ScreenGui },
@@ -24,104 +125,164 @@ function MainHudView.Mount(
 	local nav = layers.Navigation
 	local contextual = layers.ContextualPanels
 
-	-- 1. TOP RESOURCE & STATUS BAR (§18–§19)
-	local topBar = Instance.new("Frame")
-	topBar.Name = "CrownwoodTopBar"
-	topBar.Size = UDim2.new(1, -24, 0, 58)
-	topBar.Position = UDim2.fromOffset(12, 8)
-	topBar.BackgroundColor3 = Theme.Color(Tokens.HEX.WalnutDark)
-	topBar.BorderSizePixel = 0
-	topBar.Parent = persistent
-	local tbc = Instance.new("UICorner")
-	tbc.CornerRadius = UDim.new(0, Tokens.RADIUS.Panel)
-	tbc.Parent = topBar
-	local tbs = Instance.new("UIStroke")
-	tbs.Color = Theme.Color(Tokens.HEX.AgedGold)
-	tbs.Thickness = Tokens.STROKE.Standard
-	tbs.Parent = topBar
+	-- 1. TOP-LEFT KINGDOM CREST PILL (Keep Lv, Merge, GS — compact & regal)
+	local kingdomPill = Instance.new("Frame")
+	kingdomPill.Name = "KingdomCrestPill"
+	kingdomPill.Size = UDim2.fromOffset(232, 58)
+	kingdomPill.Position = UDim2.fromOffset(16, 12)
+	kingdomPill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	kingdomPill.BorderSizePixel = 0
+	kingdomPill.ZIndex = 5
+	kingdomPill.Parent = persistent
+	local kpc = Instance.new("UICorner")
+	kpc.CornerRadius = UDim.new(0, 14)
+	kpc.Parent = kingdomPill
+	local kpg = Instance.new("UIGradient")
+	kpg.Rotation = 90
+	kpg.Color = ColorSequence.new(Theme.Color(Tokens.HEX.RoyalBlueBright), Theme.Color(Tokens.HEX.RoyalBlue))
+	kpg.Parent = kingdomPill
+	local kps = Instance.new("UIStroke")
+	kps.Color = Theme.Color(Tokens.HEX.AgedGoldBright)
+	kps.Thickness = 3
+	kps.Parent = kingdomPill
 
-	-- Kingdom badge (Keep Lv, Merge, GS)
-	local kingdomInfo = Instance.new("TextLabel")
-	kingdomInfo.Name = "KingdomSummary"
-	kingdomInfo.Size = UDim2.fromOffset(230, 44)
-	kingdomInfo.Position = UDim2.fromOffset(10, 7)
-	kingdomInfo.BackgroundColor3 = Theme.Color(Tokens.HEX.RoyalBlue)
-	kingdomInfo.Font = Enum.Font.Merriweather
-	kingdomInfo.TextSize = 13
-	kingdomInfo.TextColor3 = Theme.Color(Tokens.HEX.TextLight)
-	kingdomInfo.Text = "Kale Lv.1 | M0 | GS: 0"
-	kingdomInfo.Parent = topBar
-	local kic = Instance.new("UICorner")
-	kic.CornerRadius = UDim.new(0, 6)
-	kic.Parent = kingdomInfo
+	Components.CreateIconImage(kingdomPill, "bldg_keep", UDim2.fromOffset(44, 44), UDim2.fromOffset(8, 7), 7)
 
-	-- 6 Resource displays (Wood, Stone, Food, Gold, Iron, Shard)
+	local keepTitleLbl = Instance.new("TextLabel")
+	keepTitleLbl.Name = "KeepLevel"
+	keepTitleLbl.Size = UDim2.new(1, -64, 0, 24)
+	keepTitleLbl.Position = UDim2.fromOffset(58, 6)
+	keepTitleLbl.BackgroundTransparency = 1
+	keepTitleLbl.FontFace = Components.GetFont("ExtraBold")
+	keepTitleLbl.TextSize = 18
+	keepTitleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	keepTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	keepTitleLbl.Text = "Kale Lv.1"
+	keepTitleLbl.ZIndex = 7
+	keepTitleLbl.Parent = kingdomPill
+	Components.ApplyTextStroke(keepTitleLbl, "#112440", 2)
+
+	local keepSubLbl = Instance.new("TextLabel")
+	keepSubLbl.Name = "MergeAndGS"
+	keepSubLbl.Size = UDim2.new(1, -64, 0, 18)
+	keepSubLbl.Position = UDim2.fromOffset(58, 32)
+	keepSubLbl.BackgroundTransparency = 1
+	keepSubLbl.FontFace = Components.GetFont("Bold")
+	keepSubLbl.TextSize = 13
+	keepSubLbl.TextColor3 = Theme.Color(Tokens.HEX.AgedGoldBright)
+	keepSubLbl.TextXAlignment = Enum.TextXAlignment.Left
+	keepSubLbl.Text = "Merge M0  ·  GS 0"
+	keepSubLbl.ZIndex = 7
+	keepSubLbl.Parent = kingdomPill
+	Components.ApplyTextStroke(keepSubLbl, "#112440", 1.5)
+
+	-- Dynamic Compact Status Pills below Kingdom Crest (HIDDEN when idle — ZERO empty side boxes!)
+	local dynamicStack = Instance.new("Frame")
+	dynamicStack.Name = "ActiveStatusPills"
+	dynamicStack.Size = UDim2.fromOffset(232, 120)
+	dynamicStack.Position = UDim2.fromOffset(16, 78)
+	dynamicStack.BackgroundTransparency = 1
+	dynamicStack.Active = false
+	dynamicStack.Parent = persistent
+	local dsl = Instance.new("UIListLayout")
+	dsl.Padding = UDim.new(0, 6)
+	dsl.SortOrder = Enum.SortOrder.LayoutOrder
+	dsl.Parent = dynamicStack
+
+	local buildJobPill = Components.CreateIconPill({
+		name = "ActiveBuildPill",
+		iconAssetId = "unit_worker",
+		text = "İnşaat: 0",
+		bgHex = "#3B2212",
+		borderHex = Tokens.HEX.AgedGold,
+		textHex = "#FFFFFF",
+		textStrokeHex = "#1A0F08",
+		height = 30,
+		parent = dynamicStack,
+	})
+	buildJobPill.Visible = false
+
+	local raidAlertPill = Components.CreateIconPill({
+		name = "RaidAlertPill",
+		iconAssetId = "sys_boss",
+		text = "Raid Uyarısı",
+		bgHex = Tokens.HEX.Crimson,
+		borderHex = "#FFD95C",
+		textHex = "#FFFFFF",
+		textStrokeHex = "#4A0D0A",
+		height = 30,
+		parent = dynamicStack,
+	})
+	raidAlertPill.Visible = false
+
+	-- 2. TOP-CENTER FLOATING 3D RESOURCE CAPSULES (Oversized painted PNG icons!)
 	local resWidgets: { [string]: { valueLbl: TextLabel, subLbl: TextLabel, setFill: (number, string?) -> (), frame: Frame } } = {}
 	local resStrip = Instance.new("Frame")
-	resStrip.Name = "ResourceStrip"
-	resStrip.Size = UDim2.new(1, -470, 0, 46)
-	resStrip.Position = UDim2.fromOffset(248, 6)
+	resStrip.Name = "FloatingResourceStrip"
+	resStrip.Size = UDim2.fromOffset(884, 52)
+	resStrip.Position = UDim2.new(0.5, 56, 0, 14)
+	resStrip.AnchorPoint = Vector2.new(0.5, 0)
 	resStrip.BackgroundTransparency = 1
-	resStrip.Parent = topBar
+	resStrip.ClipsDescendants = false
+	resStrip.Parent = persistent
 	local rLayout = Instance.new("UIListLayout")
 	rLayout.FillDirection = Enum.FillDirection.Horizontal
-	rLayout.Padding = UDim.new(0, 6)
+	rLayout.Padding = UDim.new(0, 12)
+	rLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	rLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	rLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	rLayout.Parent = resStrip
 
-	for _, rDef in ipairs(Tokens.RESOURCES) do
+	for rIdx, rDef in ipairs(Tokens.RESOURCES) do
 		local cell = Instance.new("Frame")
 		cell.Name = "Res_" .. rDef.id
-		cell.Size = UDim2.fromOffset(128, 44)
-		cell.BackgroundColor3 = Theme.Color(Tokens.HEX.WalnutMid)
+		cell.LayoutOrder = rIdx
+		cell.Size = UDim2.fromOffset(136, 46)
+		cell.BackgroundColor3 = Theme.Color("#362012")
 		cell.BorderSizePixel = 0
+		cell.ClipsDescendants = false
+		cell.ZIndex = 5
 		cell.Parent = resStrip
 		local cc = Instance.new("UICorner")
-		cc.CornerRadius = UDim.new(0, 6)
+		cc.CornerRadius = UDim.new(0, 12)
 		cc.Parent = cell
 		local cs = Instance.new("UIStroke")
 		cs.Color = Theme.Color(rDef.hex)
-		cs.Thickness = 1.5
+		cs.Thickness = 2.5
 		cs.Parent = cell
 
-		local ip = AssetRegistry.GetImageProps(rDef.iconAssetId)
-		if ip.hasUploadedAsset then
-			local ic = Instance.new("ImageLabel")
-			ic.Size = UDim2.fromOffset(24, 24)
-			ic.Position = UDim2.fromOffset(4, 4)
-			ic.BackgroundTransparency = 1
-			ic.Image = ip.image
-			ic.ScaleType = Enum.ScaleType.Fit
-			ic.Active = false
-			ic.Parent = cell
-			AssetRegistry.WatchImageLoad(ic, rDef.iconAssetId)
-		end
+		-- Oversized painted PNG icon popping slightly over left edge
+		Components.CreateIconImage(cell, rDef.iconAssetId, UDim2.fromOffset(40, 40), UDim2.fromOffset(-8, 3), 8)
 
 		local valLbl = Instance.new("TextLabel")
-		valLbl.Size = UDim2.new(1, -34, 0, 18)
-		valLbl.Position = UDim2.fromOffset(30, 2)
+		valLbl.Size = UDim2.new(1, -38, 0, 20)
+		valLbl.Position = UDim2.fromOffset(34, 2)
 		valLbl.BackgroundTransparency = 1
-		valLbl.Font = Enum.Font.SourceSansBold
-		valLbl.TextSize = 13
-		valLbl.TextColor3 = Theme.Color(Tokens.HEX.TextLight)
+		valLbl.FontFace = Components.GetFont("ExtraBold")
+		valLbl.TextSize = 14
+		valLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
 		valLbl.TextXAlignment = Enum.TextXAlignment.Left
-		valLbl.Text = rDef.label .. ": 0"
+		valLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		valLbl.Text = "0"
+		valLbl.ZIndex = 7
 		valLbl.Parent = cell
+		Components.ApplyTextStroke(valLbl, "#1A0F08", 1.8)
 
 		local subLbl = Instance.new("TextLabel")
-		subLbl.Size = UDim2.new(1, -34, 0, 12)
-		subLbl.Position = UDim2.fromOffset(30, 19)
+		subLbl.Size = UDim2.new(1, -38, 0, 14)
+		subLbl.Position = UDim2.fromOffset(34, 20)
 		subLbl.BackgroundTransparency = 1
-		subLbl.Font = Enum.Font.SourceSansSemibold
-		subLbl.TextSize = 10
-		subLbl.TextColor3 = Theme.Color(Tokens.HEX.TextMuted)
+		subLbl.FontFace = Components.GetFont("Bold")
+		subLbl.TextSize = 11
+		subLbl.TextColor3 = Theme.Color("#A8F09C")
 		subLbl.TextXAlignment = Enum.TextXAlignment.Left
 		subLbl.Text = "+0/dk"
+		subLbl.ZIndex = 7
 		subLbl.Parent = cell
 
 		local _, setFill = Components.CreateProgressBar({
-			size = UDim2.new(1, -10, 0, 6),
-			position = UDim2.new(0, 5, 1, -9),
+			size = UDim2.new(1, -40, 0, 6),
+			position = UDim2.new(0, 34, 1, -9),
 			fillHex = rDef.hex,
 			parent = cell,
 		})
@@ -129,170 +290,152 @@ function MainHudView.Mount(
 		resWidgets[rDef.id] = { valueLbl = valLbl, subLbl = subLbl, setFill = setFill, frame = cell }
 	end
 
-	-- Quick right buttons on TopBar: Pending Chest, Market/Wheel, World Map, Settings
-	local quickStrip = Instance.new("Frame")
-	quickStrip.Size = UDim2.fromOffset(214, 42)
-	quickStrip.Position = UDim2.new(1, -222, 0, 8)
-	quickStrip.BackgroundTransparency = 1
-	quickStrip.Parent = topBar
-	local qLayout = Instance.new("UIListLayout")
-	qLayout.FillDirection = Enum.FillDirection.Horizontal
-	qLayout.Padding = UDim.new(0, 4)
-	qLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
-	qLayout.Parent = quickStrip
-
-	local pendingBtn = Components.CreateButton({
-		text = "Ödül (0)",
-		variant = "Primary",
-		size = UDim2.fromOffset(66, 36),
-		onClick = function() callbacks.onToggleWindow("Market", "Pending") end,
-		parent = quickStrip,
-	})
-	Components.CreateButton({
-		text = "Harita",
-		variant = "Tab",
-		size = UDim2.fromOffset(58, 36),
-		onClick = function() callbacks.onToggleWindow("WorldMap", nil) end,
-		parent = quickStrip,
-	})
-	Components.CreateButton({
-		text = "Pazar",
-		variant = "Secondary",
-		size = UDim2.fromOffset(52, 36),
-		onClick = function() callbacks.onToggleWindow("Market", "Market") end,
-		parent = quickStrip,
-	})
-	Components.CreateButton({
-		text = "⚙",
-		variant = "Secondary",
-		size = UDim2.fromOffset(30, 36),
-		onClick = function() callbacks.onToggleWindow("Settings", nil) end,
-		parent = quickStrip,
-	})
-
 	-- Food-0 penalty banner (hidden unless food == 0)
 	local foodWarn = Instance.new("TextLabel")
 	foodWarn.Name = "FoodPenaltyBanner"
-	foodWarn.Size = UDim2.fromOffset(340, 24)
-	foodWarn.Position = UDim2.new(0.5, -170, 0, 70)
+	foodWarn.Size = UDim2.fromOffset(380, 28)
+	foodWarn.Position = UDim2.new(0.5, 0, 0, 74)
+	foodWarn.AnchorPoint = Vector2.new(0.5, 0)
 	foodWarn.BackgroundColor3 = Theme.Color(Tokens.HEX.Danger)
-	foodWarn.Font = Enum.Font.SourceSansBold
-	foodWarn.TextSize = 12
-	foodWarn.TextColor3 = Theme.Color(Tokens.HEX.TextLight)
-	foodWarn.Text = "UYARI: Gıda 0 — İşçiler %25 yavaş (Gıda üretimi etkilenmez)"
+	foodWarn.FontFace = Components.GetFont("ExtraBold")
+	foodWarn.TextSize = 13
+	foodWarn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	foodWarn.Text = "Gıda 0 — İşçiler %25 yavaş (Gıda üretimi etkilenmez)"
 	foodWarn.Visible = false
+	foodWarn.ZIndex = 8
 	foodWarn.Parent = persistent
 	local fwc = Instance.new("UICorner")
-	fwc.CornerRadius = UDim.new(0, 4)
+	fwc.CornerRadius = UDim.new(0, 8)
 	fwc.Parent = foodWarn
+	local fws = Instance.new("UIStroke")
+	fws.Color = Theme.Color("#FFD95C")
+	fws.Thickness = 2
+	fws.Parent = foodWarn
 
-	-- 2. LEFT RAIL: Next Objective, Active Construction & Training Queues (§18)
-	local _, leftBody = Components.CreatePanel({
-		name = "LeftQueueRail",
-		material = "ForgedIron",
-		size = UDim2.fromOffset(230, 220),
-		position = UDim2.fromOffset(12, 82),
-		anchorPoint = Vector2.new(0, 0),
-		title = "Görev & Kuyruklar",
-		parent = persistent,
+	-- 3. RIGHT-SIDE VERTICAL QUICK ICON RAIL (Floating 3D icon buttons — zero bulky side panels!)
+	local quickRail = Instance.new("Frame")
+	quickRail.Name = "RightQuickIconRail"
+	quickRail.Size = UDim2.fromOffset(66, 424)
+	quickRail.Position = UDim2.new(1, -16, 0.5, 16)
+	quickRail.AnchorPoint = Vector2.new(1, 0.5)
+	quickRail.BackgroundTransparency = 1
+	quickRail.Active = false
+	quickRail.Parent = persistent
+	local ql = Instance.new("UIListLayout")
+	ql.FillDirection = Enum.FillDirection.Vertical
+	ql.Padding = UDim.new(0, 10)
+	ql.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	ql.SortOrder = Enum.SortOrder.LayoutOrder
+	ql.Parent = quickRail
+
+	local qBtn1, pendingBadge = createQuickRailButton({
+		name = "Quick_Pending",
+		label = "Ödül",
+		iconAssetId = "sys_pending_chest",
+		variant = "Primary",
+		onClick = function() callbacks.onToggleWindow("Market", "Pending") end,
+		parent = quickRail,
 	})
-	local leftInfo = Instance.new("TextLabel")
-	leftInfo.Size = UDim2.fromScale(1, 1)
-	leftInfo.BackgroundTransparency = 1
-	leftInfo.Font = Enum.Font.SourceSansSemibold
-	leftInfo.TextSize = 12
-	leftInfo.TextColor3 = Theme.Color(Tokens.HEX.TextLight)
-	leftInfo.TextXAlignment = Enum.TextXAlignment.Left
-	leftInfo.TextYAlignment = Enum.TextYAlignment.Top
-	leftInfo.TextWrapped = true
-	leftInfo.Text = "Sıradaki Hedef: Kale yükselt\nİnşaat: 0 aktif\nEğitim: 0 aktif"
-	leftInfo.Parent = leftBody
-
-	-- 3. RIGHT RAIL: World Events, Raid Warning & Quick Arena/Dungeon (§18)
-	local _, rightBody = Components.CreatePanel({
-		name = "RightEventsRail",
-		material = "ForgedIron",
-		size = UDim2.fromOffset(236, 220),
-		position = UDim2.new(1, -12, 0, 82),
-		anchorPoint = Vector2.new(1, 0),
-		title = "Dünya & Olaylar",
-		parent = persistent,
+	qBtn1.LayoutOrder = 1
+	local qBtn2 = createQuickRailButton({
+		name = "Quick_Daily",
+		label = "Günlük",
+		iconAssetId = "sys_daily",
+		variant = "Confirm",
+		onClick = function() callbacks.onToggleWindow("Meta", "Daily") end,
+		parent = quickRail,
 	})
-	local rightInfo = Instance.new("TextLabel")
-	rightInfo.Size = UDim2.new(1, 0, 0, 118)
-	rightInfo.BackgroundTransparency = 1
-	rightInfo.Font = Enum.Font.SourceSansSemibold
-	rightInfo.TextSize = 12
-	rightInfo.TextColor3 = Theme.Color(Tokens.HEX.TextLight)
-	rightInfo.TextXAlignment = Enum.TextXAlignment.Left
-	rightInfo.TextYAlignment = Enum.TextYAlignment.Top
-	rightInfo.TextWrapped = true
-	rightInfo.Text = "Boss: Bekleniyor\nKadim Hisar: Barış\nRaid: Tehdit Yok"
-	rightInfo.Parent = rightBody
-
-	Components.CreateButton({
-		text = "Zindan",
+	qBtn2.LayoutOrder = 2
+	local qBtn3 = createQuickRailButton({
+		name = "Quick_Market",
+		label = "Pazar",
+		iconAssetId = "sys_market",
 		variant = "Secondary",
-		size = UDim2.fromOffset(102, 30),
-		position = UDim2.new(0, 0, 1, -32),
-		onClick = function() callbacks.onToggleWindow("WorldMap", "Dungeon") end,
-		parent = rightBody,
+		onClick = function() callbacks.onToggleWindow("Market", "Market") end,
+		parent = quickRail,
 	})
-	Components.CreateButton({
-		text = "Arena",
+	qBtn3.LayoutOrder = 3
+	local qBtn4 = createQuickRailButton({
+		name = "Quick_Map",
+		label = "Harita",
+		iconAssetId = "sys_citadel",
 		variant = "Tab",
-		size = UDim2.fromOffset(102, 30),
-		position = UDim2.new(1, -102, 1, -32),
-		onClick = function() callbacks.onToggleWindow("Meta", "Arena") end,
-		parent = rightBody,
+		onClick = function() callbacks.onToggleWindow("WorldMap", "Map") end,
+		parent = quickRail,
 	})
+	qBtn4.LayoutOrder = 4
+	local qBtn5 = createQuickRailButton({
+		name = "Quick_Dungeon",
+		label = "Zindan",
+		iconAssetId = "sys_dungeon",
+		variant = "Danger",
+		onClick = function() callbacks.onToggleWindow("WorldMap", "Dungeon") end,
+		parent = quickRail,
+	})
+	qBtn5.LayoutOrder = 5
+	local qBtn6 = createQuickRailButton({
+		name = "Quick_Arena",
+		label = "Arena",
+		iconAssetId = "sys_arena",
+		variant = "Tab",
+		onClick = function() callbacks.onToggleWindow("Meta", "Arena") end,
+		parent = quickRail,
+	})
+	qBtn6.LayoutOrder = 6
 
-	-- 4. BOTTOM 5 APPROVED MAIN TABS (§18: Köy, İnşa, Ordu, Gelişim, Koleksiyon)
+	-- 4. BOTTOM-CENTER CHUNKY 3D 5-TAB NAVIGATION DOCK (§18: Köy, İnşa, Ordu, Gelişim, Koleksiyon)
 	local navBar = Instance.new("Frame")
 	navBar.Name = "BottomNavBar"
-	navBar.Size = UDim2.fromOffset(580, 56)
-	navBar.Position = UDim2.new(0.5, 0, 1, -12)
+	navBar.Size = UDim2.fromOffset(692, 76)
+	navBar.Position = UDim2.new(0.5, 0, 1, -14)
 	navBar.AnchorPoint = Vector2.new(0.5, 1)
-	navBar.BackgroundColor3 = Theme.Color(Tokens.HEX.WalnutDark)
+	navBar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	navBar.BorderSizePixel = 0
+	navBar.ZIndex = 5
 	navBar.Parent = nav
 	local nbc = Instance.new("UICorner")
-	nbc.CornerRadius = UDim.new(0, Tokens.RADIUS.Panel)
+	nbc.CornerRadius = UDim.new(0, 16)
 	nbc.Parent = navBar
+	local nbg = Instance.new("UIGradient")
+	nbg.Rotation = 90
+	nbg.Color = ColorSequence.new(Theme.Color(Tokens.HEX.WoodOuterTop), Theme.Color(Tokens.HEX.WoodOuterBot))
+	nbg.Parent = navBar
 	local nbs = Instance.new("UIStroke")
-	nbs.Color = Theme.Color(Tokens.HEX.AgedGold)
-	nbs.Thickness = Tokens.STROKE.Standard
+	nbs.Color = Theme.Color(Tokens.HEX.AgedGoldBright)
+	nbs.Thickness = 3
 	nbs.Parent = navBar
 
 	local navLayout = Instance.new("UIListLayout")
 	navLayout.FillDirection = Enum.FillDirection.Horizontal
-	navLayout.Padding = UDim.new(0, 8)
+	navLayout.Padding = UDim.new(0, 10)
 	navLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	navLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	navLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	navLayout.Parent = navBar
 
 	local tabButtons: { [string]: TextButton } = {}
-	for _, tabDef in ipairs(Tokens.MAIN_TABS) do
+	for tabIdx, tabDef in ipairs(Tokens.MAIN_TABS) do
 		local tb = Components.CreateButton({
 			name = "Tab_" .. tabDef.id,
 			text = tabDef.label,
 			variant = "Tab",
 			iconAssetId = tabDef.iconAssetId,
-			size = UDim2.fromOffset(106, 40),
+			size = UDim2.fromOffset(124, 56),
 			onClick = function()
 				callbacks.onToggleWindow(tabDef.id, nil)
 			end,
 			parent = navBar,
 		})
+		tb.LayoutOrder = tabIdx
 		tabButtons[tabDef.id] = tb
 	end
 
-	-- 5. CONTEXTUAL SELECTION DOCK (§18)
+	-- 5. CONTEXTUAL SELECTION DOCK (§18, hidden until selection)
 	local ctxPanel, ctxBody = Components.CreatePanel({
 		name = "ContextualDock",
 		material = "ParchmentInner",
-		size = UDim2.fromOffset(300, 108),
-		position = UDim2.new(0.5, 0, 1, -76),
+		size = UDim2.fromOffset(320, 108),
+		position = UDim2.new(0.5, 0, 1, -98),
 		anchorPoint = Vector2.new(0.5, 1),
 		parent = contextual,
 	})
@@ -300,12 +443,13 @@ function MainHudView.Mount(
 	local ctxLbl = Instance.new("TextLabel")
 	ctxLbl.Size = UDim2.new(1, -8, 0, 48)
 	ctxLbl.BackgroundTransparency = 1
-	ctxLbl.Font = Enum.Font.SourceSansBold
-	ctxLbl.TextSize = 13
+	ctxLbl.FontFace = Components.GetFont("Bold")
+	ctxLbl.TextSize = 14
 	ctxLbl.TextColor3 = Theme.Color(Tokens.HEX.TextDark)
 	ctxLbl.TextWrapped = true
 	ctxLbl.TextXAlignment = Enum.TextXAlignment.Left
 	ctxLbl.Text = ""
+	ctxLbl.ZIndex = 6
 	ctxLbl.Parent = ctxBody
 
 	local view = {}
@@ -314,7 +458,8 @@ function MainHudView.Mount(
 		local keepLv = tonumber(snap.keepLevel) or 1
 		local mergeCount = tonumber(snap.mergeCount) or 0
 		local totalGs = if type(snap.king) == "table" then (tonumber(snap.king.totalGearScore) or 0) else 0
-		kingdomInfo.Text = string.format("Kale Lv.%d | M%d | GS: %s", keepLv, mergeCount, Theme.FormatNumber(totalGs))
+		keepTitleLbl.Text = string.format("Kale Lv.%d", keepLv)
+		keepSubLbl.Text = string.format("Merge M%d  ·  GS %s", mergeCount, Theme.FormatNumber(totalGs))
 
 		local res = snap.resources or {}
 		local econ = snap.economy or {}
@@ -328,54 +473,52 @@ function MainHudView.Mount(
 				local cap = tonumber(caps[rDef.id]) or (if rDef.id == "Gold" then 4000 elseif rDef.id == "Shard" then 10000 else 800)
 				local ratio = if cap > 0 then math.clamp(val / cap, 0, 1) else 0
 				local locked = (rDef.id == "Iron" and mergeCount < 1 and not (econ.ironUnlocked == true))
-				w.valueLbl.Text = if locked then (rDef.label .. ": Kilitli") else string.format("%s/%s", Theme.FormatNumber(val), Theme.FormatNumber(cap))
-				w.subLbl.Text = if locked then "Merge 1 gerekir" elseif ratio >= 0.99 then "DEPO DOLU" else Theme.FormatRatePerMin(rates[rDef.id] or 0)
+				w.valueLbl.Text = if locked then "Kilitli" else string.format("%s/%s", Theme.FormatNumber(val), Theme.FormatNumber(cap))
+				w.subLbl.Text = if locked then "Merge 1" elseif ratio >= 0.99 then "DOLU" else Theme.FormatRatePerMin(rates[rDef.id] or 0)
+				w.subLbl.TextColor3 = Theme.Color(if locked then "#B8C4D0" elseif ratio >= 0.99 then "#FFD95C" else "#A8F09C")
 				w.setFill(if locked then 0 else ratio, nil)
 			end
 		end
 
 		local foodBal = tonumber(res.Food) or 0
-		foodWarn.Visible = (foodBal <= 0)
-		pendingBtn.Text = string.format("Ödül (%d)", tonumber(snap.pendingRewardCount) or 0)
+		foodWarn.Visible = (foodBal <= 0 and snap.resources ~= nil)
 
-		-- Left rail
+		local pendingCount = tonumber(snap.pendingRewardCount) or 0
+		pendingBadge.Visible = pendingCount > 0
+		pendingBadge.Text = tostring(pendingCount)
+
+		-- Show dynamic status pills ONLY when active work or raid exists
 		local cons = snap.construction or {}
 		local activeJobs = if type(cons.activeJobs) == "table" then #cons.activeJobs else 0
-		local vill = snap.village or {}
-		local trainingCount = tonumber(vill.activeTrainingCount) or 0
-		local nextGoal = if type(snap.progression) == "table" and snap.progression.nextGoalText then tostring(snap.progression.nextGoalText) else ("Kale Lv." .. tostring(keepLv + 1))
-		leftInfo.Text = string.format(
-			"Hedef: %s\nAlan: %dx%d\nAktif İnşaat: %d\nAktif Eğitim: %d\nRevizyon: #%d",
-			nextGoal,
-			tonumber(snap.plotSize) or 12,
-			tonumber(snap.plotSize) or 12,
-			activeJobs,
-			trainingCount,
-			tonumber(snap.saveRevision) or 0
-		)
-
-		-- Right rail
-		local def = snap.defense or {}
-		local we = snap.worldEvents or {}
-		local raidText = if def.activeRaidState then tostring(def.activeRaidState) else "Tehdit Yok"
-		local bossText = if we.bossActive then ("Aktif (" .. tostring(we.bossHp or 0) .. " HP)") else "Bekleniyor"
-		local citText = if we.citadelOwnerUserId then ("Sahip #" .. tostring(we.citadelOwnerUserId)) else "Tarafsız"
-		rightInfo.Text = string.format(
-			"Dünya Bossu: %s\nKadim Hisar: %s\nRaid: %s\nKral Bölgesi: %s",
-			bossText,
-			citText,
-			raidText,
-			tostring(snap.kingChunkId or "c_0_0")
-		)
-
-		-- Highlight active tab
-		local active = controller.state.openWindow
-		for id, btn in pairs(tabButtons) do
-			btn.BackgroundColor3 = Theme.Color(if active == id then Tokens.HEX.AgedGold else Tokens.HEX.RoyalBlue)
-			btn.TextColor3 = Theme.Color(if active == id then Tokens.HEX.TextDark else Tokens.HEX.TextLight)
+		buildJobPill.Visible = activeJobs > 0
+		local bTxt = buildJobPill:FindFirstChild("Text") :: TextLabel?
+		if bTxt then
+			bTxt.Text = string.format("Aktif İnşaat: %d", activeJobs)
 		end
 
-		-- Contextual selection dock
+		local def = snap.defense or {}
+		local raidActive = def.activeRaidState ~= nil and def.activeRaidState ~= "Güvenli" and def.activeRaidState ~= "Barış"
+		raidAlertPill.Visible = raidActive
+		local rTxt = raidAlertPill:FindFirstChild("Text") :: TextLabel?
+		if rTxt and raidActive then
+			rTxt.Text = "Raid: " .. tostring(def.activeRaidState)
+		end
+
+		-- Highlight active tab face in Gold vs Royal Blue
+		local active = controller.state.openWindow
+		for id, btn in pairs(tabButtons) do
+			local face = btn:FindFirstChild("Face")
+			local grad = if face then face:FindFirstChildOfClass("UIGradient") else nil
+			local lip = btn:FindFirstChild("BaseLip") :: Frame?
+			local v = if active == id then Theme.BUTTON_VARIANTS.Primary else Theme.BUTTON_VARIANTS.Tab
+			if grad then
+				grad.Color = ColorSequence.new(Theme.Color(v.topHex), Theme.Color(v.botHex))
+			end
+			if lip then
+				lip.BackgroundColor3 = Theme.Color(v.lipHex)
+			end
+		end
+
 		local ctx = controller.state.contextualTarget
 		ctxPanel.Visible = (ctx ~= nil)
 		if ctx then

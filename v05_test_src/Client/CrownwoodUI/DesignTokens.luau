@@ -1,80 +1,102 @@
 --!strict
 -- DesignTokens.luau
--- R21 Crownwood (Krallık El İşçiliği) centralized design tokens.
+-- R21.4 Crownwood Front-Page Hybrid Design Tokens (Bright Medieval Fantasy x Stylized Roblox Tycoon).
 -- Pure Luau module (offline testable in Lune VM as well as Roblox Client).
 
 local DesignTokens = {}
 
 DesignTokens.STYLE_NAME = "Crownwood — Krallık El İşçiliği"
-DesignTokens.VERSION = "R21-V1"
+DesignTokens.VERSION = "R21.4-V2"
 
--- Hex palette (canonical source of truth; converted to Color3 in Theme.luau)
+-- Vibrant high-contrast warm parchment + chunky chestnut wood + radiant gold palette
 DesignTokens.HEX = {
-	WalnutDark = "#30231D",
-	WalnutMid = "#463228",
-	WalnutLight = "#654632",
-	Parchment = "#E7D7B6",
-	ParchmentDark = "#CFC09C",
-	AgedGold = "#C5A05F",
-	AgedGoldBright = "#E2C27D",
-	ForgedIron = "#343B41",
-	ForgedIronLight = "#525C66",
-	RoyalBlue = "#34566A",
-	RoyalBlueBright = "#477591",
-	ForestGreen = "#526B43",
-	ForestGreenBright = "#6A8C56",
-	Crimson = "#A34A3F",
-	CrimsonBright = "#C45B4E",
-	Shadow = "#160F0C",
+	-- Wood & Window Frame
+	WalnutDark = "#3B2212",
+	WalnutMid = "#5E381F",
+	WalnutLight = "#8A5632",
+	WoodOuterTop = "#8A5632",
+	WoodOuterBot = "#4E2D17",
+	WoodOutline = "#221208",
 
-	TextLight = "#F5EBD8",
-	TextMuted = "#C7B8A0",
-	TextDark = "#2B1F19",
-	TextDarkMuted = "#5E4D3E",
+	-- Bright Warm Parchment Interior
+	Parchment = "#FAF2DF",
+	ParchmentDark = "#EADAB8",
+	ParchmentCard = "#FFFBF0",
+	ParchmentBorder = "#C9A875",
 
-	Success = "#5E9A54",
-	Warning = "#C98B36",
-	Danger = "#A34A3F",
-	Info = "#4F84A8",
+	-- Radiant Gold & Royal Accents
+	AgedGold = "#E5A324",
+	AgedGoldBright = "#FFD95C",
+	GoldLip = "#9E630B",
+	ForgedIron = "#4A545E",
+	ForgedIronLight = "#6E7B88",
+	RoyalBlue = "#2C6BB3",
+	RoyalBlueBright = "#4C98EB",
+	RoyalBlueLip = "#194075",
+	ForestGreen = "#38A336",
+	ForestGreenBright = "#62D65A",
+	ForestGreenLip = "#1D661C",
+	Crimson = "#D43831",
+	CrimsonBright = "#F5625A",
+	CrimsonLip = "#821A16",
+	Shadow = "#160D06",
+
+	-- High-Contrast Typography
+	TextLight = "#FFFFFF",
+	TextCream = "#FFF7E6",
+	TextMuted = "#D9CCBA",
+	TextDark = "#2B190E",
+	TextDarkMuted = "#6E5239",
+
+	-- Semantic
+	Success = "#45BD42",
+	Warning = "#F0A429",
+	Danger = "#E3423B",
+	Info = "#3E8EE0",
 }
 
--- 6 Rarities: color + distinct non-color shape/ornament cue (NO rainbow neon)
+-- 6 Vivid Rarities (distinct color + tint + non-color ornament cue)
 DesignTokens.RARITIES = {
 	Common = {
-		hex = "#8E959C",
-		accentHex = "#5A6168",
+		hex = "#8E9AA6",
+		accentHex = "#5A6570",
+		cardTintHex = "#F4F6F8",
 		label = "Sıradan",
 		shapeCue = "Perçinli Düz Demir",
 		frameAssetId = "rarity_common_iron",
 		order = 1,
 	},
 	Uncommon = {
-		hex = "#528C57",
-		accentHex = "#3A663E",
+		hex = "#42B84A",
+		accentHex = "#247A2B",
+		cardTintHex = "#EFFAF0",
 		label = "Sıra Dışı",
 		shapeCue = "Pahlı Yeşil Mine",
 		frameAssetId = "rarity_uncommon_forest",
 		order = 2,
 	},
 	Rare = {
-		hex = "#3B7CB8",
-		accentHex = "#285785",
+		hex = "#368CE6",
+		accentHex = "#1B5CA8",
+		cardTintHex = "#EDF5FF",
 		label = "Nadir",
 		shapeCue = "Çift Oluklu Kalkan",
 		frameAssetId = "rarity_rare_cobalt",
 		order = 3,
 	},
 	Epic = {
-		hex = "#8B54B8",
-		accentHex = "#5D3480",
+		hex = "#9E4CE0",
+		accentHex = "#63229C",
+		cardTintHex = "#F7EEFF",
 		label = "Destansı",
 		shapeCue = "Gotik Sivri Kemer",
 		frameAssetId = "rarity_epic_amethyst",
 		order = 4,
 	},
 	Legendary = {
-		hex = "#D4A64A",
-		accentHex = "#8C6825",
+		hex = "#F0AF24",
+		accentHex = "#A86808",
+		cardTintHex = "#FFF8E1",
 		label = "Efsanevi",
 		shapeCue = "Altın Taç Filigranı",
 		frameAssetId = "rarity_legendary_gold",
@@ -82,8 +104,9 @@ DesignTokens.RARITIES = {
 		order = 5,
 	},
 	Mythic = {
-		hex = "#3DA8A0",
-		accentHex = "#E0C070",
+		hex = "#1FC4B8",
+		accentHex = "#0E7A78",
+		cardTintHex = "#E8FDFB",
 		label = "Mitik",
 		shapeCue = "Ay-Taşı Yıldız Arması",
 		frameAssetId = "rarity_mythic_astral",
@@ -93,10 +116,10 @@ DesignTokens.RARITIES = {
 
 -- 4 Collection Stages (independent from Rarity!)
 DesignTokens.STAGES = {
-	[1] = { label = "Çağ I", badgeAssetId = "stage_1_bronze", hex = "#A87449" },
-	[2] = { label = "Çağ II", badgeAssetId = "stage_2_silver", hex = "#BFC6CE" },
-	[3] = { label = "Çağ III", badgeAssetId = "stage_3_gold", hex = "#D4A64A" },
-	[4] = { label = "Çağ IV", badgeAssetId = "stage_4_crown", hex = "#E8CE82" },
+	[1] = { label = "Çağ I", badgeAssetId = "stage_1_bronze", hex = "#C27D44" },
+	[2] = { label = "Çağ II", badgeAssetId = "stage_2_silver", hex = "#BFC8D1" },
+	[3] = { label = "Çağ III", badgeAssetId = "stage_3_gold", hex = "#F0B429" },
+	[4] = { label = "Çağ IV", badgeAssetId = "stage_4_crown", hex = "#FFE066" },
 }
 
 -- 4px Spacing System
@@ -108,25 +131,25 @@ DesignTokens.SPACE = {
 	XL = 24,
 }
 
--- Border & Corner Specs
+-- Border & Corner Specs (chunky front-page feel)
 DesignTokens.STROKE = {
 	Thin = 1.5,
-	Standard = 2,
-	Heavy = 3,
+	Standard = 2.5,
+	Heavy = 3.5,
 }
 
 DesignTokens.RADIUS = {
-	Badge = 4,
-	Button = 6,
-	Card = 6,
-	Panel = 8,
+	Badge = 6,
+	Button = 10,
+	Card = 12,
+	Panel = 14,
 }
 
--- Typography (Verified Roblox fonts with full Turkish UTF-8 glyph support)
+-- Typography (Verified Roblox BuilderSans/GothamBold — full Turkish ÇĞİÖŞÜçğıöşü support)
 DesignTokens.TEXT_SIZE = {
-	Title = 22,
-	Subtitle = 17,
-	CardTitle = 15,
+	Title = 24,
+	Subtitle = 18,
+	CardTitle = 16,
 	Body = 14,
 	Caption = 12,
 	Badge = 11,
@@ -134,11 +157,11 @@ DesignTokens.TEXT_SIZE = {
 
 -- Animation timings (seconds)
 DesignTokens.ANIM = {
-	Hover = 0.10,
-	Press = 0.06,
-	PanelOpen = 0.18,
-	TabSwitch = 0.14,
-	ProgressFill = 0.22,
+	Hover = 0.08,
+	Press = 0.05,
+	PanelOpen = 0.16,
+	TabSwitch = 0.12,
+	ProgressFill = 0.20,
 	WheelSpin = 2.40,
 }
 
@@ -175,12 +198,12 @@ DesignTokens.MAIN_TABS = {
 
 -- 6 Canonical V0.5 Resources (§19)
 DesignTokens.RESOURCES = {
-	{ id = "Wood", label = "Odun", iconAssetId = "res_wood", hex = "#9B6D43" },
-	{ id = "Stone", label = "Taş", iconAssetId = "res_stone", hex = "#9BA2AA" },
-	{ id = "Food", label = "Gıda", iconAssetId = "res_food", hex = "#D9B24C" },
-	{ id = "Gold", label = "Altın", iconAssetId = "res_gold", hex = "#E2BE58" },
-	{ id = "Iron", label = "Demir", iconAssetId = "res_iron", hex = "#7F94AD" },
-	{ id = "Shard", label = "Shard", iconAssetId = "res_shard", hex = "#9E6BD4" },
+	{ id = "Wood", label = "Odun", iconAssetId = "res_wood", hex = "#C27E3E" },
+	{ id = "Stone", label = "Taş", iconAssetId = "res_stone", hex = "#9BA8B5" },
+	{ id = "Food", label = "Gıda", iconAssetId = "res_food", hex = "#E8B738" },
+	{ id = "Gold", label = "Altın", iconAssetId = "res_gold", hex = "#FFD147" },
+	{ id = "Iron", label = "Demir", iconAssetId = "res_iron", hex = "#7FA1C4" },
+	{ id = "Shard", label = "Shard", iconAssetId = "res_shard", hex = "#B975F5" },
 }
 
 return DesignTokens

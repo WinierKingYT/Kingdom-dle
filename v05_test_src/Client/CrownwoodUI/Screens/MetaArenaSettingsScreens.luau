@@ -83,15 +83,18 @@ function MetaArenaSettingsScreens.RenderMetaOrArena(
 		local streak = tonumber(meta.dailyStreak) or 0
 		local currentDay = (streak % 7) + 1
 
-		-- R21.2: 7-Day Visual Reward Strip (Days 1–6 compact tiles + Day 7 Legendary grand tile)
+		-- R21.4 Golden Slice: Bright Front-Page 7-Day Visual Reward Strip (real Gold/Shard/Wheel PNG icons!)
 		local strip = Instance.new("Frame")
 		strip.Name = "DailyReward7DayStrip"
-		strip.Size = UDim2.new(1, 0, 0, 126)
+		strip.Size = UDim2.new(1, 0, 0, 198)
 		strip.BackgroundTransparency = 1
+		strip.ClipsDescendants = false
+		strip.ZIndex = 5
 		strip.Parent = content
 		local dLayout = Instance.new("UIListLayout")
 		dLayout.FillDirection = Enum.FillDirection.Horizontal
-		dLayout.Padding = UDim.new(0, 6)
+		dLayout.Padding = UDim.new(0, 10)
+		dLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 		dLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 		dLayout.Parent = strip
 
@@ -99,73 +102,143 @@ function MetaArenaSettingsScreens.RenderMetaOrArena(
 			local isGrand = (d.day == 7)
 			local isClaimed = (d.day < currentDay)
 			local isToday = (d.day == currentDay)
-			local tileW = if isGrand then 116 else 80
+			local tileW = if isGrand then 176 else 106
+			local tileH = if isGrand then 182 else 170
+
 			local tile = Instance.new("Frame")
 			tile.Name = "Day_" .. tostring(d.day)
-			tile.Size = UDim2.fromOffset(tileW, if isGrand then 118 else 108)
-			tile.BackgroundColor3 = Theme.Color(if isClaimed then Tokens.HEX.ForgedIron elseif isGrand then Tokens.HEX.RoyalBlue else Tokens.HEX.WalnutMid)
+			tile.Size = UDim2.fromOffset(tileW, tileH)
+			tile.BackgroundColor3 = Theme.Color(if isClaimed then "#E6EFE4" elseif isGrand then "#FFF6D6" elseif isToday then "#FFFDF4" else "#F5EBD6")
 			tile.BorderSizePixel = 0
+			tile.ClipsDescendants = false
+			tile.ZIndex = 6
 			tile.Parent = strip
 			local tc = Instance.new("UICorner")
-			tc.CornerRadius = UDim.new(0, 6)
+			tc.CornerRadius = UDim.new(0, 12)
 			tc.Parent = tile
 			local ts = Instance.new("UIStroke")
-			ts.Color = Theme.Color(if isToday then Tokens.HEX.AgedGoldBright elseif isGrand then Tokens.HEX.AgedGold elseif isClaimed then Tokens.HEX.ForestGreen else Tokens.HEX.WalnutLight)
-			ts.Thickness = if isToday or isGrand then 2.5 else 1.5
+			ts.Color = Theme.Color(if isToday then Tokens.HEX.AgedGold elseif isGrand then "#E59A1C" elseif isClaimed then Tokens.HEX.ForestGreen else Tokens.HEX.ParchmentBorder)
+			ts.Thickness = if isToday or isGrand then 3.5 else 2
 			ts.Parent = tile
 
+			-- Top Day Header Band
+			local hdr = Instance.new("Frame")
+			hdr.Size = UDim2.new(1, 0, 0, 28)
+			hdr.BackgroundColor3 = Theme.Color(if isClaimed then Tokens.HEX.ForestGreen elseif isGrand then Tokens.HEX.RoyalBlue elseif isToday then Tokens.HEX.AgedGold else Tokens.HEX.WalnutLight)
+			hdr.BorderSizePixel = 0
+			hdr.ZIndex = 7
+			hdr.Parent = tile
+			local hc = Instance.new("UICorner")
+			hc.CornerRadius = UDim.new(0, 10)
+			hc.Parent = hdr
+			local hFlat = Instance.new("Frame")
+			hFlat.Size = UDim2.new(1, 0, 0, 10)
+			hFlat.Position = UDim2.new(0, 0, 1, -10)
+			hFlat.BackgroundColor3 = hdr.BackgroundColor3
+			hFlat.BorderSizePixel = 0
+			hFlat.ZIndex = 7
+			hFlat.Parent = hdr
+
 			local dayLbl = Instance.new("TextLabel")
-			dayLbl.Size = UDim2.new(1, -6, 0, 20)
-			dayLbl.Position = UDim2.fromOffset(3, 4)
+			dayLbl.Size = UDim2.fromScale(1, 1)
 			dayLbl.BackgroundTransparency = 1
-			dayLbl.Font = Enum.Font.Merriweather
-			dayLbl.TextSize = 12
-			dayLbl.TextColor3 = Theme.Color(if isToday or isGrand then Tokens.HEX.AgedGoldBright else Tokens.HEX.TextLight)
-			dayLbl.Text = "Gün " .. tostring(d.day)
-			dayLbl.Parent = tile
+			dayLbl.FontFace = Components.GetFont("ExtraBold")
+			dayLbl.TextSize = 14
+			dayLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+			dayLbl.Text = "GÜN " .. tostring(d.day)
+			dayLbl.ZIndex = 8
+			dayLbl.Parent = hdr
+			Components.ApplyTextStroke(dayLbl, "#221208", 1.6)
 
-			local rewLbl = Instance.new("TextLabel")
-			rewLbl.Size = UDim2.new(1, -6, 0, 56)
-			rewLbl.Position = UDim2.fromOffset(3, 26)
-			rewLbl.BackgroundTransparency = 1
-			rewLbl.Font = Enum.Font.SourceSansBold
-			rewLbl.TextSize = 11
-			rewLbl.TextColor3 = Theme.Color(Tokens.HEX.TextLight)
-			rewLbl.TextWrapped = true
-			rewLbl.Text = if d.spins > 0
-				then string.format("%d Altın\n%d Shard\n+%d Çark", d.gold, d.shards, d.spins)
-				else string.format("%d Altın\n%d Shard", d.gold, d.shards)
-			rewLbl.Parent = tile
+			if isGrand then
+				Components.CreateIconImage(tile, "rarity_legendary_crown_crest", UDim2.fromOffset(72, 34), UDim2.new(0.5, 0, 0, 4), 10, Vector2.new(0.5, 0.75))
+			end
 
-			local stLbl = Instance.new("TextLabel")
-			stLbl.Size = UDim2.new(1, -6, 0, 18)
-			stLbl.Position = UDim2.new(0, 3, 1, -22)
-			stLbl.BackgroundTransparency = 1
-			stLbl.Font = Enum.Font.SourceSansBold
-			stLbl.TextSize = 10
-			stLbl.TextColor3 = Theme.Color(if isClaimed then Tokens.HEX.Success elseif isToday then Tokens.HEX.AgedGoldBright else Tokens.HEX.TextMuted)
-			stLbl.Text = if isClaimed then "Alındı" elseif isToday then "BUGÜN" else "Kilitli"
-			stLbl.Parent = tile
+			-- Painted Reward Icon + Amounts Stack
+			local rewStack = Instance.new("Frame")
+			rewStack.Size = UDim2.new(1, -12, 0, 96)
+			rewStack.Position = UDim2.fromOffset(6, 36)
+			rewStack.BackgroundTransparency = 1
+			rewStack.ZIndex = 7
+			rewStack.Parent = tile
+			local rl = Instance.new("UIListLayout")
+			rl.FillDirection = Enum.FillDirection.Vertical
+			rl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+			rl.VerticalAlignment = Enum.VerticalAlignment.Center
+			rl.Padding = UDim.new(0, 6)
+			rl.Parent = rewStack
+
+			Components.CreateIconPill({
+				iconAssetId = "res_gold",
+				text = tostring(d.gold),
+				bgHex = "#FFF2C2",
+				borderHex = "#E5A324",
+				height = 26,
+				parent = rewStack,
+				zIndex = 8,
+			})
+			Components.CreateIconPill({
+				iconAssetId = "res_shard",
+				text = tostring(d.shards),
+				bgHex = "#F3E5FF",
+				borderHex = "#9E4CE0",
+				height = 26,
+				parent = rewStack,
+				zIndex = 8,
+			})
+			if d.spins > 0 then
+				Components.CreateIconPill({
+					iconAssetId = "wheel_royal_frame",
+					text = "+1 Çark",
+					bgHex = "#DCEEFF",
+					borderHex = "#2C6BB3",
+					height = 26,
+					parent = rewStack,
+					zIndex = 8,
+				})
+			end
+
+			-- Bottom Status Pill
+			local stPill = Instance.new("TextLabel")
+			stPill.Size = UDim2.new(1, -16, 0, 24)
+			stPill.Position = UDim2.new(0, 8, 1, -32)
+			stPill.BackgroundColor3 = Theme.Color(if isClaimed then Tokens.HEX.ForestGreen elseif isToday then Tokens.HEX.AgedGold else "#D8C9AA")
+			stPill.FontFace = Components.GetFont("ExtraBold")
+			stPill.TextSize = 11
+			stPill.TextColor3 = if isClaimed or isToday then Color3.fromRGB(255, 255, 255) else Theme.Color(Tokens.HEX.TextDarkMuted)
+			stPill.Text = if isClaimed then "ALINDI" elseif isToday then "BUGÜN" else "KİLİTLİ"
+			stPill.ZIndex = 8
+			stPill.Parent = tile
+			local spc = Instance.new("UICorner")
+			spc.CornerRadius = UDim.new(0, 8)
+			spc.Parent = stPill
+			if isClaimed or isToday then
+				Components.ApplyTextStroke(stPill, "#1E1208", 1.4)
+			end
 		end
 
 		Components.CreateButton({
 			text = string.format("Gün %d Ödülünü Al", currentDay),
 			variant = "Confirm",
-			size = UDim2.fromOffset(176, 34),
-			position = UDim2.fromOffset(0, 134),
+			iconAssetId = "sys_daily",
+			size = UDim2.fromOffset(230, 44),
+			position = UDim2.new(0.5, -115, 0, 206),
 			onClick = function() callbacks.onDispatch("DailyReward", {}) end,
 			parent = content,
 		})
 
-		-- Concise Monument & Achievements card below
+		-- Bright Monument & Achievements Horizontal Legendary Card
 		local monCard = Components.CreateRarityCard({
 			title = "Kraliyet Anıtı & Başarımlar",
-			subtitle = string.format("Anıt Aşaması: %d / 3 (Merge'de korunur)  ·  Atlanan gün günlük seriyi sıfırlamaz.", tonumber(meta.monumentStage) or 0),
+			subtitle = string.format("Anıt Aşaması: %d / 3 (Merge'de korunur)  ·  Atlanan gün seriyi sıfırlamaz", tonumber(meta.monumentStage) or 0),
 			rarity = "Legendary",
-			size = UDim2.new(1, 0, 0, 76),
+			iconAssetId = "bldg_monument",
+			iconSize = 58,
+			layoutMode = "Horizontal",
+			size = UDim2.new(1, 0, 0, 114),
 			parent = content,
 		})
-		monCard.Position = UDim2.fromOffset(0, 178)
+		monCard.Position = UDim2.fromOffset(0, 274)
 	else
 		local rankBox = Instance.new("TextLabel")
 		rankBox.Size = UDim2.new(1, 0, 0, 120)

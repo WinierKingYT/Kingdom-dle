@@ -203,5 +203,23 @@ check(fs.isFile("assets/ui/screens/concept_a_crownwood.png")
 	and fs.isFile("assets/ui/screens/hud_mockup_crownwood_1080p.png"), "37_all_4_concept_mockups_exist")
 check(fs.isFile("assets/ui/preview_sheet.jpg") and fs.isFile("assets/ui/screens/r21_2_before_after_qc.png"), "38_r21_2_preview_and_before_after_qc_exist")
 
+-- 4. R21.4 Front-Page Hybrid Theme & Token contracts
+check(Tokens.VERSION == "R21.4-V2", "39_r21_4_design_tokens_version")
+local allRaritiesHaveTint = true
+for _, r in pairs(Tokens.RARITIES) do
+	if type(r.cardTintHex) ~= "string" or #r.cardTintHex ~= 7 then
+		allRaritiesHaveTint = false
+	end
+end
+check(allRaritiesHaveTint, "40_all_rarities_have_r21_4_card_tint_hex")
+
+local allBtnVariantsHave3D = true
+for _, v in pairs(Theme.BUTTON_VARIANTS) do
+	if type(v.topHex) ~= "string" or type(v.botHex) ~= "string" or type(v.lipHex) ~= "string" or type(v.textStrokeHex) ~= "string" then
+		allBtnVariantsHave3D = false
+	end
+end
+check(allBtnVariantsHave3D, "41_all_button_variants_have_r21_4_3d_bevel_tokens")
+
 print(string.format("R21_GUI_SYSTEM_TESTS: passed=%d failed=%d total=%d", passed, failed, passed + failed))
 assert(failed == 0, "R21_GUI_SYSTEM_TESTS had failures!")

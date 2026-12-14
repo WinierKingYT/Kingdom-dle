@@ -1,6 +1,6 @@
 --!strict
 -- Theme.luau
--- R21 Crownwood visual material helpers, Color3 converters, and Turkish number/time formatters.
+-- R21.4 Crownwood Front-Page Hybrid material presets, 3D button palettes, and Turkish formatters.
 -- Pure Luau safe (works in both Roblox Client and offline Lune VM tests).
 
 local Theme = {}
@@ -66,22 +66,134 @@ function Theme.FormatRatePerMin(rate: number?): string
 	return string.format("%s%.1f/dk", sign, v)
 end
 
--- Material presets for layered panels & buttons
+-- Material presets for crisp multi-layer Roblox UI panels (ZERO dark CanvasGroup UIGradient tinting!)
 Theme.MATERIALS = {
-	WalnutMain = { bg = "#30231D", bg2 = "#231914", border = "#C5A05F", text = "#F5EBD8", assetId = "panel_wood_main" },
-	ParchmentInner = { bg = "#E7D7B6", bg2 = "#CFC09C", border = "#654632", text = "#2B1F19", assetId = "panel_parchment_inner" },
-	ForgedIron = { bg = "#343B41", bg2 = "#262C31", border = "#525C66", text = "#F5EBD8", assetId = "panel_iron_dark" },
-	RoyalBanner = { bg = "#34566A", bg2 = "#253F4F", border = "#C5A05F", text = "#F5EBD8", assetId = "banner_header_royal" },
-	Tooltip = { bg = "#251B16", bg2 = "#1B1310", border = "#C5A05F", text = "#F5EBD8", assetId = "tooltip_frame" },
+	WalnutMain = {
+		bg = "#7A4C2C",
+		bg2 = "#4A2A15",
+		innerTop = "#FAF2DF",
+		innerBot = "#EFE0BE",
+		border = "#F5C556",
+		outline = "#221208",
+		text = "#2B190E",
+		assetId = "panel_wood_main",
+	},
+	ParchmentInner = {
+		bg = "#FFFBF0",
+		bg2 = "#F3E4C3",
+		innerTop = "#FFFBF0",
+		innerBot = "#F3E4C3",
+		border = "#C9A875",
+		outline = "#4A2A15",
+		text = "#2B190E",
+		assetId = "panel_parchment_inner",
+	},
+	ForgedIron = {
+		bg = "#4A545E",
+		bg2 = "#2F3740",
+		innerTop = "#3E4752",
+		innerBot = "#2D343C",
+		border = "#9AA8B6",
+		outline = "#181D22",
+		text = "#FFFFFF",
+		assetId = "panel_iron_dark",
+	},
+	RoyalBanner = {
+		bg = "#4B97E8",
+		bg2 = "#235A9E",
+		innerTop = "#4B97E8",
+		innerBot = "#235A9E",
+		border = "#FFD95C",
+		outline = "#12294A",
+		text = "#FFFFFF",
+		assetId = "banner_header_royal",
+	},
+	Tooltip = {
+		bg = "#382417",
+		bg2 = "#24160D",
+		innerTop = "#382417",
+		innerBot = "#24160D",
+		border = "#F5C556",
+		outline = "#160D06",
+		text = "#FFF7E6",
+		assetId = "tooltip_frame",
+	},
 }
 
+-- 3D Tactile Front-Page Glossy Button Variants (topHex/botHex face + lipHex 3D bottom lip + crisp dark textStrokeHex)
 Theme.BUTTON_VARIANTS = {
-	Primary = { bg = "#C5A05F", hover = "#E2C27D", pressed = "#9C7B42", border = "#30231D", text = "#2B1F19", assetId = "btn_primary_gold" },
-	Secondary = { bg = "#654632", hover = "#7D5840", pressed = "#4D3424", border = "#C5A05F", text = "#F5EBD8", assetId = "btn_secondary_wood" },
-	Confirm = { bg = "#526B43", hover = "#6A8C56", pressed = "#3E5232", border = "#C5A05F", text = "#F5EBD8", assetId = "btn_confirm_green" },
-	Danger = { bg = "#A34A3F", hover = "#C45B4E", pressed = "#7D362E", border = "#E7D7B6", text = "#F5EBD8", assetId = "btn_danger_crimson" },
-	Locked = { bg = "#343B41", hover = "#343B41", pressed = "#343B41", border = "#525C66", text = "#9BA2AA", assetId = "btn_locked_iron" },
-	Tab = { bg = "#34566A", hover = "#477591", pressed = "#253F4F", border = "#C5A05F", text = "#F5EBD8", assetId = "btn_tab_banner" },
+	Primary = {
+		bg = "#F2B632",
+		topHex = "#FFE066",
+		botHex = "#E59A1C",
+		lipHex = "#9E5D08",
+		hover = "#FFE98A",
+		pressed = "#D48814",
+		border = "#3B2208",
+		text = "#FFFFFF",
+		textStrokeHex = "#4A2600",
+		assetId = "btn_primary_gold",
+	},
+	Secondary = {
+		bg = "#A66D3C",
+		topHex = "#C2844E",
+		botHex = "#8C5629",
+		lipHex = "#573214",
+		hover = "#D4965E",
+		pressed = "#75451E",
+		border = "#2E1808",
+		text = "#FFF7E6",
+		textStrokeHex = "#2E1808",
+		assetId = "btn_secondary_wood",
+	},
+	Confirm = {
+		bg = "#44B840",
+		topHex = "#6CE060",
+		botHex = "#349E32",
+		lipHex = "#1C661B",
+		hover = "#80EC75",
+		pressed = "#2B8729",
+		border = "#113B10",
+		text = "#FFFFFF",
+		textStrokeHex = "#0F3D0E",
+		assetId = "btn_confirm_green",
+	},
+	Danger = {
+		bg = "#E0443D",
+		topHex = "#FA6E66",
+		botHex = "#C9302A",
+		lipHex = "#7D1814",
+		hover = "#FF8680",
+		pressed = "#AD2520",
+		border = "#4A0D0A",
+		text = "#FFFFFF",
+		textStrokeHex = "#4A0D0A",
+		assetId = "btn_danger_crimson",
+	},
+	Locked = {
+		bg = "#6C7680",
+		topHex = "#828D99",
+		botHex = "#5C656E",
+		lipHex = "#394047",
+		hover = "#828D99",
+		pressed = "#5C656E",
+		border = "#24292E",
+		text = "#DCE3EA",
+		textStrokeHex = "#24292E",
+		assetId = "btn_locked_iron",
+	},
+	Tab = {
+		bg = "#367ED1",
+		topHex = "#57A5F5",
+		botHex = "#2764B5",
+		lipHex = "#173F78",
+		hover = "#70B6FF",
+		pressed = "#1F5296",
+		border = "#0F294D",
+		text = "#FFFFFF",
+		textStrokeHex = "#0F294D",
+		assetId = "btn_tab_banner",
+	},
 }
 
 return Theme

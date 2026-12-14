@@ -19,18 +19,25 @@ local function applyNineSliceOverlay(parent: GuiObject, assetId: string, zIndex:
 		return nil
 	end
 	local img = Instance.new("ImageLabel")
-	img.Name = "LayeredArt_" .. assetId
-	img.Size = UDim2.fromScale(1, 1)
-	img.BackgroundTransparency = 1
-	img.Image = props.image
-	img.ScaleType = props.scaleType
-	if props.sliceCenter then
-		img.SliceCenter = props.sliceCenter
-		img.SliceScale = props.sliceScale or 1
+	local ok, err = pcall(function()
+		img.Name = "LayeredArt_" .. assetId
+		img.Size = UDim2.fromScale(1, 1)
+		img.BackgroundTransparency = 1
+		img.Image = props.image
+		img.ScaleType = props.scaleType
+		if props.sliceCenter then
+			img.SliceCenter = props.sliceCenter
+			img.SliceScale = props.sliceScale or 1
+		end
+		img.Active = false -- §16: Decorative ImageLabels NEVER block clicks!
+		img.ZIndex = zIndex
+		img.Parent = parent
+	end)
+	if not ok then
+		img:Destroy()
+		AssetRegistry.MarkLoadFailed(assetId, tostring(err))
+		return nil
 	end
-	img.Active = false -- §16: Decorative ImageLabels NEVER block clicks!
-	img.ZIndex = zIndex
-	img.Parent = parent
 	return img
 end
 

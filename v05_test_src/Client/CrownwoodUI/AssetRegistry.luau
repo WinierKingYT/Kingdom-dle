@@ -150,26 +150,110 @@ AssetRegistry.ASSETS = {
 	portrait_unit_ranged = entry("portrait_unit_ranged", "Portrait", "assets/ui/portraits/portrait_unit_ranged.png", 256, 256, false),
 }
 
+local failedLoadReasons: { [string]: string } = {}
+
+local function isValidRobloxAssetId(rbxId: any): boolean
+	return type(rbxId) == "string" and string.match(rbxId, "^rbxassetid://[1-9]%d*$") ~= nil
+end
+
 function AssetRegistry.Get(assetId: string): AssetEntry?
 	return AssetRegistry.ASSETS[assetId]
 end
 
-function AssetRegistry.HasUploadedAsset(assetId: string): boolean
-	local a = AssetRegistry.ASSETS[assetId]
-	return a ~= nil and type(a.robloxAssetId) == "string" and a.robloxAssetId ~= ""
+function AssetRegistry.MarkLoadFailed(assetId: string, reason: string?)
+	if AssetRegistry.ASSETS[assetId] ~= nil then
+		failedLoadReasons[assetId] = if type(reason) == "string" and reason ~= "" then reason else "LoadFailed"
+	end
 end
 
-function AssetRegistry.BindUploadedIds(idMap: { [string]: string }): number
+function AssetRegistry.ClearLoadFailure(assetId: string)
+	failedLoadReasons[assetId] = nil
+end
+
+function AssetRegistry.GetLoadFailure(assetId: string): string?
+	return failedLoadReasons[assetId]
+end
+
+function AssetRegistry.HasUploadedAsset(assetId: string): boolean
+	local a = AssetRegistry.ASSETS[assetId]
+	if not a or failedLoadReasons[assetId] ~= nil then
+		return false
+	end
+	return isValidRobloxAssetId(a.robloxAssetId)
+end
+
+function AssetRegistry.BindUploadedIds(idMap: { [string]: string }): (number, { rejected: { string }, duplicates: { string } })
 	local bound = 0
+	local rejected: { string } = {}
+	local duplicates: { string } = {}
+	local usedBy: { [string]: string } = {}
+
+	for existingKey, existingEntry in pairs(AssetRegistry.ASSETS) do
+		if isValidRobloxAssetId(existingEntry.robloxAssetId) then
+			usedBy[existingEntry.robloxAssetId] = existingKey
+		end
+	end
+
 	for k, rbxId in pairs(idMap) do
 		local a = AssetRegistry.ASSETS[k]
-		if a and type(rbxId) == "string" and string.match(rbxId, "^rbxassetid://%d+$") then
+		if not a then
+			table.insert(rejected, "UnknownKey:" .. tostring(k))
+		elseif not isValidRobloxAssetId(rbxId) then
+			table.insert(rejected, "InvalidId:" .. tostring(k) .. "=" .. tostring(rbxId))
+		elseif usedBy[rbxId] ~= nil and usedBy[rbxId] ~= k then
+			table.insert(duplicates, "DuplicateId:" .. tostring(k) .. "=" .. tostring(rbxId) .. ":ownedBy:" .. usedBy[rbxId])
+		else
+			if isValidRobloxAssetId(a.robloxAssetId) and usedBy[a.robloxAssetId] == k then
+				usedBy[a.robloxAssetId] = nil
+			end
 			a.robloxAssetId = rbxId
 			a.uploadStatus = "UploadedToRoblox"
+			failedLoadReasons[k] = nil
+			usedBy[rbxId] = k
 			bound += 1
 		end
 	end
-	return bound
+
+	return bound, { rejected = rejected, duplicates = duplicates }
+end
+
+function AssetRegistry.UnbindAsset(assetId: string)
+	local a = AssetRegistry.ASSETS[assetId]
+	if a then
+		a.robloxAssetId = ""
+		a.uploadStatus = "LocalSourceReady_NotUploadedToRoblox"
+		failedLoadReasons[assetId] = nil
+	end
+end
+
+function AssetRegistry.ClassifyLifecycleState(item: { [string]: any }, currentDiskSha256: string?): string
+	local rbxId = tostring(item.robloxAssetId or "")
+	local status = tostring(item.uploadStatus or "")
+	local uploadedSha = tostring(item.uploadedSha256 or "")
+	local sha = tostring(currentDiskSha256 or item.sha256 or "")
+
+	if status == "UploadFailed" then
+		return "UploadFailed"
+	end
+	if rbxId ~= "" and not isValidRobloxAssetId(rbxId) then
+		return "InvalidMapping"
+	end
+	if rbxId == "" then
+		if status == "UploadedToRoblox" or status == "PendingModeration" then
+			return "InvalidMapping"
+		end
+		return "NotUploaded"
+	end
+	if status == "PendingModeration" then
+		return "PendingModeration"
+	end
+	if uploadedSha ~= "" and sha ~= "" and uploadedSha ~= sha then
+		return "LocalFileChanged"
+	end
+	if uploadedSha == "" then
+		return "InvalidMapping"
+	end
+	return "UploadedUnchanged"
 end
 
 function AssetRegistry.CountAll(): number
@@ -182,8 +266,12 @@ end
 
 function AssetRegistry.GetImageProps(assetId: string): { [string]: any }
 	local a = AssetRegistry.ASSETS[assetId]
-	if not a or a.robloxAssetId == "" then
-		return { hasUploadedAsset = false, image = "" }
+	if not a or not isValidRobloxAssetId(a.robloxAssetId) or failedLoadReasons[assetId] ~= nil then
+		return {
+			hasUploadedAsset = false,
+			image = "",
+			fallbackReason = failedLoadReasons[assetId],
+		}
 	end
 	local props: { [string]: any } = {
 		hasUploadedAsset = true,
@@ -199,6 +287,20 @@ function AssetRegistry.GetImageProps(assetId: string): { [string]: any }
 		props.scaleType = if Enum ~= nil then Enum.ScaleType.Fit else "Fit"
 	end
 	return props
+end
+
+-- Auto-bind UploadedAssetIds.luau in Roblox runtime (no-op while empty / AssetUploadPending)
+if script ~= nil and script.Parent ~= nil then
+	local ok, uploadedMap = pcall(function()
+		local mod = script.Parent:FindFirstChild("UploadedAssetIds")
+		if mod and mod:IsA("ModuleScript") then
+			return require(mod)
+		end
+		return nil
+	end)
+	if ok and type(uploadedMap) == "table" then
+		AssetRegistry.BindUploadedIds(uploadedMap)
+	end
 end
 
 return AssetRegistry

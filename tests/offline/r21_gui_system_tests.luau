@@ -12,6 +12,7 @@ local CrownwoodRoot = "../../v05_test_src/Client/CrownwoodUI/"
 local Tokens = require(CrownwoodRoot .. "DesignTokens")
 local Theme = require(CrownwoodRoot .. "Theme")
 local AssetRegistry = require(CrownwoodRoot .. "AssetRegistry")
+local UploadedAssetIds = require(CrownwoodRoot .. "UploadedAssetIds")
 local ScreenStateController = require(CrownwoodRoot .. "ScreenStateController")
 
 local passed = 0
@@ -103,9 +104,59 @@ end
 check(registryMatchesManifest, "19_asset_registry_matches_manifest_1_to_1")
 check(AssetRegistry.CountAll() == #manifest.assets, "20_asset_registry_count_matches_manifest")
 
--- BindUploadedIds accepts valid rbxassetid:// and rejects invalid strings
-local boundInvalid = AssetRegistry.BindUploadedIds({ panel_wood_main = "not_a_real_id" })
-check(boundInvalid == 0 and not AssetRegistry.HasUploadedAsset("panel_wood_main"), "21_bind_rejects_invalid_asset_id")
+-- BindUploadedIds accepts valid rbxassetid:// and rejects invalid strings, 0, unknown keys, and duplicate IDs
+local boundInvalid, invalidReport = AssetRegistry.BindUploadedIds({
+	panel_wood_main = "not_a_real_id",
+	btn_primary_gold = "rbxassetid://0",
+	nonexistent_key = "rbxassetid://1234567",
+})
+check(boundInvalid == 0 and #invalidReport.rejected == 3 and not AssetRegistry.HasUploadedAsset("panel_wood_main"), "21_bind_rejects_invalid_zero_and_unknown_ids")
+
+local boundValid, validReport = AssetRegistry.BindUploadedIds({
+	panel_wood_main = "rbxassetid://91000001",
+	btn_primary_gold = "rbxassetid://91000002",
+})
+check(boundValid == 2 and #validReport.rejected == 0 and #validReport.duplicates == 0, "21b_bind_accepts_distinct_valid_ids")
+check(AssetRegistry.HasUploadedAsset("panel_wood_main") and AssetRegistry.GetImageProps("panel_wood_main").image == "rbxassetid://91000001", "21c_bound_asset_exposes_image_props")
+
+local boundDup, dupReport = AssetRegistry.BindUploadedIds({
+	panel_iron_dark = "rbxassetid://91000001",
+})
+check(boundDup == 0 and #dupReport.duplicates == 1 and not AssetRegistry.HasUploadedAsset("panel_iron_dark"), "21d_bind_rejects_duplicate_roblox_id_across_keys")
+
+-- Partial runtime failure fallback: only failed asset falls back; other bound assets stay active
+AssetRegistry.MarkLoadFailed("panel_wood_main", "PermissionDenied")
+check(not AssetRegistry.HasUploadedAsset("panel_wood_main") and AssetRegistry.GetImageProps("panel_wood_main").hasUploadedAsset == false, "21e_failed_asset_falls_back_safely")
+check(AssetRegistry.HasUploadedAsset("btn_primary_gold") and AssetRegistry.GetImageProps("btn_primary_gold").hasUploadedAsset == true, "21f_other_bound_assets_unaffected_by_single_failure")
+AssetRegistry.ClearLoadFailure("panel_wood_main")
+check(AssetRegistry.HasUploadedAsset("panel_wood_main") == true, "21g_clear_load_failure_restores_asset")
+AssetRegistry.UnbindAsset("panel_wood_main")
+AssetRegistry.UnbindAsset("btn_primary_gold")
+check(not AssetRegistry.HasUploadedAsset("panel_wood_main") and not AssetRegistry.HasUploadedAsset("btn_primary_gold"), "21h_unbind_resets_test_state_cleanly")
+
+-- R21.3 manifest lifecycle fields & UploadedAssetIds honest empty state
+check(manifest.integrationState == "AssetUploadPending", "21i_manifest_integration_state_is_asset_upload_pending")
+local uploadedIdCount = 0
+for _ in pairs(UploadedAssetIds) do
+	uploadedIdCount += 1
+end
+check(uploadedIdCount == 0, "21j_uploaded_asset_ids_module_empty_while_pending")
+
+local allLifecycleFieldsPresent = true
+for _, item in ipairs(manifest.assets) do
+	if item.uploadedSha256 == nil or item.ownership == nil or item.lastVerificationStatus == nil or item.lastVerifiedAt == nil then
+		allLifecycleFieldsPresent = false
+	end
+end
+check(allLifecycleFieldsPresent, "21k_all_86_manifest_entries_have_r21_3_lifecycle_fields")
+
+-- 6-state lifecycle classification contract
+check(AssetRegistry.ClassifyLifecycleState({ robloxAssetId = "", uploadStatus = "LocalSourceReady_NotUploadedToRoblox", sha256 = "aaa", uploadedSha256 = "" }) == "NotUploaded", "21l_state_not_uploaded")
+check(AssetRegistry.ClassifyLifecycleState({ robloxAssetId = "rbxassetid://12345", uploadStatus = "UploadedToRoblox", sha256 = "aaa", uploadedSha256 = "aaa" }) == "UploadedUnchanged", "21m_state_uploaded_unchanged")
+check(AssetRegistry.ClassifyLifecycleState({ robloxAssetId = "rbxassetid://12345", uploadStatus = "UploadedToRoblox", sha256 = "bbb", uploadedSha256 = "aaa" }) == "LocalFileChanged", "21n_state_local_file_changed")
+check(AssetRegistry.ClassifyLifecycleState({ robloxAssetId = "", uploadStatus = "UploadFailed", sha256 = "aaa", uploadedSha256 = "" }) == "UploadFailed", "21o_state_upload_failed")
+check(AssetRegistry.ClassifyLifecycleState({ robloxAssetId = "rbxassetid://12345", uploadStatus = "PendingModeration", sha256 = "aaa", uploadedSha256 = "aaa" }) == "PendingModeration", "21p_state_pending_moderation")
+check(AssetRegistry.ClassifyLifecycleState({ robloxAssetId = "rbxassetid://0", uploadStatus = "UploadedToRoblox", sha256 = "aaa", uploadedSha256 = "aaa" }) == "InvalidMapping", "21q_state_invalid_mapping")
 
 -- 3. ScreenStateController: desktop scaling, modal blocking, pending debounce, dirty skip
 local ctrl = ScreenStateController.Create()

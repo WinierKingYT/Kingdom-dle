@@ -38,6 +38,7 @@ local function applyNineSliceOverlay(parent: GuiObject, assetId: string, zIndex:
 		AssetRegistry.MarkLoadFailed(assetId, tostring(err))
 		return nil
 	end
+	AssetRegistry.WatchImageLoad(img, assetId)
 	return img
 end
 
@@ -234,6 +235,7 @@ function Components.CreateButton(opts: {
 			ic.Active = false
 			ic.ZIndex = 5
 			ic.Parent = btn
+			AssetRegistry.WatchImageLoad(ic, opts.iconAssetId)
 		end
 	end
 
@@ -374,20 +376,10 @@ function Components.CreateRarityCard(opts: {
 
 	-- R21.2: Non-stretching centered crest overlay (e.g. Legendary gold crown separated from 9-Slice frame)
 	if rSpec.crestAssetId then
-		local crestProps = AssetRegistry.GetImageProps(rSpec.crestAssetId)
-		if crestProps.hasUploadedAsset then
-			local crest = Instance.new("ImageLabel")
-			crest.Name = "RarityCrest_" .. rSpec.crestAssetId
-			crest.Size = UDim2.fromOffset(64, 32)
-			crest.AnchorPoint = Vector2.new(0.5, 0.78)
-			crest.Position = UDim2.new(0.5, 0, 0, 4)
-			crest.BackgroundTransparency = 1
-			crest.Image = crestProps.image
-			crest.ScaleType = Enum.ScaleType.Fit
-			crest.Active = false
-			crest.ZIndex = 6
-			crest.Parent = card
-		else
+		local function mountCrestFallback()
+			if card.Parent == nil or card:FindFirstChild("RarityCrestFallback") then
+				return
+			end
 			local pip = Instance.new("Frame")
 			pip.Name = "RarityCrestFallback"
 			pip.Size = UDim2.fromOffset(36, 5)
@@ -401,6 +393,24 @@ function Components.CreateRarityCard(opts: {
 			local pc = Instance.new("UICorner")
 			pc.CornerRadius = UDim.new(0, 3)
 			pc.Parent = pip
+		end
+
+		local crestProps = AssetRegistry.GetImageProps(rSpec.crestAssetId)
+		if crestProps.hasUploadedAsset then
+			local crest = Instance.new("ImageLabel")
+			crest.Name = "RarityCrest_" .. rSpec.crestAssetId
+			crest.Size = UDim2.fromOffset(64, 32)
+			crest.AnchorPoint = Vector2.new(0.5, 0.78)
+			crest.Position = UDim2.new(0.5, 0, 0, 4)
+			crest.BackgroundTransparency = 1
+			crest.Image = crestProps.image
+			crest.ScaleType = Enum.ScaleType.Fit
+			crest.Active = false
+			crest.ZIndex = 6
+			crest.Parent = card
+			AssetRegistry.WatchImageLoad(crest, rSpec.crestAssetId, mountCrestFallback)
+		else
+			mountCrestFallback()
 		end
 	end
 

@@ -53,12 +53,13 @@ check(Theme.FormatRatePerMin(24) == "+24/dk", "11_format_rate_per_min")
 check(fs.isFile("assets/ui/manifest.json"), "12_manifest_json_exists")
 local manifest = serde.decode("json", fs.readFile("assets/ui/manifest.json"))
 check(type(manifest.assets) == "table" and #manifest.assets == 86, "13_manifest_has_86_assets")
-check(manifest.uploadedCount == 0, "14_manifest_honest_zero_uploaded_count")
+check(manifest.uploadedCount == 86, "14_manifest_all_86_assets_uploaded")
 
 local manifestById: { [string]: any } = {}
+local seenRobloxIds: { [string]: string } = {}
 local allFilesExist = true
 local allPngMagicValid = true
-local allZeroFabricatedIds = true
+local allValidUniqueUploadedIds = true
 local allSliceBoundsValid = true
 local allHaveSha256AndBytes = true
 
@@ -76,8 +77,14 @@ for _, item in ipairs(manifest.assets) do
 	if type(item.sha256) ~= "string" or not string.match(item.sha256, "^[0-9a-f]+$") or #item.sha256 ~= 64 or type(item.bytes) ~= "number" or item.bytes <= 0 then
 		allHaveSha256AndBytes = false
 	end
-	if item.robloxAssetId ~= "" or item.uploadStatus ~= "LocalSourceReady_NotUploadedToRoblox" then
-		allZeroFabricatedIds = false
+	if type(item.robloxAssetId) ~= "string"
+		or not string.match(item.robloxAssetId, "^rbxassetid://[1-9]%d*$")
+		or item.uploadStatus ~= "UploadedToRoblox"
+		or item.uploadedSha256 ~= item.sha256
+		or seenRobloxIds[item.robloxAssetId] ~= nil then
+		allValidUniqueUploadedIds = false
+	else
+		seenRobloxIds[item.robloxAssetId] = item.assetId
 	end
 	if item.isNineSlice and type(item.sliceCenter) == "table" then
 		local sc = item.sliceCenter
@@ -89,19 +96,19 @@ end
 
 check(allFilesExist, "15_every_manifest_png_exists_on_disk")
 check(allPngMagicValid, "16_every_asset_is_valid_png")
-check(allZeroFabricatedIds, "17_zero_fabricated_roblox_asset_ids")
+check(allValidUniqueUploadedIds, "17_all_86_manifest_assets_have_unique_real_ids_and_matching_sha256")
 check(allSliceBoundsValid, "18_all_9slice_centers_within_bounds")
 check(allHaveSha256AndBytes, "18b_all_manifest_assets_have_sha256_and_bytes")
 check(Tokens.RARITIES.Legendary.crestAssetId == "rarity_legendary_crown_crest", "18c_legendary_crown_crest_separated_in_tokens")
 check(AssetRegistry.Get("rarity_legendary_crown_crest") ~= nil and AssetRegistry.Get("rarity_legendary_crown_crest").isNineSlice == false, "18d_legendary_crown_crest_non_stretching_in_registry")
 
 local registryMatchesManifest = true
-for id, entry in pairs(AssetRegistry.ASSETS) do
-	if manifestById[id] == nil or entry.robloxAssetId ~= "" then
+for id, _ in pairs(AssetRegistry.ASSETS) do
+	if manifestById[id] == nil or UploadedAssetIds[id] ~= manifestById[id].robloxAssetId then
 		registryMatchesManifest = false
 	end
 end
-check(registryMatchesManifest, "19_asset_registry_matches_manifest_1_to_1")
+check(registryMatchesManifest, "19_asset_registry_and_uploaded_ids_match_manifest_1_to_1")
 check(AssetRegistry.CountAll() == #manifest.assets, "20_asset_registry_count_matches_manifest")
 
 -- BindUploadedIds accepts valid rbxassetid:// and rejects invalid strings, 0, unknown keys, and duplicate IDs
@@ -134,13 +141,13 @@ AssetRegistry.UnbindAsset("panel_wood_main")
 AssetRegistry.UnbindAsset("btn_primary_gold")
 check(not AssetRegistry.HasUploadedAsset("panel_wood_main") and not AssetRegistry.HasUploadedAsset("btn_primary_gold"), "21h_unbind_resets_test_state_cleanly")
 
--- R21.3 manifest lifecycle fields & UploadedAssetIds honest empty state
-check(manifest.integrationState == "AssetUploadPending", "21i_manifest_integration_state_is_asset_upload_pending")
+-- R21.3a manifest lifecycle fields & UploadedAssetIds 86/86 real binding
+check(manifest.integrationState == "Uploaded", "21i_manifest_integration_state_is_uploaded")
 local uploadedIdCount = 0
 for _ in pairs(UploadedAssetIds) do
 	uploadedIdCount += 1
 end
-check(uploadedIdCount == 0, "21j_uploaded_asset_ids_module_empty_while_pending")
+check(uploadedIdCount == 86, "21j_uploaded_asset_ids_module_has_all_86_entries")
 
 local allLifecycleFieldsPresent = true
 for _, item in ipairs(manifest.assets) do
@@ -157,6 +164,13 @@ check(AssetRegistry.ClassifyLifecycleState({ robloxAssetId = "rbxassetid://12345
 check(AssetRegistry.ClassifyLifecycleState({ robloxAssetId = "", uploadStatus = "UploadFailed", sha256 = "aaa", uploadedSha256 = "" }) == "UploadFailed", "21o_state_upload_failed")
 check(AssetRegistry.ClassifyLifecycleState({ robloxAssetId = "rbxassetid://12345", uploadStatus = "PendingModeration", sha256 = "aaa", uploadedSha256 = "aaa" }) == "PendingModeration", "21p_state_pending_moderation")
 check(AssetRegistry.ClassifyLifecycleState({ robloxAssetId = "rbxassetid://0", uploadStatus = "UploadedToRoblox", sha256 = "aaa", uploadedSha256 = "aaa" }) == "InvalidMapping", "21q_state_invalid_mapping")
+
+-- R21.3a async fetch status evaluation (transient Loading/None/TimedOut != permanent Failure)
+check(AssetRegistry.EvaluateFetchStatus("Success") == "Loaded", "21r_fetch_status_success_is_loaded")
+check(AssetRegistry.EvaluateFetchStatus("Failure") == "Failed", "21s_fetch_status_failure_is_failed")
+check(AssetRegistry.EvaluateFetchStatus("Loading") == "Pending", "21t_fetch_status_loading_is_pending")
+check(AssetRegistry.EvaluateFetchStatus("None") == "Pending", "21u_fetch_status_none_is_pending")
+check(AssetRegistry.EvaluateFetchStatus("TimedOut") == "Pending", "21v_fetch_status_timedout_is_pending_not_permanent_failure")
 
 -- 3. ScreenStateController: desktop scaling, modal blocking, pending debounce, dirty skip
 local ctrl = ScreenStateController.Create()

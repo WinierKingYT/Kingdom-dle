@@ -91,8 +91,10 @@ function MainHudView.Mount(
 			ic.Position = UDim2.fromOffset(4, 4)
 			ic.BackgroundTransparency = 1
 			ic.Image = ip.image
+			ic.ScaleType = Enum.ScaleType.Fit
 			ic.Active = false
 			ic.Parent = cell
+			AssetRegistry.WatchImageLoad(ic, rDef.iconAssetId)
 		end
 
 		local valLbl = Instance.new("TextLabel")

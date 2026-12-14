@@ -289,6 +289,141 @@ function AssetRegistry.GetImageProps(assetId: string): { [string]: any }
 	return props
 end
 
+function AssetRegistry.EvaluateFetchStatus(statusName: string): string
+	if statusName == "Success" then
+		return "Loaded"
+	elseif statusName == "Failure" then
+		return "Failed"
+	end
+	-- Loading, None, TimedOut are transient/pending — NEVER mark as permanent asset failure
+	return "Pending"
+end
+
+function AssetRegistry.WatchImageLoad(img: any, assetId: string, onFallback: (() -> ())?): any
+	if game == nil or img == nil then
+		return nil
+	end
+	local contentId = img.Image
+	if type(contentId) ~= "string" or contentId == "" then
+		return nil
+	end
+	local okCp, ContentProvider = pcall(function()
+		return game:GetService("ContentProvider")
+	end)
+	if not okCp or ContentProvider == nil then
+		return nil
+	end
+
+	local function triggerFallback(reason: string)
+		AssetRegistry.MarkLoadFailed(assetId, reason)
+		pcall(function()
+			if img and img.Parent then
+				img.Visible = false
+				img:Destroy()
+			end
+		end)
+		if onFallback then
+			pcall(onFallback)
+		end
+	end
+
+	local okStatus, initialStatus = pcall(function()
+		return ContentProvider:GetAssetFetchStatus(contentId)
+	end)
+	if okStatus and initialStatus ~= nil then
+		local eval = AssetRegistry.EvaluateFetchStatus(initialStatus.Name)
+		if eval == "Failed" then
+			triggerFallback("AssetFetchFailure")
+			return nil
+		elseif eval == "Loaded" or img.IsLoaded == true then
+			return nil
+		end
+	end
+
+	local conn: any = nil
+	local destroyConn: any = nil
+	local function disconnectAll()
+		if conn then
+			conn:Disconnect()
+			conn = nil
+		end
+		if destroyConn then
+			destroyConn:Disconnect()
+			destroyConn = nil
+		end
+	end
+
+	local okSig, sig = pcall(function()
+		return ContentProvider:GetAssetFetchStatusChangedSignal(contentId)
+	end)
+	if okSig and sig ~= nil then
+		conn = sig:Connect(function(newStatus)
+			local eval = AssetRegistry.EvaluateFetchStatus(if newStatus then newStatus.Name else "None")
+			if eval == "Failed" then
+				disconnectAll()
+				triggerFallback("AssetFetchFailure")
+			elseif eval == "Loaded" then
+				disconnectAll()
+			end
+		end)
+		pcall(function()
+			destroyConn = img.Destroying:Connect(disconnectAll)
+		end)
+	end
+
+	return conn
+end
+
+-- Targeted on-demand preload & verification for a small subset (NEVER force-preload all 86 assets at startup)
+function AssetRegistry.VerifySubsetAsync(assetIds: { string }): { [string]: { status: string, evaluation: string, isLoaded: boolean } }
+	local report: { [string]: { status: string, evaluation: string, isLoaded: boolean } } = {}
+	if game == nil then
+		return report
+	end
+	local okCp, ContentProvider = pcall(function()
+		return game:GetService("ContentProvider")
+	end)
+	if not okCp or ContentProvider == nil then
+		return report
+	end
+
+	local instances: { any } = {}
+	local idByContent: { [string]: string } = {}
+	local imgById: { [string]: any } = {}
+	for _, aid in ipairs(assetIds) do
+		local props = AssetRegistry.GetImageProps(aid)
+		if props.hasUploadedAsset then
+			local probe = Instance.new("ImageLabel")
+			probe.Image = props.image
+			table.insert(instances, probe)
+			idByContent[props.image] = aid
+			imgById[aid] = probe
+		else
+			report[aid] = { status = "NotBound", evaluation = "Pending", isLoaded = false }
+		end
+	end
+
+	if #instances > 0 then
+		ContentProvider:PreloadAsync(instances, function(contentId, status)
+			local aid = idByContent[contentId]
+			if aid then
+				local statusName = if status then status.Name else "None"
+				local probe = imgById[aid]
+				report[aid] = {
+					status = statusName,
+					evaluation = AssetRegistry.EvaluateFetchStatus(statusName),
+					isLoaded = probe ~= nil and probe.IsLoaded == true,
+				}
+			end
+		end)
+	end
+
+	for _, probe in ipairs(instances) do
+		probe:Destroy()
+	end
+	return report
+end
+
 -- Auto-bind UploadedAssetIds.luau in Roblox runtime (no-op while empty / AssetUploadPending)
 if script ~= nil and script.Parent ~= nil then
 	local ok, uploadedMap = pcall(function()

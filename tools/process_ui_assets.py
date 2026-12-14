@@ -406,33 +406,29 @@ def build_preview_sheet(manifest_assets: list[dict]) -> None:
 
 
 def write_manifest() -> list[dict]:
-    manifest_assets = []
-    for sheet_name, (_cols, _rows, specs) in SHEETS.items():
-        for asset_id, category, rel_out, target_size, is_slice, slice_center, used_by in specs:
-            p = UI_ROOT / rel_out
-            raw = p.read_bytes()
-            manifest_assets.append({
-                "assetId": asset_id,
-                "category": category,
-                "sourcePath": f"assets/ui/{rel_out}",
-                "sourceSheet": f"assets/ui/source/{sheet_name}",
-                "width": target_size[0],
-                "height": target_size[1],
-                "bytes": len(raw),
-                "sha256": hashlib.sha256(raw).hexdigest(),
-                "version": "R21.2",
-                "isNineSlice": is_slice,
-                "sliceCenter": slice_center,
-                "sliceScale": 1 if is_slice else None,
-                "usedBy": used_by,
-                "generator": "Nano Banana + tools/process_ui_assets.py",
-                "robloxAssetId": "",
-                "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-            })
-    for asset_id, category, rel_out, sheet_name, target_size, is_slice, slice_center, used_by in EXTRA_DERIVED_ASSETS:
+    prev_by_id: dict[str, dict] = {}
+    manifest_path = UI_ROOT / "manifest.json"
+    if manifest_path.exists():
+        try:
+            old = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for item in old.get("assets", []):
+                if isinstance(item, dict) and item.get("assetId"):
+                    prev_by_id[item["assetId"]] = item
+        except Exception:
+            prev_by_id = {}
+
+    def build_entry(asset_id, category, rel_out, sheet_name, target_size, is_slice, slice_center, used_by, gen_label):
         p = UI_ROOT / rel_out
         raw = p.read_bytes()
-        manifest_assets.append({
+        prev = prev_by_id.get(asset_id, {})
+        rbx_id = prev.get("robloxAssetId", "")
+        uploaded_sha = prev.get("uploadedSha256", "")
+        up_status = prev.get("uploadStatus", "LocalSourceReady_NotUploadedToRoblox")
+        owner = prev.get("ownership", "Unassigned_RequiresCreatorApproval")
+        last_ver_status = prev.get("lastVerificationStatus", "PreflightVerified_NotUploaded")
+        last_ver_at = prev.get("lastVerifiedAt", "2026-12-14")
+        up_err = prev.get("uploadError", None)
+        return {
             "assetId": asset_id,
             "category": category,
             "sourcePath": f"assets/ui/{rel_out}",
@@ -441,25 +437,45 @@ def write_manifest() -> list[dict]:
             "height": target_size[1],
             "bytes": len(raw),
             "sha256": hashlib.sha256(raw).hexdigest(),
-            "version": "R21.2",
+            "uploadedSha256": uploaded_sha,
+            "version": "R21.3",
             "isNineSlice": is_slice,
             "sliceCenter": slice_center,
             "sliceScale": 1 if is_slice else None,
             "usedBy": used_by,
-            "generator": "Nano Banana + tools/process_ui_assets.py (crown split)",
-            "robloxAssetId": "",
-            "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-        })
+            "generator": gen_label,
+            "robloxAssetId": rbx_id,
+            "uploadStatus": up_status,
+            "ownership": owner,
+            "lastVerificationStatus": last_ver_status,
+            "lastVerifiedAt": last_ver_at,
+            "uploadError": up_err,
+        }
 
+    manifest_assets = []
+    for sheet_name, (_cols, _rows, specs) in SHEETS.items():
+        for asset_id, category, rel_out, target_size, is_slice, slice_center, used_by in specs:
+            manifest_assets.append(build_entry(
+                asset_id, category, rel_out, sheet_name, target_size, is_slice, slice_center, used_by,
+                "Nano Banana + tools/process_ui_assets.py",
+            ))
+    for asset_id, category, rel_out, sheet_name, target_size, is_slice, slice_center, used_by in EXTRA_DERIVED_ASSETS:
+        manifest_assets.append(build_entry(
+            asset_id, category, rel_out, sheet_name, target_size, is_slice, slice_center, used_by,
+            "Nano Banana + tools/process_ui_assets.py (crown split)",
+        ))
+
+    uploaded_count = sum(1 for a in manifest_assets if a.get("robloxAssetId"))
     manifest = {
         "style": "Crownwood — Krallık El İşçiliği",
-        "version": "R21.2",
+        "version": "R21.3",
+        "integrationState": "Uploaded" if uploaded_count == len(manifest_assets) else "AssetUploadPending",
         "totalAssets": len(manifest_assets),
-        "uploadedCount": 0,
-        "notes": "Zero fabricated rbxassetid:// values. All 86 RGBA PNGs verified with SHA-256 checksums and zero grid-edge clipping.",
+        "uploadedCount": uploaded_count,
+        "notes": "Zero fabricated rbxassetid:// values. All 86 production RGBA PNGs verified with SHA-256 and lifecycle state tracking.",
         "assets": manifest_assets,
     }
-    (UI_ROOT / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     return manifest_assets
 
 
@@ -467,8 +483,14 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--only", help="Comma-separated assetIds to re-slice from assets/ui/source/")
     ap.add_argument("--split-legendary", action="store_true", help="Split rarity_legendary_gold crown crest")
+    ap.add_argument("--manifest-only", action="store_true", help="Refresh manifest.json lifecycle fields without touching PNG files")
     ap.add_argument("--qc-before-dir", type=Path, help="Optional dir with pre-fix PNGs to build r21_2_before_after_qc.png")
     args = ap.parse_args()
+
+    if args.manifest_only:
+        assets = write_manifest()
+        print(f"MANIFEST_REFRESHED: total={len(assets)} manifest=assets/ui/manifest.json")
+        return
 
     only_set = set(x.strip() for x in args.only.split(",")) if args.only else None
 

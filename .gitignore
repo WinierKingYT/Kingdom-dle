@@ -7,3 +7,6 @@
 # OS files
 .DS_Store
 Thumbs.db
+
+# UI bulk import staging folder (ephemeral copies of production PNGs)
+assets/ui/.bulk_import_stage/

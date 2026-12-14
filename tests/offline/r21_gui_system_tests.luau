@@ -51,7 +51,7 @@ check(Theme.FormatRatePerMin(24) == "+24/dk", "11_format_rate_per_min")
 -- 2. AssetRegistry & manifest.json 1:1 integrity (zero fabricated rbxassetid://!)
 check(fs.isFile("assets/ui/manifest.json"), "12_manifest_json_exists")
 local manifest = serde.decode("json", fs.readFile("assets/ui/manifest.json"))
-check(type(manifest.assets) == "table" and #manifest.assets >= 80, "13_manifest_has_85_assets")
+check(type(manifest.assets) == "table" and #manifest.assets == 86, "13_manifest_has_86_assets")
 check(manifest.uploadedCount == 0, "14_manifest_honest_zero_uploaded_count")
 
 local manifestById: { [string]: any } = {}
@@ -59,6 +59,7 @@ local allFilesExist = true
 local allPngMagicValid = true
 local allZeroFabricatedIds = true
 local allSliceBoundsValid = true
+local allHaveSha256AndBytes = true
 
 for _, item in ipairs(manifest.assets) do
 	manifestById[item.assetId] = item
@@ -70,6 +71,9 @@ for _, item in ipairs(manifest.assets) do
 		if string.sub(bytes, 1, 4) ~= "\137PNG" then
 			allPngMagicValid = false
 		end
+	end
+	if type(item.sha256) ~= "string" or not string.match(item.sha256, "^[0-9a-f]+$") or #item.sha256 ~= 64 or type(item.bytes) ~= "number" or item.bytes <= 0 then
+		allHaveSha256AndBytes = false
 	end
 	if item.robloxAssetId ~= "" or item.uploadStatus ~= "LocalSourceReady_NotUploadedToRoblox" then
 		allZeroFabricatedIds = false
@@ -86,6 +90,9 @@ check(allFilesExist, "15_every_manifest_png_exists_on_disk")
 check(allPngMagicValid, "16_every_asset_is_valid_png")
 check(allZeroFabricatedIds, "17_zero_fabricated_roblox_asset_ids")
 check(allSliceBoundsValid, "18_all_9slice_centers_within_bounds")
+check(allHaveSha256AndBytes, "18b_all_manifest_assets_have_sha256_and_bytes")
+check(Tokens.RARITIES.Legendary.crestAssetId == "rarity_legendary_crown_crest", "18c_legendary_crown_crest_separated_in_tokens")
+check(AssetRegistry.Get("rarity_legendary_crown_crest") ~= nil and AssetRegistry.Get("rarity_legendary_crown_crest").isNineSlice == false, "18d_legendary_crown_crest_non_stretching_in_registry")
 
 local registryMatchesManifest = true
 for id, entry in pairs(AssetRegistry.ASSETS) do
@@ -124,11 +131,12 @@ check(ctrl:ShouldRenderSnapshot(1) == true, "34_dirty_snapshot_renders_v1")
 check(ctrl:ShouldRenderSnapshot(1) == false, "35_dirty_snapshot_skips_unchanged_v1")
 check(ctrl:ShouldRenderSnapshot(2) == true, "36_dirty_snapshot_renders_v2")
 
--- Concept mockups exist on disk
+-- Concept mockups & R21.2 QC sheets exist on disk
 check(fs.isFile("assets/ui/screens/concept_a_crownwood.png")
 	and fs.isFile("assets/ui/screens/concept_b_royal_cartography.png")
 	and fs.isFile("assets/ui/screens/concept_c_artisan_kingdom.png")
 	and fs.isFile("assets/ui/screens/hud_mockup_crownwood_1080p.png"), "37_all_4_concept_mockups_exist")
+check(fs.isFile("assets/ui/preview_sheet.jpg") and fs.isFile("assets/ui/screens/r21_2_before_after_qc.png"), "38_r21_2_preview_and_before_after_qc_exist")
 
 print(string.format("R21_GUI_SYSTEM_TESTS: passed=%d failed=%d total=%d", passed, failed, passed + failed))
 assert(failed == 0, "R21_GUI_SYSTEM_TESTS had failures!")

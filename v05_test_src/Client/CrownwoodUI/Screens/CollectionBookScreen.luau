@@ -1,7 +1,8 @@
 --!strict
 -- CollectionBookScreen.luau
--- R21 (§28): Royal Collection Book (6 categories: Irklar, Krallar, İşçiler, Askerler,
--- Bina Varyantları, Ekipman; filters; 6-rarity distinct frames + 4-stage crests; Shard info).
+-- R21 / R21.2 (§28): Royal Collection Book with responsive 3-column card grid,
+-- 6 category filters, 6-rarity distinct frames (+ non-stretching Legendary crown crest),
+-- 4-stage crests, concise status badges, and Race/King equip action.
 
 local CrownwoodUI = script.Parent.Parent
 local Tokens = require(CrownwoodUI:WaitForChild("DesignTokens"))
@@ -65,7 +66,7 @@ function CollectionBookScreen.Render(
 		Components.CreateButton({
 			text = c.label,
 			variant = if filter == c.key then "Primary" else "Secondary",
-			size = UDim2.fromOffset(78, 28),
+			size = UDim2.fromOffset(82, 28),
 			onClick = function() callbacks.onSelectFilter(c.key) end,
 			parent = filterRow,
 		})
@@ -73,16 +74,17 @@ function CollectionBookScreen.Render(
 
 	local shardLbl = Instance.new("TextLabel")
 	shardLbl.Size = UDim2.new(1, 0, 0, 22)
-	shardLbl.Position = UDim2.fromOffset(0, 36)
+	shardLbl.Position = UDim2.fromOffset(0, 34)
 	shardLbl.BackgroundTransparency = 1
 	shardLbl.Font = Enum.Font.SourceSansBold
 	shardLbl.TextSize = 13
 	shardLbl.TextColor3 = Theme.Color(Tokens.HEX.AgedGoldBright)
 	shardLbl.TextXAlignment = Enum.TextXAlignment.Left
-	shardLbl.Text = string.format("Shard Bakiyesi: %s | Sahip Olunan: %d / %d", Theme.FormatNumber(snap.shards or 0), tonumber(collSnap.ownedCount) or 4, #SAMPLE_CATALOG_META)
+	shardLbl.Text = string.format("Shard: %s  ·  Koleksiyon: %d / %d", Theme.FormatNumber(snap.shards or 0), tonumber(collSnap.ownedCount) or 4, #SAMPLE_CATALOG_META)
 	shardLbl.Parent = body
 
-	local list = Components.CreateScrollList(body, UDim2.new(1, 0, 1, -64), UDim2.fromOffset(0, 62))
+	-- R21.2: Responsive 3-column Royal Collection Book grid (replaces flat single-column list)
+	local grid = Components.CreateGrid(body, UDim2.fromOffset(200, 112), UDim2.fromOffset(10, 12), UDim2.new(1, 0, 1, -60), UDim2.fromOffset(0, 58))
 	for _, item in ipairs(SAMPLE_CATALOG_META) do
 		if filter == "All" or item.category == filter then
 			local ownedEntry = ownedMap[item.id]
@@ -91,19 +93,19 @@ function CollectionBookScreen.Render(
 			local card = Components.CreateRarityCard({
 				name = "Coll_" .. item.id,
 				title = item.name,
-				subtitle = string.format("Kategori: %s | %s", item.category, if isOwned then ("Sahip · Çağ " .. tostring(stage)) else "Kilitli"),
+				subtitle = if isOwned then ("Sahip · " .. item.category) else ("Kilitli · " .. item.category),
 				rarity = item.rarity,
 				stage = if isOwned then stage else nil,
-				size = UDim2.new(1, -8, 0, 74),
+				size = UDim2.fromOffset(200, 112),
 				locked = not isOwned,
-				parent = list,
+				parent = grid,
 			})
 			if isOwned and (item.category == "Race" or item.category == "King") then
 				Components.CreateButton({
 					text = "Kuşan",
 					variant = "Confirm",
-					size = UDim2.fromOffset(84, 28),
-					position = UDim2.new(1, -94, 0.5, -14),
+					size = UDim2.fromOffset(74, 24),
+					position = UDim2.new(1, -80, 1, -30),
 					onClick = function()
 						callbacks.onDispatch("SwapRaceOrKing", { kind = item.category, itemId = item.id })
 					end,

@@ -494,6 +494,42 @@ function Components.CreateScrollList(parent: Instance, size: UDim2, position: UD
 	return sf
 end
 
+-- Responsive Card Grid container with UIGridLayout + AutomaticCanvasSize (R21.2)
+function Components.CreateGrid(
+	parent: Instance,
+	cellSize: UDim2,
+	cellPadding: UDim2?,
+	size: UDim2,
+	position: UDim2?
+): ScrollingFrame
+	local sf = Instance.new("ScrollingFrame")
+	sf.Size = size
+	sf.Position = position or UDim2.fromOffset(0, 0)
+	sf.BackgroundTransparency = 1
+	sf.BorderSizePixel = 0
+	sf.ScrollBarThickness = 6
+	sf.ScrollBarImageColor3 = Theme.Color(Tokens.HEX.AgedGold)
+	sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	sf.CanvasSize = UDim2.fromOffset(0, 0)
+	sf.ZIndex = 4
+	sf.Parent = parent
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 6)
+	pad.PaddingBottom = UDim.new(0, 8)
+	pad.PaddingLeft = UDim.new(0, 2)
+	pad.PaddingRight = UDim.new(0, 8)
+	pad.Parent = sf
+
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = cellSize
+	grid.CellPadding = cellPadding or UDim2.fromOffset(8, 10)
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = sf
+
+	return sf
+end
+
 -- Toast Notification Manager (non-blocking, right-top stack; §38)
 function Components.CreateToastManager(notificationsLayer: ScreenGui)
 	local holder = Instance.new("Frame")

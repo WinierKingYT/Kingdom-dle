@@ -1,10 +1,10 @@
 # Idle Kingdoms V0.5 — R21 Görsel Varlık Manifesti & Studio İçe Aktarma Kılavuzu
 
-- **Makine Okunur Manifest:** `assets/ui/manifest.json` (`version: "R21.3"`, `integrationState: "AssetUploadPending"`, `uploadedSha256`/`ownership`/`lastVerificationStatus`/`lastVerifiedAt` yaşam döngüsü alanları)
+- **Makine Okunur Manifest:** `assets/ui/manifest.json` (`version: "R21.3"`, `integrationState: "Uploaded"`, `uploadedSha256`/`ownership`/`lastVerificationStatus`/`lastVerifiedAt` yaşam döngüsü alanları)
 - **Toplam Üretilen Katmanlı Şeffaf PNG:** **86** (`85` ana varlık + R21.2'de 9-Slice gövdeden ayrılan `rarity_legendary_crown_crest.png`; her biri `manifest.json` içinde `sha256` ve `bytes` ile doğrulanır, `0` kenar kırpığı)
 - **Konsept, Referans & QC Görselleri (`assets/ui/screens/` & `assets/ui/`):** 4 tasarım/HUD mockup'ı + 2 R22 2D stil referans sayfası + `r21_2_before_after_qc.png` + `assets/ui/preview_sheet.jpg` *(üretim yükleme listesine dahil edilmez)*
-- **Roblox'a Yüklenen (`UploadedToRoblox`):** **`0 / 86`** *(durum: `AssetUploadPending`; üretim/bulut yerine yayın yapılmadı; sıfır uydurma `rbxassetid://`)*
-- **Yerel Hazır Kaynak (`LocalSourceReady_NotUploadedToRoblox`):** **86 / 86** (`python tools/ui_asset_sync.py verify` → `errors=0`)
+- **Roblox'a Yüklenen (`UploadedToRoblox`):** **`86 / 86`** *(R21.3a — Studio MCP `open_cloud_invoke`, `userId: 367480623`, private, `0 Robux`, `86/86 Approved`, `0` uydurma `rbxassetid://`)*
+- **Canlı Fetch Doğrulaması (`ContentProvider:PreloadAsync`):** **`86 / 86` `Success`** (`python tools/ui_asset_sync.py verify` → `errors=0`, `UploadedUnchanged=86`)
 
 ## Kategori Dağılımı (`assets/ui/`)
 | Kategori | Dizin | Adet | Boyut | 9-Slice |

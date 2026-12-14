@@ -1,10 +1,10 @@
 # Idle Kingdoms V0.5 — R21.3 Roblox Studio Asset Integration
 
-> **Dürüst Entegrasyon Durumu (Ayrıştırılmış):**
+> **Dürüst Entegrasyon Durumu (Ayrıştırılmış — R21.3a Güncellemesi):**
 > - **Hazırlık (`Preparation`):** **86 / 86 Hazır (`PASS`)** — PNG bütünlüğü, RGBA şeffaflığı, SHA-256, boyutlar, 9-Slice sınırları, tekil mantıksal anahtar ve `AssetRegistry.luau` 1:1 eşleşmesi doğrulandı (`0` hata).
-> - **Roblox Yüklemesi (`Upload`):** **0 / 86 — `AssetUploadPending`** — Bağlı Roblox Studio oturumu (`studios: []`) ve yetkili Open Cloud API anahtarı (`ROBLOX_API_KEY` tanımsız) bulunmadığı için canlı yükleme başlatılmadı; bulut v7 yerine (`placeId: 87777069132474`) dokunulmadı.
-> - **ID Eşleştirme (`ID Mapping`):** **0 / 86** — `UploadedAssetIds.luau` boş (`{}`), `0` uydurma `rbxassetid://`.
-> - **Canlı Studio Doğrulaması (`Live Studio Verification`):** **`NotRun` / `RuntimeVerificationPending`**.
+> - **Roblox Yüklemesi (`Upload`):** **86 / 86 Yüklü (`UploadedToRoblox`, `86/86 Approved`)** — İzole Studio MCP (`open_cloud_invoke`, `POST /assets/v1/assets`, `assetType: "Image"`, kişisel hesap `userId: 367480623`, **private** / Creator Store'da yayınlanmadı, `expectedPrice: 0` / `0 Robux`) üzerinden yüklendi. Üretim v7 yerine (`placeId: 87777069132474`) dokunulmadı.
+> - **ID Eşleştirme (`ID Mapping`):** **86 / 86 Eşleşmiş (`UploadedUnchanged`)** — `assets/ui/manifest.json` ve otomatik üretilen `v05_test_src/Client/CrownwoodUI/UploadedAssetIds.luau` 1:1 doğrulanmış gerçek `rbxassetid://` değerlerini içerir (`0` uydurma ID, `0` çift ID).
+> - **Canlı Studio Doğrulaması (`Live Studio Verification`):** **86 / 86 `ContentProvider:PreloadAsync` → `Enum.AssetFetchStatus.Success` (`0` hata, `0` beklemede)** · Görünür canlı GUI `ImageLabel.IsLoaded`: Ana HUD **`26/26`**, Köy **`14/14`**, Koleksiyon Kitabı **`20/20`** (`2/2` ayrılmış Efsanevi taç katmanı dahil), Günlük Ödül **`8/8`** · Gerçek asenkron fallback doğrulaması **PASS** (`badStatus=Failure`, `fallbackTriggered=true`, yalnız başarısız varlık düştü). Kapsamlı masaüstü/mobil görsel cilalama **R21.4** kapsamındadır.
 
 ---
 
@@ -15,8 +15,8 @@ Yalnız resmî Roblox yöntemleri değerlendirildi; oturum çerezi (`.ROBLOSECUR
 | Yöntem | Otomasyon | Kullanıcı Müdahalesi | Yetkilendirme & Sahiplik | İzin / Kullanım | Hata Kurtarma | Karar |
 | --- | --- | --- | --- | --- | --- | --- |
 | **1. Roblox Studio Asset Manager Bulk Import** | Yarı-otomatik (toplu klasör seçimi) | Studio'da tek seferlik Bulk Import + ID eşleme dosyası | Kullanıcının kendi açık Studio oturumu (kişisel/grup sahibi doğrudan Studio'dan seçilir) | Doğrudan `Image` varlığı üretir; **Decal/Image çift ID riski yok** | Eksik/başarısız dosyalar `stage-bulk-import` ile yalnızca `UploadedUnchanged` dışındakiler tekrar paketlenir | **Seçilen Birincil Yöntem (İlk 86 PNG için en basit ve güvenli)** |
-| **2. Roblox Open Cloud Assets API v1 (`POST /assets/v1/assets`)** | Tam otomatik (CI / CLI) | API key oluşturma + `creator` (`userId`/`groupId`) onayı | `x-api-key` (`asset:read`, `asset:write` kapsamı); anahtar **asla Git'e yazılmaz** | **Kritik:** `assetType: "Image"` kullanılmalıdır (`"Decal"` ID'si `ImageLabel.Image` içinde başarısız olur) | `operations/{operationId}` polling + `sha256` karşılaştırmasıyla sadece değişen dosyalar yüklenir | **İkincil Yöntem (İleride değişen tekil PNG güncellemeleri için)** |
-| **3. Roblox Studio MCP (`open_cloud_invoke` / `upload_image`)** | Yarı-otomatik | Studio açık olmalı + yerel dizin izni + `creator` onayı | Studio MCP oturumu (`studio_id`) + Open Cloud kapsamı | Mevcut oturumda `list_roblox_studios` = `[]` (bağlı Studio yok) | MCP yanıtı `apply-ids` ile doğrudan `manifest.json`'a işlenebilir | **Koşullu Alternatif (Studio MCP bağlı olduğunda)** |
+| **2. Roblox Open Cloud Assets API v1 (`POST /assets/v1/assets`)** | Tam otomatik (CI / CLI) | API key oluşturma + `creator` (`userId`/`groupId`) onayı | `x-api-key` (`asset:read`, `asset:write` kapsamı); anahtar **asla Git'e yazılmaz** | **Kritik (Resmî `usage-assets.md`):** `assetType: "Image"` kullanılmalıdır. `"Decal"` ayrı bir görsel alt-varlığı oluşturur; Studio Properties penceresi Decal ID'sini otomatik dönüştürse de **script atamaları (`ImageLabel.Image = "rbxassetid://..."`) dönüştürmez**, bu nedenle kod tarafında doğrudan `Image` ID'si gerekir. | `operations/{operationId}` polling + `sha256` karşılaştırmasıyla sadece değişen dosyalar yüklenir | **İkincil Yöntem (CI/CLI için)** |
+| **3. Roblox Studio MCP (`open_cloud_invoke` / `POST /assets/v1/assets`)** | Tam otomatik (Studio OAuth) | Per-place `asset:read`/`asset:write` + onaylı yükleme dizini + kullanıcı sahiplik onayı | Studio Assistant MCP OAuth (`userId: 367480623`, private, `expectedPrice: 0`) | API anahtarı saklamadan doğrudan `Image` ID'si ve `moderationResult.moderationState` döndürür | Operasyon polling + `tools/ui_asset_sync.py apply-ids` | **R21.3a'da Kullanılan Aktif Yöntem (86/86 PASS)** |
 | **4. Özel Studio Plugin** | Otomatik | Plugin kurulumu & bakımı | Studio oturumu | Ek bakım yükü; 86 statik PNG için gereksiz soyutlama | Özel hata yönetimi gerektirir | **Reddedildi (Gereksiz karmaşıklık)** |
 | **5. Tek Tek Manuel Yükleme** | Yok | 86 × manuel yükleme + kopyala-yapıştır | Studio oturumu | Çok yüksek insan hatası ve yanlış eşleştirme riski | Takibi zor | **Reddedildi (Hata riski yüksek)** |
 
@@ -92,11 +92,22 @@ v05_test_src/Client/CrownwoodUI/Components.luau
 
 ---
 
-## 5. Durum Özeti Tablosu
+## 5. Durum Özeti Tablosu (R21.3a Canlı Doğrulama)
 
 | Aşama | Durum | Sayı / Detay |
 | --- | --- | --- |
 | **Hazırlık (`verify` + `stage-bulk-import`)** | **PASS (`Ready`)** | `86 / 86` PNG doğrulandı (`0` hata, `0` kırpık, `0` tekrarlanan anahtar, `1:1` `AssetRegistry` eşleşmesi) |
-| **Roblox Yüklemesi** | **`AssetUploadPending`** | `0 / 86` yüklü (bağlı Studio yok, Open Cloud API anahtarı yok) |
-| **ID Eşleştirme (`UploadedAssetIds.luau`)** | **`AssetUploadPending`** | `0 / 86` bağlı (`0` uydurma `rbxassetid://`) |
-| **Canlı Studio Doğrulaması** | **`NotRun` / `RuntimeVerificationPending`** | 19 ekran, 9-Slice, ikon şeffaflığı ve moderasyon/izin kontrolü yükleme sonrası Studio'da yapılacak |
+| **Roblox Yüklemesi (Pilot 3 + Toplu 83)** | **PASS (`Uploaded`)** | **`86 / 86`** yüklü (`userId: 367480623`, private, `0 Robux`, **`86/86 Approved`**, `0` başarısız, `0` moderasyon bekleyen) |
+| **ID Eşleştirme (`UploadedAssetIds.luau`)** | **PASS (`UploadedUnchanged`)** | **`86 / 86`** tekil gerçek `rbxassetid://` eşleşmesi (`0` uydurma ID) |
+| **Canlı Runtime Fetch & Fallback** | **PASS** | **`86 / 86`** `ContentProvider:PreloadAsync` → `Success`; görünür `ImageLabel.IsLoaded` `68/68` (`26` HUD + `14` Köy + `20` Koleksiyon + `8` Günlük Ödül); `pcall` asenkron kanıt olarak kullanılmaz — `WatchImageLoad` (`GetAssetFetchStatus` + `GetAssetFetchStatusChangedSignal` + `IsLoaded`) geçici `Loading`/`TimedOut` gecikmelerini kalıcı hata saymadan yalnızca `Failure` durumunda fallback tetikler |
+
+### R21.3a Gerçek Studio Ekran Görüntüleri (`docs/ui/screenshots/r21_3a/`)
+- `pilot_3assets.jpg`: 3 varlıklı pilot (`panel_wood_main`, `btn_primary_gold`, `res_gold`)
+- `hud_main_live.jpg`: Ana HUD, 6 kaynak ikonu ve alt 5 sekme
+- `village_management_live.jpg`: Köy yönetim ekranı
+- `collection_book_live.jpg`: Koleksiyon kitabı, 6 nadirlik çerçevesi ve ayrılmış esnemeyen Efsanevi taç katmanı
+- `daily_rewards_live.jpg`: 7 günlük görsel ödül şeridi
+
+### R21.4 Görsel QA İçin Kaydedilen Bulgular (R21.3a'da Değiştirilmedi)
+1. **`CanvasGroup` + `UIGradient` Kararması:** `Components.CreatePanel` içindeki `CanvasGroup` üzerine doğrudan `UIGradient` konulduğunda Roblox tüm alt çocukları koyu kahverengiyle çarparak panel içini karartmaktadır (R21.4'te arka plan `Frame` katmanına taşınmalı).
+2. **Buton 9-Slice Metin Çakışması:** `Components.CreateButton` içindeki `applyNineSliceOverlay` (`ZIndex = 4`) `TextButton.Text` ile aynı `ZIndex`'te kaldığından bazı butonlarda görsel katman metnin üstüne binebilmektedir; ayrıca `btn_primary_gold.png` 54px yükseklikte ince çubuk oranında görünmektedir (R21.4'te `TextLabel` katmanı veya `ZIndex`/slice oranı iyileştirilmeli).

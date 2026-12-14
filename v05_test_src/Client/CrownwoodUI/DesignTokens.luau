@@ -6,7 +6,7 @@
 local DesignTokens = {}
 
 DesignTokens.STYLE_NAME = "Crownwood — Krallık El İşçiliği"
-DesignTokens.VERSION = "R21.4-V2"
+DesignTokens.VERSION = "R21.4b-AAA"
 
 -- Vibrant high-contrast warm parchment + chunky chestnut wood + radiant gold palette
 DesignTokens.HEX = {
@@ -14,15 +14,16 @@ DesignTokens.HEX = {
 	WalnutDark = "#3B2212",
 	WalnutMid = "#5E381F",
 	WalnutLight = "#8A5632",
-	WoodOuterTop = "#8A5632",
-	WoodOuterBot = "#4E2D17",
-	WoodOutline = "#221208",
+	WoodOuterTop = "#945E36",
+	WoodOuterBot = "#452510",
+	WoodOutline = "#1A0D05",
 
 	-- Bright Warm Parchment Interior
-	Parchment = "#FAF2DF",
-	ParchmentDark = "#EADAB8",
+	Parchment = "#FAF0DA",
+	ParchmentDark = "#E6D2AB",
 	ParchmentCard = "#FFFBF0",
-	ParchmentBorder = "#C9A875",
+	ParchmentBorder = "#C4A16A",
+	ParchmentInnerShadow = "#A8844E",
 
 	-- Radiant Gold & Royal Accents
 	AgedGold = "#E5A324",

@@ -5,6 +5,8 @@
 -- Top-Center floating 3D resource capsules with oversized painted PNG icons,
 -- Right vertical quick-icon rail, and Bottom-Center chunky 3D 5-tab navigation dock.
 
+local TweenService = game:GetService("TweenService")
+
 local CrownwoodUI = script.Parent.Parent
 local Tokens = require(CrownwoodUI:WaitForChild("DesignTokens"))
 local Theme = require(CrownwoodUI:WaitForChild("Theme"))
@@ -125,10 +127,10 @@ function MainHudView.Mount(
 	local nav = layers.Navigation
 	local contextual = layers.ContextualPanels
 
-	-- 1. TOP-LEFT KINGDOM CREST PILL (Keep Lv, Merge, GS — compact & regal)
+	-- 1. TOP-LEFT KINGDOM CREST PILL (Keep Lv, Merge, GS — compact & regal with gold rivets)
 	local kingdomPill = Instance.new("Frame")
 	kingdomPill.Name = "KingdomCrestPill"
-	kingdomPill.Size = UDim2.fromOffset(232, 58)
+	kingdomPill.Size = UDim2.fromOffset(244, 64)
 	kingdomPill.Position = UDim2.fromOffset(16, 12)
 	kingdomPill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	kingdomPill.BorderSizePixel = 0
@@ -143,38 +145,40 @@ function MainHudView.Mount(
 	kpg.Parent = kingdomPill
 	local kps = Instance.new("UIStroke")
 	kps.Color = Theme.Color(Tokens.HEX.AgedGoldBright)
-	kps.Thickness = 3
+	kps.Thickness = 3.2
 	kps.Parent = kingdomPill
 
-	Components.CreateIconImage(kingdomPill, "bldg_keep", UDim2.fromOffset(44, 44), UDim2.fromOffset(8, 7), 7)
+	Components.CreateIconImage(kingdomPill, "bldg_keep", UDim2.fromOffset(48, 48), UDim2.fromOffset(8, 8), 7)
+	Components.CreateIconImage(kingdomPill, "orn_rivet_gold", UDim2.fromOffset(12, 12), UDim2.new(1, -16, 0, 5), 8)
+	Components.CreateIconImage(kingdomPill, "orn_rivet_gold", UDim2.fromOffset(12, 12), UDim2.new(1, -16, 1, -17), 8)
 
 	local keepTitleLbl = Instance.new("TextLabel")
 	keepTitleLbl.Name = "KeepLevel"
-	keepTitleLbl.Size = UDim2.new(1, -64, 0, 24)
-	keepTitleLbl.Position = UDim2.fromOffset(58, 6)
+	keepTitleLbl.Size = UDim2.new(1, -78, 0, 26)
+	keepTitleLbl.Position = UDim2.fromOffset(62, 6)
 	keepTitleLbl.BackgroundTransparency = 1
 	keepTitleLbl.FontFace = Components.GetFont("ExtraBold")
-	keepTitleLbl.TextSize = 18
+	keepTitleLbl.TextSize = 20
 	keepTitleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
 	keepTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
 	keepTitleLbl.Text = "Kale Lv.1"
 	keepTitleLbl.ZIndex = 7
 	keepTitleLbl.Parent = kingdomPill
-	Components.ApplyTextStroke(keepTitleLbl, "#112440", 2)
+	Components.ApplyTextStroke(keepTitleLbl, "#112440", 2.2)
 
 	local keepSubLbl = Instance.new("TextLabel")
 	keepSubLbl.Name = "MergeAndGS"
-	keepSubLbl.Size = UDim2.new(1, -64, 0, 18)
-	keepSubLbl.Position = UDim2.fromOffset(58, 32)
+	keepSubLbl.Size = UDim2.new(1, -78, 0, 20)
+	keepSubLbl.Position = UDim2.fromOffset(62, 34)
 	keepSubLbl.BackgroundTransparency = 1
 	keepSubLbl.FontFace = Components.GetFont("Bold")
-	keepSubLbl.TextSize = 13
+	keepSubLbl.TextSize = 14
 	keepSubLbl.TextColor3 = Theme.Color(Tokens.HEX.AgedGoldBright)
 	keepSubLbl.TextXAlignment = Enum.TextXAlignment.Left
 	keepSubLbl.Text = "Merge M0  ·  GS 0"
 	keepSubLbl.ZIndex = 7
 	keepSubLbl.Parent = kingdomPill
-	Components.ApplyTextStroke(keepSubLbl, "#112440", 1.5)
+	Components.ApplyTextStroke(keepSubLbl, "#112440", 1.6)
 
 	-- Dynamic Compact Status Pills below Kingdom Crest (HIDDEN when idle — ZERO empty side boxes!)
 	local dynamicStack = Instance.new("Frame")
@@ -215,12 +219,12 @@ function MainHudView.Mount(
 	})
 	raidAlertPill.Visible = false
 
-	-- 2. TOP-CENTER FLOATING 3D RESOURCE CAPSULES (Oversized painted PNG icons!)
-	local resWidgets: { [string]: { valueLbl: TextLabel, subLbl: TextLabel, setFill: (number, string?) -> (), frame: Frame } } = {}
+	-- 2. TOP-CENTER FLOATING 3D RESOURCE CAPSULES (Larger readable text, wood-grain & value pop!)
+	local resWidgets: { [string]: { valueLbl: TextLabel, subLbl: TextLabel, setFill: (number, string?) -> (), frame: Frame, popScale: UIScale, lastVal: number } } = {}
 	local resStrip = Instance.new("Frame")
 	resStrip.Name = "FloatingResourceStrip"
-	resStrip.Size = UDim2.fromOffset(884, 52)
-	resStrip.Position = UDim2.new(0.5, 56, 0, 14)
+	resStrip.Size = UDim2.fromOffset(936, 56)
+	resStrip.Position = UDim2.new(0.5, 68, 0, 14)
 	resStrip.AnchorPoint = Vector2.new(0.5, 0)
 	resStrip.BackgroundTransparency = 1
 	resStrip.ClipsDescendants = false
@@ -237,7 +241,7 @@ function MainHudView.Mount(
 		local cell = Instance.new("Frame")
 		cell.Name = "Res_" .. rDef.id
 		cell.LayoutOrder = rIdx
-		cell.Size = UDim2.fromOffset(136, 46)
+		cell.Size = UDim2.fromOffset(144, 52)
 		cell.BackgroundColor3 = Theme.Color("#362012")
 		cell.BorderSizePixel = 0
 		cell.ClipsDescendants = false
@@ -248,46 +252,61 @@ function MainHudView.Mount(
 		cc.Parent = cell
 		local cs = Instance.new("UIStroke")
 		cs.Color = Theme.Color(rDef.hex)
-		cs.Thickness = 2.5
+		cs.Thickness = 2.8
 		cs.Parent = cell
+		local popScale = Instance.new("UIScale")
+		popScale.Scale = 1
+		popScale.Parent = cell
+
+		local woodClip = Instance.new("Frame")
+		woodClip.Size = UDim2.fromScale(1, 1)
+		woodClip.BackgroundTransparency = 1
+		woodClip.ClipsDescendants = true
+		woodClip.ZIndex = 5
+		woodClip.Parent = cell
+		local wcc = Instance.new("UICorner")
+		wcc.CornerRadius = UDim.new(0, 12)
+		wcc.Parent = woodClip
+		Components.CreateTiledTexture(woodClip, "tex_wood_grain_tile", 128, 0.56, 5)
 
 		-- Oversized painted PNG icon popping slightly over left edge
-		Components.CreateIconImage(cell, rDef.iconAssetId, UDim2.fromOffset(40, 40), UDim2.fromOffset(-8, 3), 8)
+		Components.CreateIconImage(cell, rDef.iconAssetId, UDim2.fromOffset(44, 44), UDim2.fromOffset(-10, 4), 8)
 
 		local valLbl = Instance.new("TextLabel")
-		valLbl.Size = UDim2.new(1, -38, 0, 20)
-		valLbl.Position = UDim2.fromOffset(34, 2)
+		valLbl.Size = UDim2.new(1, -40, 0, 22)
+		valLbl.Position = UDim2.fromOffset(36, 2)
 		valLbl.BackgroundTransparency = 1
 		valLbl.FontFace = Components.GetFont("ExtraBold")
-		valLbl.TextSize = 14
+		valLbl.TextSize = 16
 		valLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
 		valLbl.TextXAlignment = Enum.TextXAlignment.Left
 		valLbl.TextTruncate = Enum.TextTruncate.AtEnd
 		valLbl.Text = "0"
 		valLbl.ZIndex = 7
 		valLbl.Parent = cell
-		Components.ApplyTextStroke(valLbl, "#1A0F08", 1.8)
+		Components.ApplyTextStroke(valLbl, "#1A0F08", 2)
 
 		local subLbl = Instance.new("TextLabel")
-		subLbl.Size = UDim2.new(1, -38, 0, 14)
-		subLbl.Position = UDim2.fromOffset(34, 20)
+		subLbl.Size = UDim2.new(1, -40, 0, 14)
+		subLbl.Position = UDim2.fromOffset(36, 23)
 		subLbl.BackgroundTransparency = 1
 		subLbl.FontFace = Components.GetFont("Bold")
-		subLbl.TextSize = 11
+		subLbl.TextSize = 12
 		subLbl.TextColor3 = Theme.Color("#A8F09C")
 		subLbl.TextXAlignment = Enum.TextXAlignment.Left
 		subLbl.Text = "+0/dk"
 		subLbl.ZIndex = 7
 		subLbl.Parent = cell
+		Components.ApplyTextStroke(subLbl, "#140A04", 1.2)
 
 		local _, setFill = Components.CreateProgressBar({
-			size = UDim2.new(1, -40, 0, 6),
-			position = UDim2.new(0, 34, 1, -9),
+			size = UDim2.new(1, -42, 0, 8),
+			position = UDim2.new(0, 36, 1, -11),
 			fillHex = rDef.hex,
 			parent = cell,
 		})
 
-		resWidgets[rDef.id] = { valueLbl = valLbl, subLbl = subLbl, setFill = setFill, frame = cell }
+		resWidgets[rDef.id] = { valueLbl = valLbl, subLbl = subLbl, setFill = setFill, frame = cell, popScale = popScale, lastVal = -1 }
 	end
 
 	-- Food-0 penalty banner (hidden unless food == 0)
@@ -383,14 +402,15 @@ function MainHudView.Mount(
 	})
 	qBtn6.LayoutOrder = 6
 
-	-- 4. BOTTOM-CENTER CHUNKY 3D 5-TAB NAVIGATION DOCK (§18: Köy, İnşa, Ordu, Gelişim, Koleksiyon)
+	-- 4. BOTTOM-CENTER CLASH-STYLE 5-TAB NAVIGATION DOCK (Icon-Above-Label + Rising Gold Active Tab!)
 	local navBar = Instance.new("Frame")
 	navBar.Name = "BottomNavBar"
-	navBar.Size = UDim2.fromOffset(692, 76)
-	navBar.Position = UDim2.new(0.5, 0, 1, -14)
+	navBar.Size = UDim2.fromOffset(704, 82)
+	navBar.Position = UDim2.new(0.5, 0, 1, -12)
 	navBar.AnchorPoint = Vector2.new(0.5, 1)
 	navBar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	navBar.BorderSizePixel = 0
+	navBar.ClipsDescendants = false
 	navBar.ZIndex = 5
 	navBar.Parent = nav
 	local nbc = Instance.new("UICorner")
@@ -402,32 +422,108 @@ function MainHudView.Mount(
 	nbg.Parent = navBar
 	local nbs = Instance.new("UIStroke")
 	nbs.Color = Theme.Color(Tokens.HEX.AgedGoldBright)
-	nbs.Thickness = 3
+	nbs.Thickness = 3.2
 	nbs.Parent = navBar
 
-	local navLayout = Instance.new("UIListLayout")
-	navLayout.FillDirection = Enum.FillDirection.Horizontal
-	navLayout.Padding = UDim.new(0, 10)
-	navLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	navLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	navLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	navLayout.Parent = navBar
+	local navWoodClip = Instance.new("Frame")
+	navWoodClip.Size = UDim2.fromScale(1, 1)
+	navWoodClip.BackgroundTransparency = 1
+	navWoodClip.ClipsDescendants = true
+	navWoodClip.ZIndex = 5
+	navWoodClip.Parent = navBar
+	local nwcc = Instance.new("UICorner")
+	nwcc.CornerRadius = UDim.new(0, 16)
+	nwcc.Parent = navWoodClip
+	Components.CreateTiledTexture(navWoodClip, "tex_wood_grain_tile", 160, 0.50, 5)
 
-	local tabButtons: { [string]: TextButton } = {}
+	Components.CreateIconImage(navBar, "orn_rivet_gold", UDim2.fromOffset(14, 14), UDim2.fromOffset(6, 6), 8)
+	Components.CreateIconImage(navBar, "orn_rivet_gold", UDim2.fromOffset(14, 14), UDim2.new(1, -20, 0, 6), 8)
+
+	local tabButtons: { [string]: { btn: TextButton, face: Frame, lip: Frame, grad: UIGradient } } = {}
+	local slotW = 126
+	local gap = 10
+	local totalW = #Tokens.MAIN_TABS * slotW + (#Tokens.MAIN_TABS - 1) * gap
+	local startX = math.floor((704 - totalW) / 2)
+
 	for tabIdx, tabDef in ipairs(Tokens.MAIN_TABS) do
-		local tb = Components.CreateButton({
-			name = "Tab_" .. tabDef.id,
-			text = tabDef.label,
-			variant = "Tab",
-			iconAssetId = tabDef.iconAssetId,
-			size = UDim2.fromOffset(124, 56),
-			onClick = function()
-				callbacks.onToggleWindow(tabDef.id, nil)
-			end,
-			parent = navBar,
-		})
-		tb.LayoutOrder = tabIdx
-		tabButtons[tabDef.id] = tb
+		local v = Theme.BUTTON_VARIANTS.Tab
+		local xPos = startX + (tabIdx - 1) * (slotW + gap)
+
+		local btn = Instance.new("TextButton")
+		btn.Name = "Tab_" .. tabDef.id
+		btn.Size = UDim2.fromOffset(slotW, 66)
+		btn.Position = UDim2.fromOffset(xPos, 8)
+		btn.BackgroundTransparency = 1
+		btn.Text = ""
+		btn.AutoButtonColor = false
+		btn.ZIndex = 6
+		btn.Parent = navBar
+
+		local lip = Instance.new("Frame")
+		lip.Name = "BaseLip"
+		lip.Size = UDim2.fromScale(1, 1)
+		lip.BackgroundColor3 = Theme.Color(v.lipHex)
+		lip.BorderSizePixel = 0
+		lip.Active = false
+		lip.ZIndex = 6
+		lip.Parent = btn
+		local lc = Instance.new("UICorner")
+		lc.CornerRadius = UDim.new(0, 12)
+		lc.Parent = lip
+		local ls = Instance.new("UIStroke")
+		ls.Color = Theme.Color(v.border)
+		ls.Thickness = 2.5
+		ls.Parent = lip
+
+		local face = Instance.new("Frame")
+		face.Name = "Face"
+		face.Size = UDim2.new(1, 0, 1, -5)
+		face.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		face.BorderSizePixel = 0
+		face.Active = false
+		face.ZIndex = 7
+		face.Parent = btn
+		local fc = Instance.new("UICorner")
+		fc.CornerRadius = UDim.new(0, 11)
+		fc.Parent = face
+		local fg = Instance.new("UIGradient")
+		fg.Rotation = 90
+		fg.Color = ColorSequence.new(Theme.Color(v.topHex), Theme.Color(v.botHex))
+		fg.Parent = face
+
+		local gloss = Instance.new("Frame")
+		gloss.Size = UDim2.new(1, -12, 0, 7)
+		gloss.Position = UDim2.fromOffset(6, 3)
+		gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		gloss.BackgroundTransparency = 0.72
+		gloss.BorderSizePixel = 0
+		gloss.Active = false
+		gloss.ZIndex = 8
+		gloss.Parent = face
+		local gc = Instance.new("UICorner")
+		gc.CornerRadius = UDim.new(0, 4)
+		gc.Parent = gloss
+
+		Components.CreateIconImage(face, tabDef.iconAssetId, UDim2.fromOffset(36, 36), UDim2.new(0.5, 0, 0, 4), 9, Vector2.new(0.5, 0))
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -6, 0, 18)
+		lbl.Position = UDim2.new(0, 3, 1, -20)
+		lbl.BackgroundTransparency = 1
+		lbl.FontFace = Components.GetFont("ExtraBold")
+		lbl.TextSize = 13
+		lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+		lbl.Text = tabDef.label
+		lbl.Active = false
+		lbl.ZIndex = 9
+		lbl.Parent = face
+		Components.ApplyTextStroke(lbl, "#142642", 1.8)
+
+		btn.Activated:Connect(function()
+			callbacks.onToggleWindow(tabDef.id, nil)
+		end)
+
+		tabButtons[tabDef.id] = { btn = btn, face = face, lip = lip, grad = fg }
 	end
 
 	-- 5. CONTEXTUAL SELECTION DOCK (§18, hidden until selection)
@@ -477,6 +573,11 @@ function MainHudView.Mount(
 				w.subLbl.Text = if locked then "Merge 1" elseif ratio >= 0.99 then "DOLU" else Theme.FormatRatePerMin(rates[rDef.id] or 0)
 				w.subLbl.TextColor3 = Theme.Color(if locked then "#B8C4D0" elseif ratio >= 0.99 then "#FFD95C" else "#A8F09C")
 				w.setFill(if locked then 0 else ratio, nil)
+				if w.lastVal >= 0 and val > w.lastVal and Components.GetAnimationIntensity() ~= "Off" then
+					w.popScale.Scale = 1.12
+					TweenService:Create(w.popScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.0 }):Play()
+				end
+				w.lastVal = val
 			end
 		end
 
@@ -504,18 +605,24 @@ function MainHudView.Mount(
 			rTxt.Text = "Raid: " .. tostring(def.activeRaidState)
 		end
 
-		-- Highlight active tab face in Gold vs Royal Blue
+		-- Clash-style rising gold active tab with smooth Back.Out tween
 		local active = controller.state.openWindow
-		for id, btn in pairs(tabButtons) do
-			local face = btn:FindFirstChild("Face")
-			local grad = if face then face:FindFirstChildOfClass("UIGradient") else nil
-			local lip = btn:FindFirstChild("BaseLip") :: Frame?
-			local v = if active == id then Theme.BUTTON_VARIANTS.Primary else Theme.BUTTON_VARIANTS.Tab
-			if grad then
-				grad.Color = ColorSequence.new(Theme.Color(v.topHex), Theme.Color(v.botHex))
-			end
-			if lip then
-				lip.BackgroundColor3 = Theme.Color(v.lipHex)
+		local anim = Components.GetAnimationIntensity()
+		for id, info in pairs(tabButtons) do
+			local isActive = (active == id)
+			local v = if isActive then Theme.BUTTON_VARIANTS.Primary else Theme.BUTTON_VARIANTS.Tab
+			info.grad.Color = ColorSequence.new(Theme.Color(v.topHex), Theme.Color(v.botHex))
+			info.lip.BackgroundColor3 = Theme.Color(v.lipHex)
+			local targetSize = if isActive then UDim2.fromOffset(126, 76) else UDim2.fromOffset(126, 66)
+			local targetPos = UDim2.fromOffset(info.btn.Position.X.Offset, if isActive then -4 else 8)
+			if anim ~= "Off" then
+				TweenService:Create(info.btn, TweenInfo.new(Tokens.ANIM.TabSwitch, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+					Size = targetSize,
+					Position = targetPos,
+				}):Play()
+			else
+				info.btn.Size = targetSize
+				info.btn.Position = targetPos
 			end
 		end
 

@@ -51,6 +51,8 @@ function CollectionBookScreen.Render(
 	local filter = activeFilter or "All"
 	local collSnap = snap.collection or {}
 	local ownedMap = collSnap.items or {}
+	local equippedRace = tostring(collSnap.equippedRace or "Race_Human")
+	local equippedKing = tostring(collSnap.equippedKing or "King_Starter")
 
 	-- Top Category Filter Strip + Right Shard/Count Icon Pills
 	local topRow = Instance.new("Frame")
@@ -114,32 +116,44 @@ function CollectionBookScreen.Render(
 		parent = statHolder,
 	})
 
-	-- Responsive 4-column visual Collectible Card Grid (202x182 cards with 64px icons/portraits)
-	local grid = Components.CreateGrid(body, UDim2.fromOffset(202, 182), UDim2.fromOffset(14, 18), UDim2.new(1, 0, 1, -46), UDim2.fromOffset(0, 44))
+	-- Responsive 4-column visual Collectible Card Grid (202x204 cards with 72px pedestals, sunburst & badges)
+	local grid = Components.CreateGrid(body, UDim2.fromOffset(202, 204), UDim2.fromOffset(14, 18), UDim2.new(1, 0, 1, -46), UDim2.fromOffset(0, 44))
 	for _, item in ipairs(SAMPLE_CATALOG_META) do
 		if filter == "All" or item.category == filter then
 			local ownedEntry = ownedMap[item.id]
 			local isOwned = ownedEntry ~= nil and ownedEntry.owned == true
+			local isEquipped = isOwned and (item.id == equippedRace or item.id == equippedKing)
 			local stage = if isOwned then (tonumber(ownedEntry.stage) or 1) else nil
 			local card = Components.CreateRarityCard({
 				name = "Coll_" .. item.id,
 				title = item.name,
-				subtitle = if isOwned then "Sahip" else "Kilitli",
+				subtitle = if isEquipped then "Kuşanıldı" elseif isOwned then "Sahip" else "Kilitli",
 				rarity = item.rarity,
 				stage = stage,
 				iconAssetId = item.icon,
-				iconSize = 62,
+				iconSize = 72,
 				layoutMode = "Vertical",
-				size = UDim2.fromOffset(202, 182),
+				size = UDim2.fromOffset(202, 204),
 				locked = not isOwned,
+				equipped = isEquipped,
 				parent = grid,
 			})
-			if isOwned and (item.category == "Race" or item.category == "King") then
+			if isEquipped then
+				local eqBtn = Components.CreateButton({
+					text = "Kuşanıldı",
+					variant = "Primary",
+					disabled = false,
+					size = UDim2.fromOffset(112, 30),
+					position = UDim2.new(0.5, -56, 1, -36),
+					parent = card,
+				})
+				eqBtn.Active = false
+			elseif isOwned and (item.category == "Race" or item.category == "King") then
 				Components.CreateButton({
 					text = "Kuşan",
 					variant = "Confirm",
-					size = UDim2.fromOffset(104, 28),
-					position = UDim2.new(0.5, -52, 1, -34),
+					size = UDim2.fromOffset(112, 30),
+					position = UDim2.new(0.5, -56, 1, -36),
 					onClick = function()
 						callbacks.onDispatch("SwapRaceOrKing", { kind = item.category, itemId = item.id })
 					end,

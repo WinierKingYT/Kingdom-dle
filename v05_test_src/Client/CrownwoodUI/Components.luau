@@ -18,6 +18,18 @@ local FONT_EXTRABOLD = Font.fromEnum(Enum.Font.BuilderSansExtraBold)
 local FONT_BOLD = Font.fromEnum(Enum.Font.BuilderSansBold)
 local FONT_MEDIUM = Font.fromEnum(Enum.Font.BuilderSansMedium)
 
+local animationIntensity = "Full" -- "Full" | "Reduced" | "Off"
+
+function Components.SetAnimationIntensity(mode: string)
+	if mode == "Full" or mode == "Reduced" or mode == "Off" then
+		animationIntensity = mode
+	end
+end
+
+function Components.GetAnimationIntensity(): string
+	return animationIntensity
+end
+
 function Components.GetFont(weight: string?): Font
 	if weight == "ExtraBold" then
 		return FONT_EXTRABOLD
@@ -71,6 +83,93 @@ function Components.CreateIconImage(
 		return nil
 	end
 	AssetRegistry.WatchImageLoad(img, assetId)
+	return img
+end
+
+-- Seamless tiled texture overlay (wood grain, parchment vellum)
+function Components.CreateTiledTexture(
+	parent: Instance,
+	assetId: string,
+	tileSize: number,
+	transparency: number,
+	zIndex: number?,
+	colorHex: string?
+): ImageLabel?
+	local props = AssetRegistry.GetImageProps(assetId)
+	if not props.hasUploadedAsset then
+		return nil
+	end
+	local img = Instance.new("ImageLabel")
+	local ok, err = pcall(function()
+		img.Name = "Tile_" .. assetId
+		img.Size = UDim2.fromScale(1, 1)
+		img.BackgroundTransparency = 1
+		img.Image = props.image
+		img.ImageTransparency = transparency
+		if colorHex then
+			img.ImageColor3 = Theme.Color(colorHex)
+		end
+		img.ScaleType = Enum.ScaleType.Tile
+		img.TileSize = UDim2.fromOffset(tileSize, tileSize)
+		img.Active = false
+		img.ZIndex = zIndex or 3
+		img.Parent = parent
+	end)
+	if not ok then
+		img:Destroy()
+		AssetRegistry.MarkLoadFailed(assetId, tostring(err))
+		return nil
+	end
+	AssetRegistry.WatchImageLoad(img, assetId)
+	return img
+end
+
+-- Soft tinted radial sunburst halo behind Epic/Legendary/Mythic art & Day 7 grand reward
+function Components.CreateSunburstBackdrop(
+	parent: Instance,
+	colorHex: string,
+	sizePx: number,
+	zIndex: number?,
+	animate: boolean?
+): ImageLabel?
+	local props = AssetRegistry.GetImageProps("fx_sunburst_halo")
+	if not props.hasUploadedAsset then
+		return nil
+	end
+	local img = Instance.new("ImageLabel")
+	local ok, err = pcall(function()
+		img.Name = "SunburstHalo"
+		img.Size = UDim2.fromOffset(sizePx, sizePx)
+		img.AnchorPoint = Vector2.new(0.5, 0.5)
+		img.Position = UDim2.fromScale(0.5, 0.5)
+		img.BackgroundTransparency = 1
+		img.Image = props.image
+		img.ImageColor3 = Theme.Color(colorHex)
+		img.ImageTransparency = 0.22
+		img.ScaleType = Enum.ScaleType.Fit
+		img.Active = false
+		img.ZIndex = zIndex or 7
+		img.Parent = parent
+	end)
+	if not ok then
+		img:Destroy()
+		AssetRegistry.MarkLoadFailed("fx_sunburst_halo", tostring(err))
+		return nil
+	end
+	AssetRegistry.WatchImageLoad(img, "fx_sunburst_halo")
+	if animate and animationIntensity == "Full" then
+		local tw = TweenService:Create(
+			img,
+			TweenInfo.new(18, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, false),
+			{ Rotation = 360 }
+		)
+		tw:Play()
+		img.AncestryChanged:Connect(function(_, newParent)
+			if newParent == nil then
+				tw:Cancel()
+			end
+		end)
+	end
 	return img
 end
 
@@ -183,6 +282,7 @@ function Components.CreatePanel(opts: {
 	anchorPoint: Vector2?,
 	title: string?,
 	closable: boolean?,
+	animateOpen: boolean?,
 	onClose: (() -> ())?,
 	parent: Instance,
 }): (Frame, Frame)
@@ -217,6 +317,7 @@ function Components.CreatePanel(opts: {
 	shell.Size = UDim2.fromScale(1, 1)
 	shell.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	shell.BorderSizePixel = 0
+	shell.ClipsDescendants = true
 	shell.ZIndex = 2
 	shell.Parent = root
 	local shellCorner = Instance.new("UICorner")
@@ -231,6 +332,9 @@ function Components.CreatePanel(opts: {
 	shellStroke.Thickness = Tokens.STROKE.Heavy
 	shellStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	shellStroke.Parent = shell
+	if (opts.material or "WalnutMain") == "WalnutMain" then
+		Components.CreateTiledTexture(shell, "tex_wood_grain_tile", 180, 0.52, 2)
+	end
 
 	-- Inner Radiant Gold Rim
 	local goldRim = Instance.new("Frame")
@@ -245,16 +349,17 @@ function Components.CreatePanel(opts: {
 	grc.Parent = goldRim
 	local grs = Instance.new("UIStroke")
 	grs.Color = Theme.Color(mat.border)
-	grs.Thickness = 2
+	grs.Thickness = 2.2
 	grs.Parent = goldRim
 
-	-- Bright Warm Parchment Interior Well
+	-- Bright Warm Parchment Interior Well (with subtle tiled vellum grain + top recessed shadow)
 	local innerWell = Instance.new("Frame")
 	innerWell.Name = "ParchmentWell"
 	innerWell.Size = UDim2.new(1, -20, 1, -20)
 	innerWell.Position = UDim2.fromOffset(10, 10)
 	innerWell.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	innerWell.BorderSizePixel = 0
+	innerWell.ClipsDescendants = true
 	innerWell.ZIndex = 3
 	innerWell.Parent = root
 	local iwc = Instance.new("UICorner")
@@ -266,16 +371,47 @@ function Components.CreatePanel(opts: {
 	iwg.Parent = innerWell
 	local iws = Instance.new("UIStroke")
 	iws.Color = Theme.Color(Tokens.HEX.ParchmentBorder)
-	iws.Thickness = 1.5
+	iws.Thickness = 1.8
 	iws.Parent = innerWell
+	Components.CreateTiledTexture(innerWell, "tex_parchment_tile", 192, 0.62, 3)
+
+	local topInsetShadow = Instance.new("Frame")
+	topInsetShadow.Name = "TopInsetShadow"
+	topInsetShadow.Size = UDim2.new(1, 0, 0, 8)
+	topInsetShadow.Position = UDim2.fromOffset(0, 0)
+	topInsetShadow.BackgroundColor3 = Theme.Color("#3B2212")
+	topInsetShadow.BackgroundTransparency = 0.86
+	topInsetShadow.BorderSizePixel = 0
+	topInsetShadow.ZIndex = 4
+	topInsetShadow.Parent = innerWell
+
+	-- Forged Gold Corner Brackets on main medieval windows (4 corners, 0/90/180/270 deg)
+	if (opts.material or "WalnutMain") == "WalnutMain" and opts.size.X.Offset >= 360 then
+		local cornerSpecs = {
+			{ pos = UDim2.fromOffset(-4, -4), rot = 0 },
+			{ pos = UDim2.new(1, -28, 0, -4), rot = 90 },
+			{ pos = UDim2.new(1, -28, 1, -28), rot = 180 },
+			{ pos = UDim2.new(0, -4, 1, -28), rot = 270 },
+		}
+		for _, cs in ipairs(cornerSpecs) do
+			local cImg = Components.CreateIconImage(root, "orn_corner_gold", UDim2.fromOffset(32, 32), cs.pos, 9)
+			if cImg then
+				cImg.Rotation = cs.rot
+			end
+		end
+	end
 
 	local bodyTop = 18
 	if opts.title then
+		-- Royal Blue & Gold Swallowtail Ribbon Tails flanking the header banner
+		Components.CreateIconImage(root, "orn_ribbon_tail_left", UDim2.fromOffset(56, 48), UDim2.fromOffset(-28, -4), 5)
+		Components.CreateIconImage(root, "orn_ribbon_tail_right", UDim2.fromOffset(56, 48), UDim2.new(1, -28, 0, -4), 5)
+
 		-- Royal Blue & Gold Ribbed Header Banner sitting proudly across top
 		local header = Instance.new("Frame")
 		header.Name = "HeaderBanner"
-		header.Size = UDim2.new(1, -24, 0, 52)
-		header.Position = UDim2.fromOffset(12, -10)
+		header.Size = UDim2.new(1, -36, 0, 52)
+		header.Position = UDim2.fromOffset(18, -10)
 		header.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 		header.BorderSizePixel = 0
 		header.ZIndex = 6
@@ -290,15 +426,18 @@ function Components.CreatePanel(opts: {
 		hGrad.Parent = header
 		local hStroke = Instance.new("UIStroke")
 		hStroke.Color = Theme.Color(Tokens.HEX.AgedGoldBright)
-		hStroke.Thickness = 2.5
+		hStroke.Thickness = 2.8
 		hStroke.Parent = header
+
+		-- Hammered gold rivets anchoring the header banner
+		Components.CreateIconImage(header, "orn_rivet_gold", UDim2.fromOffset(14, 14), UDim2.new(0, 8, 0.5, -7), 8)
 
 		-- Subtle glossy top highlight strip inside header
 		local hGloss = Instance.new("Frame")
-		hGloss.Size = UDim2.new(1, -16, 0, 10)
-		hGloss.Position = UDim2.fromOffset(8, 4)
+		hGloss.Size = UDim2.new(1, -24, 0, 10)
+		hGloss.Position = UDim2.fromOffset(12, 4)
 		hGloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		hGloss.BackgroundTransparency = 0.80
+		hGloss.BackgroundTransparency = 0.78
 		hGloss.BorderSizePixel = 0
 		hGloss.ZIndex = 7
 		hGloss.Parent = header
@@ -308,8 +447,8 @@ function Components.CreatePanel(opts: {
 
 		local titleLbl = Instance.new("TextLabel")
 		titleLbl.Name = "Title"
-		titleLbl.Size = UDim2.new(1, -66, 1, 0)
-		titleLbl.Position = UDim2.fromOffset(18, 0)
+		titleLbl.Size = UDim2.new(1, -82, 1, 0)
+		titleLbl.Position = UDim2.fromOffset(28, 0)
 		titleLbl.BackgroundTransparency = 1
 		titleLbl.FontFace = FONT_EXTRABOLD
 		titleLbl.TextSize = Tokens.TEXT_SIZE.Title
@@ -343,6 +482,16 @@ function Components.CreatePanel(opts: {
 	body.ClipsDescendants = false
 	body.ZIndex = 5
 	body.Parent = root
+
+	if opts.animateOpen and animationIntensity ~= "Off" then
+		local openScale = Instance.new("UIScale")
+		openScale.Scale = 0.94
+		openScale.Parent = root
+		local style = if animationIntensity == "Full" then Enum.EasingStyle.Back else Enum.EasingStyle.Quad
+		TweenService:Create(openScale, TweenInfo.new(Tokens.ANIM.PanelOpen, style, Enum.EasingDirection.Out), {
+			Scale = 1.0,
+		}):Play()
+	end
 
 	return root, body
 end
@@ -451,26 +600,28 @@ function Components.CreateButton(opts: {
 	Components.ApplyTextStroke(lbl, v.textStrokeHex or v.border, 1.8)
 
 	btn.MouseEnter:Connect(function()
-		if btn.Active then
+		if btn.Active and animationIntensity ~= "Off" then
 			TweenService:Create(face, TweenInfo.new(Tokens.ANIM.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 				Position = UDim2.fromOffset(0, -1),
 			}):Play()
 		end
 	end)
 	btn.MouseLeave:Connect(function()
-		TweenService:Create(face, TweenInfo.new(Tokens.ANIM.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			Position = UDim2.fromOffset(0, 0),
-		}):Play()
+		if animationIntensity ~= "Off" then
+			TweenService:Create(face, TweenInfo.new(Tokens.ANIM.Hover, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Position = UDim2.fromOffset(0, 0),
+			}):Play()
+		end
 	end)
 	btn.MouseButton1Down:Connect(function()
-		if btn.Active then
+		if btn.Active and animationIntensity ~= "Off" then
 			TweenService:Create(face, TweenInfo.new(Tokens.ANIM.Press, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 				Position = UDim2.fromOffset(0, 3),
 			}):Play()
 		end
 	end)
 	btn.MouseButton1Up:Connect(function()
-		if btn.Active then
+		if btn.Active and animationIntensity ~= "Off" then
 			TweenService:Create(face, TweenInfo.new(Tokens.ANIM.Press, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 				Position = UDim2.fromOffset(0, 0),
 			}):Play()
@@ -565,11 +716,16 @@ function Components.CreateRarityCard(opts: {
 	size: UDim2,
 	locked: boolean?,
 	selected: boolean?,
+	equipped: boolean?,
+	showSunburst: boolean?,
 	onClick: (() -> ())?,
 	parent: Instance,
 }): Frame
 	local rSpec = Tokens.RARITIES[opts.rarity or "Common"] or Tokens.RARITIES.Common
 	local isHoriz = opts.layoutMode == "Horizontal"
+	local rarityKey = opts.rarity or "Common"
+	local useSunburst = if opts.showSunburst ~= nil then opts.showSunburst else (not opts.locked and (rarityKey == "Epic" or rarityKey == "Legendary" or rarityKey == "Mythic"))
+	local useSparkle = (not opts.locked and (rarityKey == "Legendary" or rarityKey == "Mythic"))
 
 	local card = Instance.new("Frame")
 	card.Name = opts.name or "RarityCard"
@@ -585,8 +741,8 @@ function Components.CreateRarityCard(opts: {
 	c.Parent = card
 
 	local st = Instance.new("UIStroke")
-	st.Color = Theme.Color(if opts.selected then Tokens.HEX.AgedGoldBright elseif opts.locked then "#999084" else rSpec.hex)
-	st.Thickness = if opts.selected then 3.5 else 3
+	st.Color = Theme.Color(if opts.selected or opts.equipped then Tokens.HEX.AgedGoldBright elseif opts.locked then "#999084" else rSpec.hex)
+	st.Thickness = if opts.selected or opts.equipped then 3.5 else 3
 	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	st.Parent = card
 
@@ -684,7 +840,7 @@ function Components.CreateRarityCard(opts: {
 		end
 	end
 
-	local iconSz = opts.iconSize or (if isHoriz then 58 else 64)
+	local iconSz = opts.iconSize or (if isHoriz then 68 else 72)
 	if isHoriz then
 		-- Wide horizontal card (Build catalog / Army / Dungeon rows): icon pedestal on left, text on right
 		local textLeft = 12
@@ -695,6 +851,7 @@ function Components.CreateRarityCard(opts: {
 			ped.Position = UDim2.fromOffset(10, 32)
 			ped.BackgroundColor3 = Theme.Color("#F2E4C6")
 			ped.BorderSizePixel = 0
+			ped.ClipsDescendants = true
 			ped.ZIndex = 7
 			ped.Parent = card
 			local pc = Instance.new("UICorner")
@@ -704,9 +861,17 @@ function Components.CreateRarityCard(opts: {
 			ps.Color = Theme.Color(if opts.locked then "#A8A095" else rSpec.hex)
 			ps.Thickness = 2
 			ps.Parent = ped
+			if useSunburst then
+				Components.CreateSunburstBackdrop(ped, rSpec.hex, iconSz + 26, 7, true)
+			end
 			local ic = Components.CreateIconImage(ped, opts.iconAssetId, UDim2.fromOffset(iconSz, iconSz), UDim2.fromScale(0.5, 0.5), 8, Vector2.new(0.5, 0.5))
 			if ic and opts.locked then
 				ic.ImageTransparency = 0.45
+			end
+			if opts.locked then
+				Components.CreateIconImage(card, "badge_lock_iron", UDim2.fromOffset(26, 26), UDim2.fromOffset(iconSz - 6, 32 + iconSz - 12), 10)
+			elseif opts.equipped then
+				Components.CreateIconImage(card, "badge_equipped_check", UDim2.fromOffset(26, 26), UDim2.fromOffset(4, 26), 10)
 			end
 			textLeft = iconSz + 28
 		end
@@ -742,7 +907,7 @@ function Components.CreateRarityCard(opts: {
 			subLbl.Parent = card
 		end
 	else
-		-- Vertical collectible showcase card (Collection Book): big centered painted icon/portrait pedestal + bold title
+		-- Vertical collectible showcase card (Collection Book): big centered painted icon/portrait pedestal + sunburst + badges
 		local contentTop = 30
 		if opts.iconAssetId then
 			local ped = Instance.new("Frame")
@@ -752,6 +917,7 @@ function Components.CreateRarityCard(opts: {
 			ped.AnchorPoint = Vector2.new(0.5, 0)
 			ped.BackgroundColor3 = Theme.Color("#F5E8C8")
 			ped.BorderSizePixel = 0
+			ped.ClipsDescendants = true
 			ped.ZIndex = 7
 			ped.Parent = card
 			local pc = Instance.new("UICorner")
@@ -759,11 +925,29 @@ function Components.CreateRarityCard(opts: {
 			pc.Parent = ped
 			local ps = Instance.new("UIStroke")
 			ps.Color = Theme.Color(if opts.locked then "#ACA498" else rSpec.hex)
-			ps.Thickness = 2
+			ps.Thickness = 2.2
 			ps.Parent = ped
+			if useSunburst then
+				Components.CreateSunburstBackdrop(ped, rSpec.hex, iconSz + 32, 7, true)
+			end
 			local ic = Components.CreateIconImage(ped, opts.iconAssetId, UDim2.fromOffset(iconSz, iconSz), UDim2.fromScale(0.5, 0.5), 8, Vector2.new(0.5, 0.5))
 			if ic and opts.locked then
 				ic.ImageTransparency = 0.48
+			end
+			if useSparkle then
+				local sp1 = Components.CreateIconImage(card, "fx_rarity_sparkle", UDim2.fromOffset(30, 30), UDim2.new(0.5, -iconSz / 2 - 14, 0, 26), 10)
+				if sp1 then
+					sp1.ImageColor3 = Theme.Color(if rarityKey == "Mythic" then "#A8FFF8" else "#FFF2A6")
+				end
+				local sp2 = Components.CreateIconImage(card, "fx_rarity_sparkle", UDim2.fromOffset(26, 26), UDim2.new(0.5, iconSz / 2 - 10, 0, 30 + iconSz - 16), 10)
+				if sp2 then
+					sp2.ImageColor3 = Theme.Color(if rarityKey == "Mythic" then "#A8FFF8" else "#FFF2A6")
+				end
+			end
+			if opts.locked then
+				Components.CreateIconImage(card, "badge_lock_iron", UDim2.fromOffset(28, 28), UDim2.new(0.5, iconSz / 2 - 12, 0, 30 + iconSz - 14), 10)
+			elseif opts.equipped then
+				Components.CreateIconImage(card, "badge_equipped_check", UDim2.fromOffset(28, 28), UDim2.new(0.5, -iconSz / 2 - 14, 0, 26), 10)
 			end
 			contentTop = 30 + iconSz + 16
 		end
@@ -1027,6 +1211,122 @@ function Components.ShowModal(
 	})
 
 	return cleanup
+end
+
+-- Shared Active Construction Queue & Slot Footer Bar (used by Village & Build to eliminate bottom dead space)
+function Components.CreateConstructionFooterBar(parent: Instance, snap: { [string]: any }): Frame
+	local cons = snap.construction or {}
+	local jobs = if type(cons.activeJobs) == "table" then cons.activeJobs else {}
+	local maxSlots = tonumber(cons.maxSlots) or 2
+	local res = snap.resources or {}
+	local foodBal = tonumber(res.Food) or 100
+	local foodZero = (snap.resources ~= nil and foodBal <= 0)
+
+	local bar = Instance.new("Frame")
+	bar.Name = "ConstructionFooterBar"
+	bar.Size = UDim2.new(1, 0, 0, 66)
+	bar.Position = UDim2.new(0, 0, 1, -66)
+	bar.BackgroundColor3 = Theme.Color("#4A2B16")
+	bar.BorderSizePixel = 0
+	bar.ClipsDescendants = true
+	bar.ZIndex = 6
+	bar.Parent = parent
+	local bc = Instance.new("UICorner")
+	bc.CornerRadius = UDim.new(0, 12)
+	bc.Parent = bar
+	local bs = Instance.new("UIStroke")
+	bs.Color = Theme.Color(Tokens.HEX.AgedGold)
+	bs.Thickness = 2.2
+	bs.Parent = bar
+	Components.CreateTiledTexture(bar, "tex_wood_grain_tile", 160, 0.55, 6)
+
+	local ped = Instance.new("Frame")
+	ped.Size = UDim2.fromOffset(48, 48)
+	ped.Position = UDim2.fromOffset(10, 9)
+	ped.BackgroundColor3 = Theme.Color("#F3E5C8")
+	ped.BorderSizePixel = 0
+	ped.ZIndex = 7
+	ped.Parent = bar
+	local pc = Instance.new("UICorner")
+	pc.CornerRadius = UDim.new(0, 10)
+	pc.Parent = ped
+	local ps = Instance.new("UIStroke")
+	ps.Color = Theme.Color(Tokens.HEX.AgedGoldBright)
+	ps.Thickness = 1.8
+	ps.Parent = ped
+	Components.CreateIconImage(ped, "unit_worker", UDim2.fromOffset(38, 38), UDim2.fromScale(0.5, 0.5), 8, Vector2.new(0.5, 0.5))
+
+	local activeJob = jobs[1]
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(1, -356, 0, 22)
+	titleLbl.Position = UDim2.fromOffset(68, 8)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.FontFace = FONT_EXTRABOLD
+	titleLbl.TextSize = 15
+	titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	if activeJob then
+		local jName = tostring(activeJob.name or activeJob.definitionId or "Aktif İnşaat")
+		local remSec = tonumber(activeJob.remainingSec) or 14
+		titleLbl.Text = string.format("Aktif İnşaat: %s  (%s kaldı)", jName, Theme.FormatDuration(remSec))
+	else
+		titleLbl.Text = "İnşaat Kuyruğu Boş — Yeni bina veya yükseltme seçin"
+	end
+	titleLbl.ZIndex = 8
+	titleLbl.Parent = bar
+	Components.ApplyTextStroke(titleLbl, "#1A0D05", 1.8)
+
+	local _, setFill = Components.CreateProgressBar({
+		size = UDim2.new(1, -366, 0, 18),
+		position = UDim2.fromOffset(68, 36),
+		fillHex = if activeJob then Tokens.HEX.AgedGoldBright else Tokens.HEX.ForgedIronLight,
+		labelText = if activeJob then string.format("%%%d", math.floor((tonumber(activeJob.progress) or 0.65) * 100)) else "Hazır",
+		parent = bar,
+	})
+	setFill(if activeJob then (tonumber(activeJob.progress) or 0.65) else 0, nil)
+
+	local rightPills = Instance.new("Frame")
+	rightPills.Size = UDim2.fromOffset(280, 40)
+	rightPills.Position = UDim2.new(1, -290, 0.5, -20)
+	rightPills.BackgroundTransparency = 1
+	rightPills.ZIndex = 8
+	rightPills.Parent = bar
+	local rpl = Instance.new("UIListLayout")
+	rpl.FillDirection = Enum.FillDirection.Horizontal
+	rpl.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	rpl.VerticalAlignment = Enum.VerticalAlignment.Center
+	rpl.Padding = UDim.new(0, 8)
+	rpl.SortOrder = Enum.SortOrder.LayoutOrder
+	rpl.Parent = rightPills
+
+	local p1 = Components.CreateIconPill({
+		iconAssetId = "bldg_keep",
+		text = string.format("Slot: %d / %d", #jobs, maxSlots),
+		bgHex = "#2C180B",
+		borderHex = Tokens.HEX.AgedGold,
+		textHex = "#FFFFFF",
+		textStrokeHex = "#140A04",
+		height = 32,
+		parent = rightPills,
+		zIndex = 8,
+	})
+	p1.LayoutOrder = 1
+
+	local p2 = Components.CreateIconPill({
+		iconAssetId = "res_food",
+		text = if foodZero then "Hız %75" else "Hız %100",
+		bgHex = if foodZero then Tokens.HEX.Crimson else "#1E521C",
+		borderHex = if foodZero then "#FFD95C" else "#62D65A",
+		textHex = "#FFFFFF",
+		textStrokeHex = "#0E260D",
+		height = 32,
+		parent = rightPills,
+		zIndex = 8,
+	})
+	p2.LayoutOrder = 2
+
+	return bar
 end
 
 return Components

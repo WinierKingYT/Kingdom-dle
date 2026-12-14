@@ -43,6 +43,9 @@ function CrownwoodApp.Mount(playerGui: Instance, dispatchRemote: RemoteFunction,
 	local latestSnap: { [string]: any } = {}
 	local buildCatKey = "Production"
 	local collectionFilter = "All"
+	local lastAnimatedWindow: string? = nil
+
+	Components.SetAnimationIntensity(controller.state.settings.animationIntensity)
 
 	local function applyDesktopScale()
 		local cam = Workspace.CurrentCamera
@@ -61,8 +64,11 @@ function CrownwoodApp.Mount(playerGui: Instance, dispatchRemote: RemoteFunction,
 		end
 		local winId = controller.state.openWindow
 		if not winId then
+			lastAnimatedWindow = nil
 			return
 		end
+		local shouldAnimate = (lastAnimatedWindow ~= winId)
+		lastAnimatedWindow = winId
 
 		local backdrop = Instance.new("Frame")
 		backdrop.Name = "WindowBackdrop"
@@ -80,6 +86,7 @@ function CrownwoodApp.Mount(playerGui: Instance, dispatchRemote: RemoteFunction,
 			size = UDim2.fromOffset(920, 580),
 			title = WINDOW_TITLES[winId] or winId,
 			closable = true,
+			animateOpen = shouldAnimate,
 			onClose = function()
 				controller:CloseAllWindows()
 				renderActiveWindow()
@@ -191,6 +198,7 @@ function CrownwoodApp.Mount(playerGui: Instance, dispatchRemote: RemoteFunction,
 			})
 		elseif winId == "Settings" then
 			MetaArenaSettingsScreens.RenderSettings(body, controller, function()
+				Components.SetAnimationIntensity(controller.state.settings.animationIntensity)
 				applyDesktopScale()
 				renderActiveWindow()
 			end)

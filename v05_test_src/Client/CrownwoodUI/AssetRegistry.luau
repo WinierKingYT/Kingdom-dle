@@ -148,6 +148,18 @@ AssetRegistry.ASSETS = {
 	portrait_race_orc = entry("portrait_race_orc", "Portrait", "assets/ui/portraits/portrait_race_orc.png", 256, 256, false),
 	portrait_unit_paladin = entry("portrait_unit_paladin", "Portrait", "assets/ui/portraits/portrait_unit_paladin.png", 256, 256, false),
 	portrait_unit_ranged = entry("portrait_unit_ranged", "Portrait", "assets/ui/portraits/portrait_unit_ranged.png", 256, 256, false),
+
+	-- R21.4b Textures, Effects, Ornaments & Status Badges (10 assets -> 96 total)
+	tex_wood_grain_tile = entry("tex_wood_grain_tile", "Texture", "assets/ui/ornaments/tex_wood_grain_tile.png", 256, 256, false),
+	tex_parchment_tile = entry("tex_parchment_tile", "Texture", "assets/ui/ornaments/tex_parchment_tile.png", 256, 256, false),
+	fx_sunburst_halo = entry("fx_sunburst_halo", "Effect", "assets/ui/ornaments/fx_sunburst_halo.png", 256, 256, false),
+	fx_rarity_sparkle = entry("fx_rarity_sparkle", "Effect", "assets/ui/ornaments/fx_rarity_sparkle.png", 128, 128, false),
+	orn_corner_gold = entry("orn_corner_gold", "Ornament", "assets/ui/ornaments/orn_corner_gold.png", 128, 128, false),
+	orn_rivet_gold = entry("orn_rivet_gold", "Ornament", "assets/ui/ornaments/orn_rivet_gold.png", 64, 64, false),
+	orn_ribbon_tail_left = entry("orn_ribbon_tail_left", "Ornament", "assets/ui/ornaments/orn_ribbon_tail_left.png", 128, 128, false),
+	orn_ribbon_tail_right = entry("orn_ribbon_tail_right", "Ornament", "assets/ui/ornaments/orn_ribbon_tail_right.png", 128, 128, false),
+	badge_lock_iron = entry("badge_lock_iron", "Badge", "assets/ui/ornaments/badge_lock_iron.png", 128, 128, false),
+	badge_equipped_check = entry("badge_equipped_check", "Badge", "assets/ui/ornaments/badge_equipped_check.png", 128, 128, false),
 }
 
 local failedLoadReasons: { [string]: string } = {}

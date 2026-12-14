@@ -215,8 +215,8 @@ function VillageAndBuildScreens.RenderVillage(
 	wTitle.ZIndex = 6
 	wTitle.Parent = body
 
-	-- 2x2 Bright Icon-Backed Worker Task Grid
-	local wGrid = Components.CreateGrid(body, UDim2.fromOffset(426, 98), UDim2.fromOffset(16, 14), UDim2.new(1, 0, 1, -190), UDim2.fromOffset(0, 188))
+	-- 2x2 Bright Icon-Backed Worker Task Grid (sits cleanly above ConstructionFooterBar)
+	local wGrid = Components.CreateGrid(body, UDim2.fromOffset(426, 94), UDim2.fromOffset(16, 12), UDim2.new(1, 0, 1, -264), UDim2.fromOffset(0, 188))
 	for _, taskDef in ipairs(WORKER_TASKS) do
 		local card = Instance.new("Frame")
 		card.Name = "WorkerTask_" .. taskDef.id
@@ -296,6 +296,9 @@ function VillageAndBuildScreens.RenderVillage(
 			parent = card,
 		})
 	end
+
+	-- Active Construction Queue & Slot Footer Bar (eliminates bottom dead space!)
+	Components.CreateConstructionFooterBar(body, snap)
 end
 
 function VillageAndBuildScreens.RenderBuild(
@@ -334,8 +337,8 @@ function VillageAndBuildScreens.RenderBuild(
 		})
 	end
 
-	-- Responsive 2-column horizontal building grid with 58px painted icons & icon+number cost pills
-	local grid = Components.CreateGrid(body, UDim2.fromOffset(426, 128), UDim2.fromOffset(16, 14), UDim2.new(1, 0, 1, -48), UDim2.fromOffset(0, 46))
+	-- Responsive 2-column spacious 148px horizontal building grid with 68px painted art & cost pills
+	local grid = Components.CreateGrid(body, UDim2.fromOffset(426, 148), UDim2.fromOffset(16, 14), UDim2.new(1, 0, 1, -122), UDim2.fromOffset(0, 46))
 	for i, b in ipairs(activeItems) do
 		local locked = (b.minMerge ~= nil and mergeCount < b.minMerge)
 		local card = Components.CreateRarityCard({
@@ -344,17 +347,17 @@ function VillageAndBuildScreens.RenderBuild(
 			subtitle = b.desc,
 			rarity = if locked then "Common" else "Uncommon",
 			iconAssetId = b.icon,
-			iconSize = 58,
+			iconSize = 68,
 			layoutMode = "Horizontal",
-			size = UDim2.fromOffset(426, 128),
+			size = UDim2.fromOffset(426, 148),
 			locked = locked,
 			parent = grid,
 		})
 
 		-- Cost & Duration Icon Pills row at bottom-left of card
 		local costRow = Instance.new("Frame")
-		costRow.Size = UDim2.new(1, -206, 0, 26)
-		costRow.Position = UDim2.fromOffset(86, 92)
+		costRow.Size = UDim2.new(1, -214, 0, 26)
+		costRow.Position = UDim2.fromOffset(96, 108)
 		costRow.BackgroundTransparency = 1
 		costRow.ZIndex = 8
 		costRow.Parent = card
@@ -385,8 +388,8 @@ function VillageAndBuildScreens.RenderBuild(
 			text = if locked then ("M" .. tostring(b.minMerge) .. " Kilitli") else "İnşa Et",
 			variant = if locked then "Locked" else "Confirm",
 			disabled = locked,
-			size = UDim2.fromOffset(104, 38),
-			position = UDim2.new(1, -114, 1, -48),
+			size = UDim2.fromOffset(92, 38),
+			position = UDim2.new(1, -102, 1, -48),
 			onClick = function()
 				callbacks.onDispatch("BuildOrUpgrade", {
 					jobType = "NewBuilding",
@@ -398,6 +401,9 @@ function VillageAndBuildScreens.RenderBuild(
 			parent = card,
 		})
 	end
+
+	-- Active Construction Queue & Slot Footer Bar (eliminates bottom dead space!)
+	Components.CreateConstructionFooterBar(body, snap)
 end
 
 return VillageAndBuildScreens

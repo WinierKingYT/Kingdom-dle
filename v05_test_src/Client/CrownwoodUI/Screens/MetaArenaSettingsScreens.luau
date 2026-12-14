@@ -152,6 +152,11 @@ function MetaArenaSettingsScreens.RenderMetaOrArena(
 
 			if isGrand then
 				Components.CreateIconImage(tile, "rarity_legendary_crown_crest", UDim2.fromOffset(72, 34), UDim2.new(0.5, 0, 0, 4), 10, Vector2.new(0.5, 0.75))
+				local grandBurst = Components.CreateSunburstBackdrop(tile, "#F0AF24", 136, 6, true)
+				if grandBurst then
+					grandBurst.Position = UDim2.new(0.5, 0, 0.5, 4)
+					grandBurst.ImageTransparency = 0.42
+				end
 			end
 
 			-- Painted Reward Icon + Amounts Stack
@@ -215,6 +220,11 @@ function MetaArenaSettingsScreens.RenderMetaOrArena(
 			if isClaimed or isToday then
 				Components.ApplyTextStroke(stPill, "#1E1208", 1.4)
 			end
+			if isClaimed then
+				Components.CreateIconImage(tile, "badge_equipped_check", UDim2.fromOffset(22, 22), UDim2.new(1, -24, 0, 3), 9)
+			elseif not isToday and not isGrand then
+				Components.CreateIconImage(tile, "badge_lock_iron", UDim2.fromOffset(20, 20), UDim2.new(1, -23, 0, 4), 9)
+			end
 		end
 
 		Components.CreateButton({
@@ -227,18 +237,19 @@ function MetaArenaSettingsScreens.RenderMetaOrArena(
 			parent = content,
 		})
 
-		-- Bright Monument & Achievements Horizontal Legendary Card
+		-- Bright Monument & Achievements Horizontal Legendary Card (with sunburst halo behind monument!)
 		local monCard = Components.CreateRarityCard({
 			title = "Kraliyet Anıtı & Başarımlar",
 			subtitle = string.format("Anıt Aşaması: %d / 3 (Merge'de korunur)  ·  Atlanan gün seriyi sıfırlamaz", tonumber(meta.monumentStage) or 0),
 			rarity = "Legendary",
 			iconAssetId = "bldg_monument",
-			iconSize = 58,
+			iconSize = 68,
 			layoutMode = "Horizontal",
-			size = UDim2.new(1, 0, 0, 114),
+			showSunburst = true,
+			size = UDim2.new(1, 0, 0, 124),
 			parent = content,
 		})
-		monCard.Position = UDim2.fromOffset(0, 274)
+		monCard.Position = UDim2.fromOffset(0, 272)
 	else
 		local rankBox = Instance.new("TextLabel")
 		rankBox.Size = UDim2.new(1, 0, 0, 120)

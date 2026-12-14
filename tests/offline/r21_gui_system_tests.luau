@@ -52,8 +52,8 @@ check(Theme.FormatRatePerMin(24) == "+24/dk", "11_format_rate_per_min")
 -- 2. AssetRegistry & manifest.json 1:1 integrity (zero fabricated rbxassetid://!)
 check(fs.isFile("assets/ui/manifest.json"), "12_manifest_json_exists")
 local manifest = serde.decode("json", fs.readFile("assets/ui/manifest.json"))
-check(type(manifest.assets) == "table" and #manifest.assets == 86, "13_manifest_has_86_assets")
-check(manifest.uploadedCount == 86, "14_manifest_all_86_assets_uploaded")
+check(type(manifest.assets) == "table" and #manifest.assets == 96, "13_manifest_has_96_assets")
+check(manifest.uploadedCount == 96, "14_manifest_all_96_assets_uploaded")
 
 local manifestById: { [string]: any } = {}
 local seenRobloxIds: { [string]: string } = {}
@@ -147,7 +147,7 @@ local uploadedIdCount = 0
 for _ in pairs(UploadedAssetIds) do
 	uploadedIdCount += 1
 end
-check(uploadedIdCount == 86, "21j_uploaded_asset_ids_module_has_all_86_entries")
+check(uploadedIdCount == 96, "21j_uploaded_asset_ids_module_has_all_96_entries")
 
 local allLifecycleFieldsPresent = true
 for _, item in ipairs(manifest.assets) do
@@ -203,8 +203,20 @@ check(fs.isFile("assets/ui/screens/concept_a_crownwood.png")
 	and fs.isFile("assets/ui/screens/hud_mockup_crownwood_1080p.png"), "37_all_4_concept_mockups_exist")
 check(fs.isFile("assets/ui/preview_sheet.jpg") and fs.isFile("assets/ui/screens/r21_2_before_after_qc.png"), "38_r21_2_preview_and_before_after_qc_exist")
 
--- 4. R21.4 Front-Page Hybrid Theme & Token contracts
-check(Tokens.VERSION == "R21.4-V2", "39_r21_4_design_tokens_version")
+-- 4. R21.4b Front-Page AAA Hybrid Theme, Token & Ornament contracts
+check(Tokens.VERSION == "R21.4b-AAA", "39_r21_4b_design_tokens_version")
+local r214bOrnaments = {
+	"tex_wood_grain_tile", "tex_parchment_tile", "fx_sunburst_halo", "fx_rarity_sparkle",
+	"orn_corner_gold", "orn_rivet_gold", "orn_ribbon_tail_left", "orn_ribbon_tail_right",
+	"badge_lock_iron", "badge_equipped_check",
+}
+local allOrnamentsBound = true
+for _, k in ipairs(r214bOrnaments) do
+	if AssetRegistry.Get(k) == nil or UploadedAssetIds[k] == nil then
+		allOrnamentsBound = false
+	end
+end
+check(allOrnamentsBound, "39b_all_10_r21_4b_ornaments_registered_and_uploaded")
 local allRaritiesHaveTint = true
 for _, r in pairs(Tokens.RARITIES) do
 	if type(r.cardTintHex) ~= "string" or #r.cardTintHex ~= 7 then

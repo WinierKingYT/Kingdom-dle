@@ -4,6 +4,8 @@
 -- Empty table while status is AssetUploadPending; real rbxassetid://<id> entries appear after upload.
 
 local UploadedAssetIds: { [string]: string } = {
+	badge_equipped_check = "rbxassetid://92356215270229",
+	badge_lock_iron = "rbxassetid://85377304950429",
 	banner_header_royal = "rbxassetid://93474015491811",
 	bldg_archer_tower = "rbxassetid://123639469252497",
 	bldg_archery_range = "rbxassetid://83842200067695",
@@ -38,6 +40,12 @@ local UploadedAssetIds: { [string]: string } = {
 	form_defensive = "rbxassetid://101986956238393",
 	form_offensive = "rbxassetid://95676884854493",
 	form_scattered = "rbxassetid://113945508889721",
+	fx_rarity_sparkle = "rbxassetid://98931044934560",
+	fx_sunburst_halo = "rbxassetid://76486996489964",
+	orn_corner_gold = "rbxassetid://92832237560568",
+	orn_ribbon_tail_left = "rbxassetid://137894927948298",
+	orn_ribbon_tail_right = "rbxassetid://87304644783107",
+	orn_rivet_gold = "rbxassetid://124663893177048",
 	panel_iron_dark = "rbxassetid://132627316370301",
 	panel_parchment_inner = "rbxassetid://127252564520408",
 	panel_wood_main = "rbxassetid://91606506982325",
@@ -80,6 +88,8 @@ local UploadedAssetIds: { [string]: string } = {
 	sys_ranking = "rbxassetid://133578305947011",
 	sys_skill_tree = "rbxassetid://98581322224484",
 	sys_wheel = "rbxassetid://119854442166662",
+	tex_parchment_tile = "rbxassetid://140151543975121",
+	tex_wood_grain_tile = "rbxassetid://125562876000823",
 	tooltip_frame = "rbxassetid://72951803427254",
 	unit_archer = "rbxassetid://100331982186689",
 	unit_cavalry = "rbxassetid://134101440210971",

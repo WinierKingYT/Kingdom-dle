@@ -1,9 +1,9 @@
 {
   "style": "Crownwood — Krallık El İşçiliği",
   "version": "R21.3",
-  "integrationState": "AssetUploadPending",
+  "integrationState": "Uploaded",
   "totalAssets": 86,
-  "uploadedCount": 0,
+  "uploadedCount": 86,
   "notes": "Zero fabricated rbxassetid:// values. All 86 production RGBA PNGs verified with SHA-256 and lifecycle state tracking.",
   "assets": [
     {
@@ -15,7 +15,7 @@
       "height": 256,
       "bytes": 70946,
       "sha256": "44969d0501844364326963d24eba7c25e332ed1e4817ebbc5d8717c52d3f7458",
-      "uploadedSha256": "",
+      "uploadedSha256": "44969d0501844364326963d24eba7c25e332ed1e4817ebbc5d8717c52d3f7458",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -29,11 +29,11 @@
         "Components.CreatePanel"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://91606506982325",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -45,7 +45,7 @@
       "height": 256,
       "bytes": 65408,
       "sha256": "ae41d9166cd4ffb930b1565fb83cf459b9c2fe027876b2d1cab4713baacbc592",
-      "uploadedSha256": "",
+      "uploadedSha256": "ae41d9166cd4ffb930b1565fb83cf459b9c2fe027876b2d1cab4713baacbc592",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -60,11 +60,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://127252564520408",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -76,7 +76,7 @@
       "height": 256,
       "bytes": 60300,
       "sha256": "690c0db87242e6391352b29c99f815df02963e16a423ae7ce259f1a00e151e0a",
-      "uploadedSha256": "",
+      "uploadedSha256": "690c0db87242e6391352b29c99f815df02963e16a423ae7ce259f1a00e151e0a",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -91,11 +91,11 @@
         "MainHudView"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://132627316370301",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -107,7 +107,7 @@
       "height": 128,
       "bytes": 25665,
       "sha256": "4ac8a854231008e20f69e15ba4f3957123070467c26dd28e05d901445341eb7e",
-      "uploadedSha256": "",
+      "uploadedSha256": "4ac8a854231008e20f69e15ba4f3957123070467c26dd28e05d901445341eb7e",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -121,11 +121,11 @@
         "Components.CreatePanel"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://93474015491811",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -137,7 +137,7 @@
       "height": 128,
       "bytes": 39910,
       "sha256": "091d83e753fdc1f7126479d5697ddb470dc4af549a36c30678b1c4367158492e",
-      "uploadedSha256": "",
+      "uploadedSha256": "091d83e753fdc1f7126479d5697ddb470dc4af549a36c30678b1c4367158492e",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -151,11 +151,11 @@
         "Components.CreateTooltip"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://72951803427254",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -167,7 +167,7 @@
       "height": 64,
       "bytes": 16627,
       "sha256": "9c6c6df914be794e4139f6798f0a53e27bc2fd479278ddd08f6d740bbb477740",
-      "uploadedSha256": "",
+      "uploadedSha256": "9c6c6df914be794e4139f6798f0a53e27bc2fd479278ddd08f6d740bbb477740",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -181,11 +181,11 @@
         "Components.CreatePanel"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://135906556648147",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -197,7 +197,7 @@
       "height": 128,
       "bytes": 34397,
       "sha256": "379f082dedfd261ecafebb9ad069d3eb604986effe14598e2749e1924d221d63",
-      "uploadedSha256": "",
+      "uploadedSha256": "379f082dedfd261ecafebb9ad069d3eb604986effe14598e2749e1924d221d63",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -211,11 +211,11 @@
         "Components.CreateButton"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://87740264767987",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -227,7 +227,7 @@
       "height": 128,
       "bytes": 33839,
       "sha256": "80a4ae66b7d1ecb0e63fb834cffe0621752569ac5a5f720b7387b2cb7918c5b4",
-      "uploadedSha256": "",
+      "uploadedSha256": "80a4ae66b7d1ecb0e63fb834cffe0621752569ac5a5f720b7387b2cb7918c5b4",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -241,11 +241,11 @@
         "Components.CreateButton"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://112737679146535",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -257,7 +257,7 @@
       "height": 128,
       "bytes": 30577,
       "sha256": "33ba439da35de4a3ec6506c539738af3201524cf4d03297dd0ca7d454fa4a954",
-      "uploadedSha256": "",
+      "uploadedSha256": "33ba439da35de4a3ec6506c539738af3201524cf4d03297dd0ca7d454fa4a954",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -271,11 +271,11 @@
         "Components.CreateButton"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://107049252907951",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -287,7 +287,7 @@
       "height": 128,
       "bytes": 33590,
       "sha256": "cf595225d393429c9cb0d0953a883e5857458bd44118286642266b6cc8b0e2a7",
-      "uploadedSha256": "",
+      "uploadedSha256": "cf595225d393429c9cb0d0953a883e5857458bd44118286642266b6cc8b0e2a7",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -301,11 +301,11 @@
         "Components.CreateButton"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://98222411476956",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -317,7 +317,7 @@
       "height": 128,
       "bytes": 32011,
       "sha256": "f47a8178b8bf3e2fecc014af4dd4d9667022565d789604ad0976d1fe14f960c9",
-      "uploadedSha256": "",
+      "uploadedSha256": "f47a8178b8bf3e2fecc014af4dd4d9667022565d789604ad0976d1fe14f960c9",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -331,11 +331,11 @@
         "Components.CreateButton"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://132960908973212",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -347,7 +347,7 @@
       "height": 128,
       "bytes": 23820,
       "sha256": "809e9ddccb2c0adc8f5c7aa3917413312e170bdf5148a0c83f0eeb69d8ae487b",
-      "uploadedSha256": "",
+      "uploadedSha256": "809e9ddccb2c0adc8f5c7aa3917413312e170bdf5148a0c83f0eeb69d8ae487b",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -362,11 +362,11 @@
         "Components.CreateButton"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://91455180655891",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -378,7 +378,7 @@
       "height": 256,
       "bytes": 61773,
       "sha256": "eec1aba5ac96de1dd7e1686154ef6c0e2b38b6161a015e111bfec5247f9bdc00",
-      "uploadedSha256": "",
+      "uploadedSha256": "eec1aba5ac96de1dd7e1686154ef6c0e2b38b6161a015e111bfec5247f9bdc00",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -392,11 +392,11 @@
         "Components.CreateRarityCard"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://127818118624065",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -408,7 +408,7 @@
       "height": 256,
       "bytes": 65765,
       "sha256": "4d33c320a70bfc0f76cbc4cddefc6775ffb10e5031870da01e783002536d702d",
-      "uploadedSha256": "",
+      "uploadedSha256": "4d33c320a70bfc0f76cbc4cddefc6775ffb10e5031870da01e783002536d702d",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -422,11 +422,11 @@
         "Components.CreateRarityCard"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://115292552953066",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -438,7 +438,7 @@
       "height": 256,
       "bytes": 65027,
       "sha256": "f9df5d3561c9bc284e85eb8f7ca18d9334dc39682b5319a779905e033571e8ca",
-      "uploadedSha256": "",
+      "uploadedSha256": "f9df5d3561c9bc284e85eb8f7ca18d9334dc39682b5319a779905e033571e8ca",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -452,11 +452,11 @@
         "Components.CreateRarityCard"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://129614725251456",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -468,7 +468,7 @@
       "height": 256,
       "bytes": 64912,
       "sha256": "364c3f3ca61281ec30ad2215e4501a28c480f2a8679fa16ffe530f49a373b704",
-      "uploadedSha256": "",
+      "uploadedSha256": "364c3f3ca61281ec30ad2215e4501a28c480f2a8679fa16ffe530f49a373b704",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -482,11 +482,11 @@
         "Components.CreateRarityCard"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://104744790092247",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -498,7 +498,7 @@
       "height": 256,
       "bytes": 70361,
       "sha256": "8c3db62cff05753d310b92e46843c7a720859f4fa0ec5e484ef2b96b5fce346e",
-      "uploadedSha256": "",
+      "uploadedSha256": "8c3db62cff05753d310b92e46843c7a720859f4fa0ec5e484ef2b96b5fce346e",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -512,11 +512,11 @@
         "Components.CreateRarityCard"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://109769697426517",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -528,7 +528,7 @@
       "height": 256,
       "bytes": 62325,
       "sha256": "cf10d274d43094cd60d9c318f337ba93b41ea339d1ee914cb428771186492d74",
-      "uploadedSha256": "",
+      "uploadedSha256": "cf10d274d43094cd60d9c318f337ba93b41ea339d1ee914cb428771186492d74",
       "version": "R21.3",
       "isNineSlice": true,
       "sliceCenter": [
@@ -542,11 +542,11 @@
         "Components.CreateRarityCard"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://116315891396020",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -558,7 +558,7 @@
       "height": 128,
       "bytes": 18666,
       "sha256": "0c3bfdbd2c97a40607ea78abba346d88baf92b3ea04665a8f81ca69c604ea345",
-      "uploadedSha256": "",
+      "uploadedSha256": "0c3bfdbd2c97a40607ea78abba346d88baf92b3ea04665a8f81ca69c604ea345",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -568,11 +568,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://90054781776940",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -584,7 +584,7 @@
       "height": 128,
       "bytes": 20377,
       "sha256": "2745f46def92f9533c9d29b348a82ea685441d19512b354b5acd22f2489660a6",
-      "uploadedSha256": "",
+      "uploadedSha256": "2745f46def92f9533c9d29b348a82ea685441d19512b354b5acd22f2489660a6",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -594,11 +594,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://74604427810427",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -610,7 +610,7 @@
       "height": 128,
       "bytes": 19790,
       "sha256": "3b1e18f70fbad8edf6aa3cc26ca5db0aa31c2f09f5349188df7d6ae37f31c857",
-      "uploadedSha256": "",
+      "uploadedSha256": "3b1e18f70fbad8edf6aa3cc26ca5db0aa31c2f09f5349188df7d6ae37f31c857",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -620,11 +620,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://131209087250149",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -636,7 +636,7 @@
       "height": 128,
       "bytes": 26412,
       "sha256": "4b1cdf49f4b1eae3a2d4b04a669ffc2e78ef68787ea126357226ced0f59de03b",
-      "uploadedSha256": "",
+      "uploadedSha256": "4b1cdf49f4b1eae3a2d4b04a669ffc2e78ef68787ea126357226ced0f59de03b",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -646,11 +646,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://103128262893243",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -662,7 +662,7 @@
       "height": 128,
       "bytes": 19870,
       "sha256": "ee8eefd20dab57e550f7b95649030dd34eb61c7e28df93a39eb2d828b9804c08",
-      "uploadedSha256": "",
+      "uploadedSha256": "ee8eefd20dab57e550f7b95649030dd34eb61c7e28df93a39eb2d828b9804c08",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -672,11 +672,11 @@
         "MarketWheelBuffScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://110503501981467",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -688,7 +688,7 @@
       "height": 128,
       "bytes": 18467,
       "sha256": "2c12b474724e7cd81f228d24ceff60b8be57a844dadeefb4b8ed7d4160388ccd",
-      "uploadedSha256": "",
+      "uploadedSha256": "2c12b474724e7cd81f228d24ceff60b8be57a844dadeefb4b8ed7d4160388ccd",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -698,11 +698,11 @@
         "MarketWheelBuffScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://134362347129989",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -714,7 +714,7 @@
       "height": 128,
       "bytes": 26216,
       "sha256": "a7612829c943be94be20e5b7fe4d78240b24a83bf42c40968486c0c57a2db7c1",
-      "uploadedSha256": "",
+      "uploadedSha256": "a7612829c943be94be20e5b7fe4d78240b24a83bf42c40968486c0c57a2db7c1",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -724,11 +724,11 @@
         "MarketWheelBuffScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://90502046001180",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -740,7 +740,7 @@
       "height": 128,
       "bytes": 20917,
       "sha256": "00fb33874a29f2f433e9ce297f0cbdd24363e5905a45047b3ad6dd87a2b35fbd",
-      "uploadedSha256": "",
+      "uploadedSha256": "00fb33874a29f2f433e9ce297f0cbdd24363e5905a45047b3ad6dd87a2b35fbd",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -750,11 +750,11 @@
         "MarketWheelBuffScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://71917873407506",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -766,7 +766,7 @@
       "height": 128,
       "bytes": 15129,
       "sha256": "f9916948efa1cf0b61d7a44b4fbead7c8ee69f024cc352f9a0c397fdf24ca250",
-      "uploadedSha256": "",
+      "uploadedSha256": "f9916948efa1cf0b61d7a44b4fbead7c8ee69f024cc352f9a0c397fdf24ca250",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -776,11 +776,11 @@
         "MarketWheelBuffScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://121650138686555",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -792,7 +792,7 @@
       "height": 128,
       "bytes": 20642,
       "sha256": "c356976dbf33ccc7971a4708e490885e3d1a94d5c183d180de99ac3d8100c931",
-      "uploadedSha256": "",
+      "uploadedSha256": "c356976dbf33ccc7971a4708e490885e3d1a94d5c183d180de99ac3d8100c931",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -802,11 +802,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://110186151324379",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -818,7 +818,7 @@
       "height": 128,
       "bytes": 21125,
       "sha256": "78a7647c0ba022783b850792110ea74a52244fc885988e71e2229110476ff676",
-      "uploadedSha256": "",
+      "uploadedSha256": "78a7647c0ba022783b850792110ea74a52244fc885988e71e2229110476ff676",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -828,11 +828,11 @@
         "KeepMergeSkillScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://103480743388669",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -844,7 +844,7 @@
       "height": 128,
       "bytes": 24035,
       "sha256": "f9f2561334859d50bbfb1bf9f66bf210b4df6494e4e39785412f37b92e9a995c",
-      "uploadedSha256": "",
+      "uploadedSha256": "f9f2561334859d50bbfb1bf9f66bf210b4df6494e4e39785412f37b92e9a995c",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -853,11 +853,11 @@
         "VillageAndBuildScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://99842770841512",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -869,7 +869,7 @@
       "height": 128,
       "bytes": 20340,
       "sha256": "03d6f5d35c4c6ae0b670134f7d093a9cc54f4e3b07393d76c6e061eadd4c79f0",
-      "uploadedSha256": "",
+      "uploadedSha256": "03d6f5d35c4c6ae0b670134f7d093a9cc54f4e3b07393d76c6e061eadd4c79f0",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -878,11 +878,11 @@
         "VillageAndBuildScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://118715850049008",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -894,7 +894,7 @@
       "height": 128,
       "bytes": 20951,
       "sha256": "29d2282e2de18208361284c7f79ab3b6bced3b8899dd3a3f5fe81bf264ff0c77",
-      "uploadedSha256": "",
+      "uploadedSha256": "29d2282e2de18208361284c7f79ab3b6bced3b8899dd3a3f5fe81bf264ff0c77",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -903,11 +903,11 @@
         "VillageAndBuildScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://100024484644720",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -919,7 +919,7 @@
       "height": 128,
       "bytes": 21450,
       "sha256": "eb6a5f3dbb1e87e8aa35df5f911509a445adbe3f037e02f3c11fb0f2fea835c5",
-      "uploadedSha256": "",
+      "uploadedSha256": "eb6a5f3dbb1e87e8aa35df5f911509a445adbe3f037e02f3c11fb0f2fea835c5",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -928,11 +928,11 @@
         "VillageAndBuildScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://130642816276906",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -944,7 +944,7 @@
       "height": 128,
       "bytes": 24280,
       "sha256": "38b1fe87f86a5640ba37454cf0d927a8b1e880c0cf546b3f1a43226733a66e47",
-      "uploadedSha256": "",
+      "uploadedSha256": "38b1fe87f86a5640ba37454cf0d927a8b1e880c0cf546b3f1a43226733a66e47",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -953,11 +953,11 @@
         "VillageAndBuildScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://122023519537548",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -969,7 +969,7 @@
       "height": 128,
       "bytes": 23591,
       "sha256": "ec2f84ed991fc1b764d5ef872a4c7f4e35b3e2e95067e6116f5a4a68a11b8d8a",
-      "uploadedSha256": "",
+      "uploadedSha256": "ec2f84ed991fc1b764d5ef872a4c7f4e35b3e2e95067e6116f5a4a68a11b8d8a",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -978,11 +978,11 @@
         "VillageAndBuildScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://130898683453411",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -994,7 +994,7 @@
       "height": 128,
       "bytes": 23383,
       "sha256": "a9846f867ecab5be94d49c9f1287aaf103bb64e4b89057ea2db64d932c236863",
-      "uploadedSha256": "",
+      "uploadedSha256": "a9846f867ecab5be94d49c9f1287aaf103bb64e4b89057ea2db64d932c236863",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1004,11 +1004,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://71444940244191",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1020,7 +1020,7 @@
       "height": 128,
       "bytes": 19770,
       "sha256": "a99f6169fe09bb8266012ea12358b64010a256a94b667ea21a8bd484651d765f",
-      "uploadedSha256": "",
+      "uploadedSha256": "a99f6169fe09bb8266012ea12358b64010a256a94b667ea21a8bd484651d765f",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1030,11 +1030,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://115812813029815",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1046,7 +1046,7 @@
       "height": 128,
       "bytes": 23066,
       "sha256": "c597e7cfa2a8de2a2509ee9759aa3b4ee79dee12ae9ceb100ef19e5ef92187f5",
-      "uploadedSha256": "",
+      "uploadedSha256": "c597e7cfa2a8de2a2509ee9759aa3b4ee79dee12ae9ceb100ef19e5ef92187f5",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1056,11 +1056,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://83842200067695",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1072,7 +1072,7 @@
       "height": 128,
       "bytes": 16855,
       "sha256": "7ca42825895acab4f782898d79bb7108abff8b58b0583965b6eb39fe376ba8bb",
-      "uploadedSha256": "",
+      "uploadedSha256": "7ca42825895acab4f782898d79bb7108abff8b58b0583965b6eb39fe376ba8bb",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1082,11 +1082,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://134347776348898",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1098,7 +1098,7 @@
       "height": 128,
       "bytes": 15337,
       "sha256": "38e0be3a4fa4d03082e33e184afe4e4f8f4bd233664bd18460f5466a832c6763",
-      "uploadedSha256": "",
+      "uploadedSha256": "38e0be3a4fa4d03082e33e184afe4e4f8f4bd233664bd18460f5466a832c6763",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1107,11 +1107,11 @@
         "VillageAndBuildScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://123639469252497",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1123,7 +1123,7 @@
       "height": 128,
       "bytes": 13978,
       "sha256": "a4b5f41a57eecbdbaa6505b8fa4d312355edc83c6632222c5bdc544093a17c4a",
-      "uploadedSha256": "",
+      "uploadedSha256": "a4b5f41a57eecbdbaa6505b8fa4d312355edc83c6632222c5bdc544093a17c4a",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1132,11 +1132,11 @@
         "VillageAndBuildScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://94928137150731",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1148,7 +1148,7 @@
       "height": 128,
       "bytes": 21373,
       "sha256": "c95624c5e0411b94d49a0673c09b40366a08e8e27c021613e4d8570abac42085",
-      "uploadedSha256": "",
+      "uploadedSha256": "c95624c5e0411b94d49a0673c09b40366a08e8e27c021613e4d8570abac42085",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1157,11 +1157,11 @@
         "WorldRaidBossDungeonScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://136772853342887",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1173,7 +1173,7 @@
       "height": 128,
       "bytes": 13171,
       "sha256": "030641e7b518386334c43bb9b08fdf6b347d68abb6c3e0bda5a12bfc616d05b6",
-      "uploadedSha256": "",
+      "uploadedSha256": "030641e7b518386334c43bb9b08fdf6b347d68abb6c3e0bda5a12bfc616d05b6",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1182,11 +1182,11 @@
         "MetaArenaSettingsScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://119654070011695",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1198,7 +1198,7 @@
       "height": 128,
       "bytes": 20303,
       "sha256": "58943ccac67282971ca69df7b673840ad0874476c5361d90053c68517e7cfe81",
-      "uploadedSha256": "",
+      "uploadedSha256": "58943ccac67282971ca69df7b673840ad0874476c5361d90053c68517e7cfe81",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1207,11 +1207,11 @@
         "WorldRaidBossDungeonScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://74298036609682",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1223,7 +1223,7 @@
       "height": 128,
       "bytes": 24536,
       "sha256": "f4d64dd34e20d4bab7d5b94d1770949804f62ea4d674b8b3061ec80e13ffd1a7",
-      "uploadedSha256": "",
+      "uploadedSha256": "f4d64dd34e20d4bab7d5b94d1770949804f62ea4d674b8b3061ec80e13ffd1a7",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1232,11 +1232,11 @@
         "VillageAndBuildScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://91036048709083",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1248,7 +1248,7 @@
       "height": 128,
       "bytes": 20812,
       "sha256": "15ff183f4214ce18732a0ef44b6f9d7463fcaadef21115338c4a395a3b8b5394",
-      "uploadedSha256": "",
+      "uploadedSha256": "15ff183f4214ce18732a0ef44b6f9d7463fcaadef21115338c4a395a3b8b5394",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1257,11 +1257,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://84523534894460",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1273,7 +1273,7 @@
       "height": 128,
       "bytes": 25918,
       "sha256": "541dc6b444790a3ed6757bc1e7084d06ed9218f33cbbe543b1f486aaddc0e5e5",
-      "uploadedSha256": "",
+      "uploadedSha256": "541dc6b444790a3ed6757bc1e7084d06ed9218f33cbbe543b1f486aaddc0e5e5",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1282,11 +1282,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://134101440210971",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1298,7 +1298,7 @@
       "height": 128,
       "bytes": 19721,
       "sha256": "a2b90dc9808a2950a460f86e53e5efe4c3742b7ac25ac47188382b917e221725",
-      "uploadedSha256": "",
+      "uploadedSha256": "a2b90dc9808a2950a460f86e53e5efe4c3742b7ac25ac47188382b917e221725",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1307,11 +1307,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://100331982186689",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1323,7 +1323,7 @@
       "height": 128,
       "bytes": 20639,
       "sha256": "fe344aae4e66f7e4f024cff6954810a6c058363f25f67ef04937f00c9d83b68f",
-      "uploadedSha256": "",
+      "uploadedSha256": "fe344aae4e66f7e4f024cff6954810a6c058363f25f67ef04937f00c9d83b68f",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1332,11 +1332,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://129002785332727",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1348,7 +1348,7 @@
       "height": 128,
       "bytes": 21455,
       "sha256": "28385d441ec5bae5b01a0e28473c321b020f8157a1f9e5cd5dbe7e7b27f088d6",
-      "uploadedSha256": "",
+      "uploadedSha256": "28385d441ec5bae5b01a0e28473c321b020f8157a1f9e5cd5dbe7e7b27f088d6",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1357,11 +1357,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://71509541843000",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1373,7 +1373,7 @@
       "height": 128,
       "bytes": 17563,
       "sha256": "e81128cecdb78a033f61a5942ddce9e86ede6125326e9e105e5172bbd3915d78",
-      "uploadedSha256": "",
+      "uploadedSha256": "e81128cecdb78a033f61a5942ddce9e86ede6125326e9e105e5172bbd3915d78",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1382,11 +1382,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://129451175970961",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1398,7 +1398,7 @@
       "height": 128,
       "bytes": 19739,
       "sha256": "d92915dc26d0e9943d83b2ee8c6c7bd9254a3cae61f93b239b2f525f0974ffca",
-      "uploadedSha256": "",
+      "uploadedSha256": "d92915dc26d0e9943d83b2ee8c6c7bd9254a3cae61f93b239b2f525f0974ffca",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1407,11 +1407,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://119689583809297",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1423,7 +1423,7 @@
       "height": 128,
       "bytes": 20598,
       "sha256": "07702dd7f4467e91a5df95004ee4663de1e370e854f41a3cc817bb3e579af4ad",
-      "uploadedSha256": "",
+      "uploadedSha256": "07702dd7f4467e91a5df95004ee4663de1e370e854f41a3cc817bb3e579af4ad",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1432,11 +1432,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://139211614339946",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1448,7 +1448,7 @@
       "height": 128,
       "bytes": 19183,
       "sha256": "c3da0d0931c613b03902cb948a379fe11935ea51f7fd483aaa74f494ef820be7",
-      "uploadedSha256": "",
+      "uploadedSha256": "c3da0d0931c613b03902cb948a379fe11935ea51f7fd483aaa74f494ef820be7",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1457,11 +1457,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://88645100525176",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1473,7 +1473,7 @@
       "height": 128,
       "bytes": 20464,
       "sha256": "1a106021eede65b17b4e8871b60d0d110a243d1e5a2e0f2fbe1517673416bd37",
-      "uploadedSha256": "",
+      "uploadedSha256": "1a106021eede65b17b4e8871b60d0d110a243d1e5a2e0f2fbe1517673416bd37",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1482,11 +1482,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://118564284900651",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1498,7 +1498,7 @@
       "height": 128,
       "bytes": 16463,
       "sha256": "9b1a8082eba0fec3e17c90637570d6f0a8c4f14551337d056327a1d013168efc",
-      "uploadedSha256": "",
+      "uploadedSha256": "9b1a8082eba0fec3e17c90637570d6f0a8c4f14551337d056327a1d013168efc",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1507,11 +1507,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://132038012237751",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1523,7 +1523,7 @@
       "height": 128,
       "bytes": 19762,
       "sha256": "d577e6e9b831d0ad5639763e26eab2db41fe396929d1194834eb894e3c1fd818",
-      "uploadedSha256": "",
+      "uploadedSha256": "d577e6e9b831d0ad5639763e26eab2db41fe396929d1194834eb894e3c1fd818",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1532,11 +1532,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://107973259918263",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1548,7 +1548,7 @@
       "height": 128,
       "bytes": 15073,
       "sha256": "f7cbe40fa9c7bbc42cb3a9c946fe55864b95ec2a4ba7d1ffc44bfadea0e8fe18",
-      "uploadedSha256": "",
+      "uploadedSha256": "f7cbe40fa9c7bbc42cb3a9c946fe55864b95ec2a4ba7d1ffc44bfadea0e8fe18",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1557,11 +1557,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://101986956238393",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1573,7 +1573,7 @@
       "height": 128,
       "bytes": 18713,
       "sha256": "cbea2a969542e9c123ca420d18b4b59c4c3287ce064fb40049003cacbb74563d",
-      "uploadedSha256": "",
+      "uploadedSha256": "cbea2a969542e9c123ca420d18b4b59c4c3287ce064fb40049003cacbb74563d",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1582,11 +1582,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://95676884854493",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1598,7 +1598,7 @@
       "height": 128,
       "bytes": 13862,
       "sha256": "a9e2b02f353dee102826588c8737c00a98da15a729953180a34c25078f7fb911",
-      "uploadedSha256": "",
+      "uploadedSha256": "a9e2b02f353dee102826588c8737c00a98da15a729953180a34c25078f7fb911",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1607,11 +1607,11 @@
         "ArmyAndKingScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://113945508889721",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1623,7 +1623,7 @@
       "height": 128,
       "bytes": 24987,
       "sha256": "2d3f3156b08135caf36fc75f888cf044a562ad5b0aaa6e13fd505b420da9a939",
-      "uploadedSha256": "",
+      "uploadedSha256": "2d3f3156b08135caf36fc75f888cf044a562ad5b0aaa6e13fd505b420da9a939",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1632,11 +1632,11 @@
         "KeepMergeSkillScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://98581322224484",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1648,7 +1648,7 @@
       "height": 128,
       "bytes": 17272,
       "sha256": "a5cd4975d2973ea060323f99cf412862d25ac305d7f05b75ed8f3fedd83abc0f",
-      "uploadedSha256": "",
+      "uploadedSha256": "a5cd4975d2973ea060323f99cf412862d25ac305d7f05b75ed8f3fedd83abc0f",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1657,11 +1657,11 @@
         "KeepMergeSkillScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://107943292882442",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1673,7 +1673,7 @@
       "height": 128,
       "bytes": 19444,
       "sha256": "748ec724b0af529e7c45bdcec84edf0f2565734b59223faf5b98ecbb4c3afb0c",
-      "uploadedSha256": "",
+      "uploadedSha256": "748ec724b0af529e7c45bdcec84edf0f2565734b59223faf5b98ecbb4c3afb0c",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1682,11 +1682,11 @@
         "WorldRaidBossDungeonScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://71622754665006",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1698,7 +1698,7 @@
       "height": 128,
       "bytes": 18998,
       "sha256": "1ece73123983cc321bfbc1b876ebf8727ea77d79845bcf8f476b0159d4301b46",
-      "uploadedSha256": "",
+      "uploadedSha256": "1ece73123983cc321bfbc1b876ebf8727ea77d79845bcf8f476b0159d4301b46",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1707,11 +1707,11 @@
         "WorldRaidBossDungeonScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://115517627755829",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1723,7 +1723,7 @@
       "height": 128,
       "bytes": 26566,
       "sha256": "38ffd88cbbeb34602a4c59621a0a70b46b688f6688185f3af860f85e29e20be6",
-      "uploadedSha256": "",
+      "uploadedSha256": "38ffd88cbbeb34602a4c59621a0a70b46b688f6688185f3af860f85e29e20be6",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1732,11 +1732,11 @@
         "WorldRaidBossDungeonScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://126112303087585",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1748,7 +1748,7 @@
       "height": 128,
       "bytes": 20116,
       "sha256": "3d0448120987bb1d423b9ca7dc42ae3c3496cc7e31b065414422c5ef441182fe",
-      "uploadedSha256": "",
+      "uploadedSha256": "3d0448120987bb1d423b9ca7dc42ae3c3496cc7e31b065414422c5ef441182fe",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1757,11 +1757,11 @@
         "MarketWheelBuffScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://106963044351619",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1773,7 +1773,7 @@
       "height": 128,
       "bytes": 24482,
       "sha256": "69cc5761a0ddea1bd1419d54c3fd09c0fb10c160fb593e0f633bf17e588bac98",
-      "uploadedSha256": "",
+      "uploadedSha256": "69cc5761a0ddea1bd1419d54c3fd09c0fb10c160fb593e0f633bf17e588bac98",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1782,11 +1782,11 @@
         "MarketWheelBuffScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://119854442166662",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1798,7 +1798,7 @@
       "height": 128,
       "bytes": 24205,
       "sha256": "c8f364e0f4f84fbff39ab8f5f6360da88a9bbfcc352fabbc8bd4229f67706cc8",
-      "uploadedSha256": "",
+      "uploadedSha256": "c8f364e0f4f84fbff39ab8f5f6360da88a9bbfcc352fabbc8bd4229f67706cc8",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1807,11 +1807,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://71814293324243",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1823,7 +1823,7 @@
       "height": 128,
       "bytes": 29042,
       "sha256": "13d2e0391c683df9fd98286254876654434d26d2e70c9feb60ab6974085f3ae4",
-      "uploadedSha256": "",
+      "uploadedSha256": "13d2e0391c683df9fd98286254876654434d26d2e70c9feb60ab6974085f3ae4",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1832,11 +1832,11 @@
         "MetaArenaSettingsScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://92890248679592",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1848,7 +1848,7 @@
       "height": 128,
       "bytes": 24407,
       "sha256": "beee66350382e3ae5cf317c7d8c2263d38e6ce4ec02b8c993094c17be1847ebb",
-      "uploadedSha256": "",
+      "uploadedSha256": "beee66350382e3ae5cf317c7d8c2263d38e6ce4ec02b8c993094c17be1847ebb",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1857,11 +1857,11 @@
         "MetaArenaSettingsScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://91171045534626",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1873,7 +1873,7 @@
       "height": 128,
       "bytes": 22971,
       "sha256": "7b2d310b2a63edd03de5469a75290dce09228e25b693db736cea3609d3a78eb4",
-      "uploadedSha256": "",
+      "uploadedSha256": "7b2d310b2a63edd03de5469a75290dce09228e25b693db736cea3609d3a78eb4",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1882,11 +1882,11 @@
         "MetaArenaSettingsScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://133578305947011",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1898,7 +1898,7 @@
       "height": 128,
       "bytes": 27523,
       "sha256": "9116a21c5225312e5afee76d91cd4f6ca0ffb375dd45253a6dfc4da418383ff7",
-      "uploadedSha256": "",
+      "uploadedSha256": "9116a21c5225312e5afee76d91cd4f6ca0ffb375dd45253a6dfc4da418383ff7",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1907,11 +1907,11 @@
         "MetaArenaSettingsScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://134465662615468",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1923,7 +1923,7 @@
       "height": 128,
       "bytes": 16334,
       "sha256": "ac55f008ead38556448f37398e2cf89665aece5eff299aac0eb36f06916455e9",
-      "uploadedSha256": "",
+      "uploadedSha256": "ac55f008ead38556448f37398e2cf89665aece5eff299aac0eb36f06916455e9",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1932,11 +1932,11 @@
         "MarketWheelBuffScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://133299327090756",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1948,7 +1948,7 @@
       "height": 128,
       "bytes": 15495,
       "sha256": "6639291c1ca1ba738287c5bda5ab95bcf893359484d66629b5488530a938f2c2",
-      "uploadedSha256": "",
+      "uploadedSha256": "6639291c1ca1ba738287c5bda5ab95bcf893359484d66629b5488530a938f2c2",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1957,11 +1957,11 @@
         "MarketWheelBuffScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://120013948136330",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1973,7 +1973,7 @@
       "height": 128,
       "bytes": 14918,
       "sha256": "55bfcf2872ff3428d4a9a1307062f39e122c4376fa1104a7e4a31c69c3667f18",
-      "uploadedSha256": "",
+      "uploadedSha256": "55bfcf2872ff3428d4a9a1307062f39e122c4376fa1104a7e4a31c69c3667f18",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -1982,11 +1982,11 @@
         "MarketWheelBuffScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://85208774801297",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -1998,7 +1998,7 @@
       "height": 128,
       "bytes": 27040,
       "sha256": "3c5392fffff3bd3c65c5a647c43e4b2ff6d7d383435023ce82503b30a192060f",
-      "uploadedSha256": "",
+      "uploadedSha256": "3c5392fffff3bd3c65c5a647c43e4b2ff6d7d383435023ce82503b30a192060f",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -2008,11 +2008,11 @@
         "MainHudView"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://132316409071582",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -2024,7 +2024,7 @@
       "height": 256,
       "bytes": 94874,
       "sha256": "2a41626a206aa956df420358072ffd412e2947088978ca8bd7a313fb5ab0ae73",
-      "uploadedSha256": "",
+      "uploadedSha256": "2a41626a206aa956df420358072ffd412e2947088978ca8bd7a313fb5ab0ae73",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -2033,11 +2033,11 @@
         "MarketWheelBuffScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://127039202380199",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -2049,7 +2049,7 @@
       "height": 256,
       "bytes": 101093,
       "sha256": "1b6a1ba27c4586a6b5459cfd1a3728a422366250cc9b277d1aa30c2cc4597868",
-      "uploadedSha256": "",
+      "uploadedSha256": "1b6a1ba27c4586a6b5459cfd1a3728a422366250cc9b277d1aa30c2cc4597868",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -2058,11 +2058,11 @@
         "MarketWheelBuffScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://130764564087629",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -2074,7 +2074,7 @@
       "height": 128,
       "bytes": 10543,
       "sha256": "b6722f31d58e99f94fe1d4e652962cccb94c685623b021f9f5a5259dd5f81a75",
-      "uploadedSha256": "",
+      "uploadedSha256": "b6722f31d58e99f94fe1d4e652962cccb94c685623b021f9f5a5259dd5f81a75",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -2083,11 +2083,11 @@
         "MarketWheelBuffScreens"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://75826513395990",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -2099,7 +2099,7 @@
       "height": 256,
       "bytes": 105695,
       "sha256": "5b7bb488cf67507139b2bab4812b9e85a813624f5434e8a80ce72956398f4e35",
-      "uploadedSha256": "",
+      "uploadedSha256": "5b7bb488cf67507139b2bab4812b9e85a813624f5434e8a80ce72956398f4e35",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -2109,11 +2109,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://134688621316878",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -2125,7 +2125,7 @@
       "height": 256,
       "bytes": 76234,
       "sha256": "2d6a2a4000d6be57364a9739aca0e9587dc20edf560f5e59b0716ea898811b2e",
-      "uploadedSha256": "",
+      "uploadedSha256": "2d6a2a4000d6be57364a9739aca0e9587dc20edf560f5e59b0716ea898811b2e",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -2134,11 +2134,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://121040186820310",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -2150,7 +2150,7 @@
       "height": 256,
       "bytes": 81733,
       "sha256": "5edfa3f9bf89c75961afe5135253896ada0dbd314f8724736a005a7aebc14ba8",
-      "uploadedSha256": "",
+      "uploadedSha256": "5edfa3f9bf89c75961afe5135253896ada0dbd314f8724736a005a7aebc14ba8",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -2159,11 +2159,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://75655154040458",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -2175,7 +2175,7 @@
       "height": 256,
       "bytes": 74522,
       "sha256": "7e04292dc17b07499e0ba3f64734a707b1b9d46bb6be311c6d9c5a38e7965b64",
-      "uploadedSha256": "",
+      "uploadedSha256": "7e04292dc17b07499e0ba3f64734a707b1b9d46bb6be311c6d9c5a38e7965b64",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -2184,11 +2184,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://117275085250579",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -2200,7 +2200,7 @@
       "height": 256,
       "bytes": 95220,
       "sha256": "e790aceee5855f048c2afeb60dcc1d652c680e163eff25a14e3afb645ad7ebbd",
-      "uploadedSha256": "",
+      "uploadedSha256": "e790aceee5855f048c2afeb60dcc1d652c680e163eff25a14e3afb645ad7ebbd",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -2210,11 +2210,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://112105556572454",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -2226,7 +2226,7 @@
       "height": 256,
       "bytes": 101854,
       "sha256": "b859ca11b60449ed8da269a649e9917e20c2520ec05ac04bdb74b18bce426fea",
-      "uploadedSha256": "",
+      "uploadedSha256": "b859ca11b60449ed8da269a649e9917e20c2520ec05ac04bdb74b18bce426fea",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -2236,11 +2236,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://115899808829037",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     },
     {
@@ -2252,7 +2252,7 @@
       "height": 64,
       "bytes": 11448,
       "sha256": "2109f0e0602924dcea5c3da68815ba20da4fe8b7a56a9d0a657cc12c30eab539",
-      "uploadedSha256": "",
+      "uploadedSha256": "2109f0e0602924dcea5c3da68815ba20da4fe8b7a56a9d0a657cc12c30eab539",
       "version": "R21.3",
       "isNineSlice": false,
       "sliceCenter": null,
@@ -2262,11 +2262,11 @@
         "CollectionBookScreen"
       ],
       "generator": "Nano Banana + tools/process_ui_assets.py (crown split)",
-      "robloxAssetId": "",
-      "uploadStatus": "LocalSourceReady_NotUploadedToRoblox",
-      "ownership": "Unassigned_RequiresCreatorApproval",
-      "lastVerificationStatus": "PreflightVerified_NotUploaded",
-      "lastVerifiedAt": "2026-12-14",
+      "robloxAssetId": "rbxassetid://132771054179382",
+      "uploadStatus": "UploadedToRoblox",
+      "ownership": "User:367480623",
+      "lastVerificationStatus": "BoundAndVerifiedOffline",
+      "lastVerifiedAt": "2026-12-14T20:35:56Z",
       "uploadError": null
     }
   ]

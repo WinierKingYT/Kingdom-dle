@@ -57,6 +57,13 @@ Mevcut [`DesignTokens.luau`](../../v05_test_src/Client/CrownwoodUI/DesignTokens.
 - **Koyu Zemin / Kontur (Top Inks):** `#090515`, `#09090e`, `#09070d`, `#131118`, `#181518`, `#181a1d`, `#1a1921`, `#1b242e`
 - **Canlı Aksanlar (Top Accents):** `#ffef62` (parlak altın), `#ffb618` (sıcak altın), `#ffa73e` (kehribar), `#3ac0fb` (gök camgöbeği), `#00e7ff` (elektrik cyan), `#df6dff` (destansı mor), `#d60086` (mitik magenta)
 
+### 2.4 `intelfy.co/ui-library` Canlı Görsel Arketip Özeti (99 Oyun Kataloğu)
+Canlı `https://intelfy.co/ui-library` incelemesinde 4 ana Roblox görsel arketipi ayrıştırılmıştır:
+1. **Glossy Pop / Simulator** (*Pet Simulator 99*, *Grow a Garden*): Kalın `3–5 px` siyah dış hat, parlak dikey gloss gradyanları, yüksek enerjili lime/pembe/altın butonlar (→ **Stil B**).
+2. **Dark Fantasy / Strategy-RPG** (*Anime Crusaders X*): Derin obsidyen iç zemin (`#08090C`–`#0B0C10`), ikon arkasında radyal nadirlik parıltısı, ince metalik iç çizgi + parlak nadirlik çerçevesi (→ **Stil A**).
+3. **High-Contrast Action / Gacha** (*Blade Ball*): Çelik-lacivert gövde, çapraz yarı saydam cam parlaması (diagonal sheen), çift konturlu (koyu dış + buz-mavisi/altın iç) strateji çerçeveleri (→ **Stil C**).
+4. **Sleek Modern Dark** (*Fisch*): Mat koyu kömür zemin, ince `1 px` çizgiler, alttan yukarı yumuşak nadirlik geçişi (daha minimal/yetişkin PC-RPG tonu).
+
 ---
 
 ## 3. Üç Özgün Görsel Stil Önerisi (Karşılaştırma)

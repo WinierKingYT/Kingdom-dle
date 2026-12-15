@@ -203,8 +203,22 @@ check(fs.isFile("assets/ui/screens/concept_a_crownwood.png")
 	and fs.isFile("assets/ui/screens/hud_mockup_crownwood_1080p.png"), "37_all_4_concept_mockups_exist")
 check(fs.isFile("assets/ui/preview_sheet.jpg") and fs.isFile("assets/ui/screens/r21_2_before_after_qc.png"), "38_r21_2_preview_and_before_after_qc_exist")
 
--- 4. R21.5 Front-Page AAA Hybrid Theme, Token & Ornament contracts
-check(Tokens.VERSION == "R21.5-AAA", "39_r21_5_design_tokens_version")
+-- 4. R21.6 Obsidian-Gold Citadel 6-Layer Theme, Token & Ornament contracts
+check(Tokens.VERSION == "R21.6-Citadel", "39_r21_6_design_tokens_version")
+local function hexLum(hex: string): number
+	local r, g, b = Theme.HexToRGB(hex)
+	return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+end
+check(hexLum(Tokens.HEX.Parchment) < 0.15, "39a_r21_6_recessed_tray_is_obsidian_dark")
+check(hexLum(Tokens.HEX.TextDark) > 0.85, "39c_r21_6_primary_text_is_high_contrast_light")
+check(type(Tokens.HEX.ObsidianOuter) == "string" and type(Tokens.HEX.ObsidianTray) == "string" and type(Tokens.HEX.IceCyan) == "string", "39d_r21_6_citadel_semantic_aliases_present")
+local allRaritiesDarkChamber = true
+for _, r in pairs(Tokens.RARITIES) do
+	if hexLum(r.cardTintHex) >= 0.25 then
+		allRaritiesDarkChamber = false
+	end
+end
+check(allRaritiesDarkChamber, "39e_r21_6_all_rarity_cards_use_dark_jewel_chambers")
 local r214bOrnaments = {
 	"tex_wood_grain_tile", "tex_parchment_tile", "fx_sunburst_halo", "fx_rarity_sparkle",
 	"orn_corner_gold", "orn_rivet_gold", "orn_ribbon_tail_left", "orn_ribbon_tail_right",

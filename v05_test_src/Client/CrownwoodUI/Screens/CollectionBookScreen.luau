@@ -54,37 +54,37 @@ function CollectionBookScreen.Render(
 	local equippedRace = tostring(collSnap.equippedRace or "Race_Human")
 	local equippedKing = tostring(collSnap.equippedKing or "King_Starter")
 
-	-- Top Category Filter Strip + Right Shard/Count Icon Pills
+	-- Top Summary Strip (Category selection lives on external protruding ribbon tabs!)
 	local topRow = Instance.new("Frame")
-	topRow.Size = UDim2.new(1, 0, 0, 38)
+	topRow.Size = UDim2.new(1, 0, 0, 34)
 	topRow.BackgroundTransparency = 1
 	topRow.ZIndex = 5
 	topRow.Parent = body
 
-	local filterHolder = Instance.new("Frame")
-	filterHolder.Size = UDim2.new(1, -240, 1, 0)
-	filterHolder.BackgroundTransparency = 1
-	filterHolder.ZIndex = 5
-	filterHolder.Parent = topRow
-	local fl = Instance.new("UIListLayout")
-	fl.FillDirection = Enum.FillDirection.Horizontal
-	fl.Padding = UDim.new(0, 6)
-	fl.VerticalAlignment = Enum.VerticalAlignment.Center
-	fl.Parent = filterHolder
-
+	local activeCatLabel = "Tümü"
 	for _, c in ipairs(CATEGORIES) do
-		Components.CreateButton({
-			text = c.label,
-			variant = if filter == c.key then "Primary" else "Secondary",
-			size = UDim2.fromOffset(86, 34),
-			onClick = function() callbacks.onSelectFilter(c.key) end,
-			parent = filterHolder,
-		})
+		if c.key == filter then
+			activeCatLabel = c.label
+			break
+		end
 	end
 
+	local catPill = Components.CreateIconPill({
+		iconAssetId = "sys_collection",
+		text = "Kategori: " .. activeCatLabel,
+		bgHex = "#15213A",
+		borderHex = "#3D9BFF",
+		textHex = "#FFFFFF",
+		textStrokeHex = "#060912",
+		height = 30,
+		position = UDim2.fromOffset(0, 2),
+		parent = topRow,
+	})
+	catPill.ZIndex = 6
+
 	local statHolder = Instance.new("Frame")
-	statHolder.Size = UDim2.fromOffset(230, 34)
-	statHolder.Position = UDim2.new(1, -230, 0, 2)
+	statHolder.Size = UDim2.fromOffset(260, 34)
+	statHolder.Position = UDim2.new(1, -260, 0, 0)
 	statHolder.BackgroundTransparency = 1
 	statHolder.ZIndex = 6
 	statHolder.Parent = topRow
@@ -98,26 +98,26 @@ function CollectionBookScreen.Render(
 	Components.CreateIconPill({
 		iconAssetId = "res_shard",
 		text = Theme.FormatNumber(snap.shards or 0),
-		bgHex = "#3A224F",
-		borderHex = "#B975F5",
+		bgHex = "#24153B",
+		borderHex = "#B85CFF",
 		textHex = "#FFFFFF",
-		textStrokeHex = "#1F0E2E",
+		textStrokeHex = "#0D061A",
 		height = 30,
 		parent = statHolder,
 	})
 	Components.CreateIconPill({
-		iconAssetId = "sys_collection",
+		iconAssetId = "stage_4_crown",
 		text = string.format("%d / %d", tonumber(collSnap.ownedCount) or 4, #SAMPLE_CATALOG_META),
-		bgHex = "#3B2212",
-		borderHex = "#E5A324",
+		bgHex = "#15213A",
+		borderHex = "#D9A441",
 		textHex = "#FFFFFF",
-		textStrokeHex = "#1A0F08",
+		textStrokeHex = "#060912",
 		height = 30,
 		parent = statHolder,
 	})
 
-	-- Responsive 4-column visual Collectible Card Grid (202x204 cards with 72px pedestals, sunburst & badges)
-	local grid = Components.CreateGrid(body, UDim2.fromOffset(202, 204), UDim2.fromOffset(14, 18), UDim2.new(1, 0, 1, -46), UDim2.fromOffset(0, 44))
+	-- Responsive 4-column visual Collectible Card Grid (202x212 socketed cards with arched stages, radial glow & 3-pip sockets)
+	local grid = Components.CreateGrid(body, UDim2.fromOffset(202, 212), UDim2.fromOffset(14, 16), UDim2.new(1, 0, 1, -40), UDim2.fromOffset(0, 40))
 	for _, item in ipairs(SAMPLE_CATALOG_META) do
 		if filter == "All" or item.category == filter then
 			local ownedEntry = ownedMap[item.id]
@@ -134,7 +134,7 @@ function CollectionBookScreen.Render(
 				iconAssetId = item.icon,
 				iconSize = 72,
 				layoutMode = "Vertical",
-				size = UDim2.fromOffset(202, 204),
+				size = UDim2.fromOffset(202, 212),
 				locked = not isOwned,
 				equipped = isEquipped,
 				parent = grid,
@@ -144,8 +144,8 @@ function CollectionBookScreen.Render(
 					text = "Kuşanıldı",
 					variant = "Primary",
 					disabled = false,
-					size = UDim2.fromOffset(112, 30),
-					position = UDim2.new(0.5, -56, 1, -36),
+					size = UDim2.fromOffset(112, 28),
+					position = UDim2.new(0.5, -56, 1, -41),
 					parent = card,
 				})
 				eqBtn.Active = false
@@ -153,8 +153,8 @@ function CollectionBookScreen.Render(
 				Components.CreateButton({
 					text = "Kuşan",
 					variant = "Confirm",
-					size = UDim2.fromOffset(112, 30),
-					position = UDim2.new(0.5, -56, 1, -36),
+					size = UDim2.fromOffset(112, 28),
+					position = UDim2.new(0.5, -56, 1, -41),
 					onClick = function()
 						callbacks.onDispatch("SwapRaceOrKing", { kind = item.category, itemId = item.id })
 					end,

@@ -69,7 +69,7 @@ local function makeKpiTile(parent: Instance, iconAssetId: string, title: string,
 	local ped = Instance.new("Frame")
 	ped.Size = UDim2.fromOffset(54, 54)
 	ped.Position = UDim2.fromOffset(12, 15)
-	ped.BackgroundColor3 = Theme.Color("#F3E5C8")
+	ped.BackgroundColor3 = Theme.Color("#080D19")
 	ped.BorderSizePixel = 0
 	ped.ZIndex = 7
 	ped.Parent = tile
@@ -216,8 +216,8 @@ function VillageAndBuildScreens.RenderVillage(
 	wTitle.ZIndex = 6
 	wTitle.Parent = body
 
-	-- 2x2 Bright Icon-Backed Worker Task Grid (sits cleanly above ConstructionFooterBar)
-	local wGrid = Components.CreateGrid(body, UDim2.fromOffset(426, 94), UDim2.fromOffset(16, 12), UDim2.new(1, 0, 1, -264), UDim2.fromOffset(0, 188))
+	-- 2x2 Obsidian Icon-Backed Worker Task Grid (sits cleanly above ConstructionFooterBar)
+	local wGrid = Components.CreateGrid(body, UDim2.fromOffset(414, 94), UDim2.fromOffset(12, 12), UDim2.new(1, 0, 1, -264), UDim2.fromOffset(0, 188))
 	for _, taskDef in ipairs(WORKER_TASKS) do
 		local card = Instance.new("Frame")
 		card.Name = "WorkerTask_" .. taskDef.id
@@ -237,7 +237,7 @@ function VillageAndBuildScreens.RenderVillage(
 		local ped = Instance.new("Frame")
 		ped.Size = UDim2.fromOffset(64, 64)
 		ped.Position = UDim2.fromOffset(14, 17)
-		ped.BackgroundColor3 = Theme.Color("#F3E5C8")
+		ped.BackgroundColor3 = Theme.Color("#080D19")
 		ped.BorderSizePixel = 0
 		ped.ZIndex = 7
 		ped.Parent = card
@@ -316,33 +316,31 @@ function VillageAndBuildScreens.RenderBuild(
 	local catKey = activeCatKey or "Production"
 	local mergeCount = tonumber(snap.mergeCount) or 0
 
-	local catRow = Instance.new("Frame")
-	catRow.Size = UDim2.new(1, 0, 0, 40)
-	catRow.BackgroundTransparency = 1
-	catRow.ZIndex = 5
-	catRow.Parent = body
-	local cl = Instance.new("UIListLayout")
-	cl.FillDirection = Enum.FillDirection.Horizontal
-	cl.Padding = UDim.new(0, 8)
-	cl.Parent = catRow
-
 	local activeItems = BUILD_CATEGORIES[1].items
+	local activeLabel = BUILD_CATEGORIES[1].label
 	for _, cat in ipairs(BUILD_CATEGORIES) do
 		if cat.key == catKey then
 			activeItems = cat.items
+			activeLabel = cat.label
 		end
-		Components.CreateButton({
-			text = cat.label,
-			variant = if cat.key == catKey then "Primary" else "Secondary",
-			size = UDim2.fromOffset(136, 36),
-			onClick = function() callbacks.onSelectCategory(cat.key) end,
-			parent = catRow,
-		})
 	end
 
-	-- Responsive 2-column spacious 148px horizontal building grid with 68px painted art, effect badge & affordability highlight
+	-- Compact active category indicator (switching lives on external protruding ribbon tabs!)
+	Components.CreateIconPill({
+		iconAssetId = "unit_worker",
+		text = "Kategori: " .. activeLabel,
+		bgHex = "#15213A",
+		borderHex = "#3BE06E",
+		textHex = "#FFFFFF",
+		textStrokeHex = "#060912",
+		height = 30,
+		position = UDim2.fromOffset(0, 2),
+		parent = body,
+	})
+
+	-- Responsive 2-column spacious 148px horizontal building grid with 68px painted art, effect badge & dark affordability highlight
 	local resMap = snap.resources
-	local grid = Components.CreateGrid(body, UDim2.fromOffset(426, 148), UDim2.fromOffset(16, 14), UDim2.new(1, 0, 1, -122), UDim2.fromOffset(0, 46))
+	local grid = Components.CreateGrid(body, UDim2.fromOffset(414, 148), UDim2.fromOffset(12, 14), UDim2.new(1, 0, 1, -112), UDim2.fromOffset(0, 38))
 	for i, b in ipairs(activeItems) do
 		local locked = (b.minMerge ~= nil and mergeCount < b.minMerge)
 		local canAffordAll = true
@@ -360,7 +358,7 @@ function VillageAndBuildScreens.RenderBuild(
 				borderHex = if locked then "#999084" else "#62D65A",
 				textHex = "#FFFFFF",
 			},
-			size = UDim2.fromOffset(426, 148),
+			size = UDim2.fromOffset(414, 148),
 			locked = locked,
 			parent = grid,
 		})
@@ -390,9 +388,10 @@ function VillageAndBuildScreens.RenderBuild(
 			Components.CreateIconPill({
 				iconAssetId = cDef.icon,
 				text = cDef.amt,
-				bgHex = if insufficient then "#FDE6E4" else "#F2E2BE",
-				borderHex = if insufficient then "#D43831" else "#B8935A",
-				textHex = if insufficient then "#B81D18" else Tokens.HEX.TextDark,
+				bgHex = if insufficient then "#3B1016" else "#18243D",
+				borderHex = if insufficient then "#FF5C66" else "#3A5380",
+				textHex = if insufficient then "#FF8A90" else "#F2F6FF",
+				textStrokeHex = "#060912",
 				height = 24,
 				parent = costRow,
 				zIndex = 8,
@@ -400,7 +399,10 @@ function VillageAndBuildScreens.RenderBuild(
 		end
 		Components.CreateIconPill({
 			text = b.duration,
-			bgHex = "#E6D5B0",
+			bgHex = "#141D32",
+			borderHex = "#34496E",
+			textHex = "#B8C9E8",
+			textStrokeHex = "#060912",
 			height = 24,
 			parent = costRow,
 			zIndex = 8,

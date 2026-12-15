@@ -100,3 +100,14 @@ Kullanıcının `style_c_v2_layered_comparison.jpg` üzerinde işaretlediği 5 b
 | **Alt Navigasyon Barı** | Style C v1 (İşaret 2) | Eğimli yamuk (trapezoid) altın şeritli koyu lacivert köprü bar; aktif sekmede alttan parlak camgöbeği ışığı ve altın üst kenardan yukarı taşan aktif ikon |
 | **Orta Pencere & Başlık** | Style C-2 (İşaret 4) | Oymalı filigran koyu lacivert dış çerçeve + çentikli antik altın köşe kalkanları + basamaklı koyu iç kuyu (`#0A0D1A`) + üstten taşan kanatlı kristal taçlı `KOLEKSİYON` arması + kesme yakut `X` |
 | **Koleksiyon Kartları** | Yükseltilmiş 5-Kademe | Nadirlik arttıkça hem çerçeve silüeti hem ışık yoğunluğu yükselir: *Sıradan* (perçinli demir) → *Nadir* (safir kristal) → *Destansı* (gotik ametist + rün parıltısı) → *Efsanevi* (ergimiş altın taç + güneş ışınları/kıvılcım) → *Mitik* (prizmatik astral-cyan/yakut kanatlı çerçeve + holografik sheen); içte kemerli karanlık sahne, köşe `Lv.` kalkanı, gömülü stat çipleri (`⚔ / 🛡`) ve 3D parlak butonlar |
+
+---
+
+## Bölüm 7 — 4 Referanstan Çıkan Modüler Parça Kiti & Soketli Kart Standardı
+
+Kullanıcı tarafından paylaşılan 4 üst düzey oyun UI referansı sentezlenerek hem *Idle Kingdoms R21.6* hem de gelecekteki tüm Roblox oyunları için evrensel standart haline getirildi:
+
+1. **Modüler Parça Kiti Disiplini (Ref 1 — `03 RESOURCE`):** Tek parça statik resim yerine ince altın filigran ayırıcılar (`divider_ornate_gold`), `%8–12` opaklıklı mikro desenli zeminler, pencere arkasında silik arma watermark'ı (`Transparency = 0.95`) ve pahlı geometrik butonlar kullanılır.
+2. **Dışa Taşan Fiziksel Ayraç / Kurdele Sekmeler (Ref 2 — Açık Kitap UI):** Kategori sekmeleri (ör. *Koleksiyon*: Tümü, Irklar, Krallar, İşçiler, Askerler, Binalar, Ekipman; *İnşa*: Üretim, Askeri, Savunma, Özel) pencere içine gömülü sıkıcı butonlar yerine pencerenin sağ dış kenarından fiziksel olarak taşan renkli ayraçlar şeklinde yerleştirilir; aktif sekme `+12 px` dışarı uzanır.
+3. **Asimetrik Soketli Kart Çerçevesi (Ref 3 — *Echo of Ayllu*):** Sol üstte renk kodlu nadirlik köşe etiketi + yüksek nadirliklerde altından sarkan küçük sancak (`mini-pennant`), sağ üstte çağ/sınıf madalyon yuvası, içte koyu derinlikli portre sahnesi ve radyal element parıltısı.
+4. **Geometrik Keskinlik & Alt Kademe Soketleri (Ref 4 — Taktik Kart Kiti):** Kart içinde ince `1 px` parlak iç filigran çizgisi, okunaklı koyu isim şeridi, parlak `RichText` etki/stat satırı ve alt kenarda 3 yuvarlak kademe/çağ soketi (pip); aynı DNA küçük kare envanter/yetenek slotlarına da birebir ölçeklenir.

@@ -6,98 +6,107 @@
 local DesignTokens = {}
 
 DesignTokens.STYLE_NAME = "Crownwood — Krallık El İşçiliği"
-DesignTokens.VERSION = "R21.5-AAA"
+DesignTokens.VERSION = "R21.6-Citadel"
 
--- Vibrant high-contrast warm parchment + chunky chestnut wood + radiant gold palette
+-- R21.6 Royal Obsidian-Gold Citadel palette (legacy key names preserved for full 19-screen compatibility)
 DesignTokens.HEX = {
-	-- Wood & Window Frame
-	WalnutDark = "#3B2212",
-	WalnutMid = "#5E381F",
-	WalnutLight = "#8A5632",
-	WoodOuterTop = "#945E36",
-	WoodOuterBot = "#452510",
-	WoodOutline = "#1A0D05",
+	-- Layer 1: Obsidian-Navy Outer Chassis & Stepped Bezel
+	WalnutDark = "#0A0F1D",
+	WalnutMid = "#131C31",
+	WalnutLight = "#1E2D4C",
+	WoodOuterTop = "#1C2944",
+	WoodOuterBot = "#0B1120",
+	WoodOutline = "#050810",
 
-	-- Bright Warm Parchment Interior
-	Parchment = "#FAF0DA",
-	ParchmentDark = "#E6D2AB",
-	ParchmentCard = "#FFFBF0",
-	ParchmentBorder = "#C4A16A",
-	ParchmentInnerShadow = "#A8844E",
+	-- Layer 2–3: Deep Recessed Midnight Tray & Dark Card Surfaces
+	Parchment = "#0C1222",
+	ParchmentDark = "#070B15",
+	ParchmentCard = "#131C30",
+	ParchmentBorder = "#2A3E63",
+	ParchmentInnerShadow = "#04070E",
 
-	-- Radiant Gold & Royal Accents
-	AgedGold = "#E5A324",
-	AgedGoldBright = "#FFD95C",
-	GoldLip = "#9E630B",
-	ForgedIron = "#4A545E",
-	ForgedIronLight = "#6E7B88",
-	RoyalBlue = "#2C6BB3",
-	RoyalBlueBright = "#4C98EB",
-	RoyalBlueLip = "#194075",
-	ForestGreen = "#38A336",
-	ForestGreenBright = "#62D65A",
-	ForestGreenLip = "#1D661C",
-	Crimson = "#D43831",
-	CrimsonBright = "#F5625A",
-	CrimsonLip = "#821A16",
-	Shadow = "#160D06",
+	-- Clean Semantic Aliases (R21.6 Citadel)
+	ObsidianOuter = "#141E33",
+	ObsidianTray = "#090E1A",
+	CitadelBezel = "#243656",
+	AntiqueGold = "#D9A441",
+	IceCyan = "#3CE6FF",
+	TextPrimary = "#F2F6FF",
+	TextSecondary = "#95AAD0",
 
-	-- High-Contrast Typography
+	-- Radiant Forged Gold & Royal Tactical Accents
+	AgedGold = "#D9A441",
+	AgedGoldBright = "#FFD86B",
+	GoldLip = "#8A5B14",
+	ForgedIron = "#3A475C",
+	ForgedIronLight = "#5D708E",
+	RoyalBlue = "#1D56A8",
+	RoyalBlueBright = "#3D9BFF",
+	RoyalBlueLip = "#103266",
+	ForestGreen = "#2EB84A",
+	ForestGreenBright = "#5BE86C",
+	ForestGreenLip = "#156327",
+	Crimson = "#D9363E",
+	CrimsonBright = "#FF5C66",
+	CrimsonLip = "#7A161C",
+	Shadow = "#04060C",
+
+	-- High-Contrast Dark-Mode Typography
 	TextLight = "#FFFFFF",
-	TextCream = "#FFF7E6",
-	TextMuted = "#D9CCBA",
-	TextDark = "#2B190E",
-	TextDarkMuted = "#6E5239",
+	TextCream = "#F2F6FF",
+	TextMuted = "#9DB1D4",
+	TextDark = "#F2F6FF",
+	TextDarkMuted = "#95AAD0",
 
 	-- Semantic
-	Success = "#45BD42",
-	Warning = "#F0A429",
-	Danger = "#E3423B",
-	Info = "#3E8EE0",
+	Success = "#3BE06E",
+	Warning = "#FFCA3A",
+	Danger = "#FF5C66",
+	Info = "#3CE6FF",
 }
 
--- 6 Vivid Rarities (distinct color + tint + non-color ornament cue)
+-- 6 Vivid Jewel-Dark Rarities (deep dark card chambers + luminous borders + non-color ornament cues)
 DesignTokens.RARITIES = {
 	Common = {
-		hex = "#8E9AA6",
-		accentHex = "#5A6570",
-		cardTintHex = "#F4F6F8",
+		hex = "#94A3B8",
+		accentHex = "#CBD5E1",
+		cardTintHex = "#161D2B",
 		label = "Sıradan",
 		shapeCue = "Perçinli Düz Demir",
 		frameAssetId = "rarity_common_iron",
 		order = 1,
 	},
 	Uncommon = {
-		hex = "#42B84A",
-		accentHex = "#247A2B",
-		cardTintHex = "#EFFAF0",
+		hex = "#3BE06E",
+		accentHex = "#86EFAC",
+		cardTintHex = "#10241A",
 		label = "Sıra Dışı",
 		shapeCue = "Pahlı Yeşil Mine",
 		frameAssetId = "rarity_uncommon_forest",
 		order = 2,
 	},
 	Rare = {
-		hex = "#368CE6",
-		accentHex = "#1B5CA8",
-		cardTintHex = "#EDF5FF",
+		hex = "#3B9EFF",
+		accentHex = "#93C5FD",
+		cardTintHex = "#101E36",
 		label = "Nadir",
-		shapeCue = "Çift Oluklu Kalkan",
+		shapeCue = "Safir Kristal Kalkan",
 		frameAssetId = "rarity_rare_cobalt",
 		order = 3,
 	},
 	Epic = {
-		hex = "#9E4CE0",
-		accentHex = "#63229C",
-		cardTintHex = "#F7EEFF",
+		hex = "#B85CFF",
+		accentHex = "#E9D5FF",
+		cardTintHex = "#1E1333",
 		label = "Destansı",
-		shapeCue = "Gotik Sivri Kemer",
+		shapeCue = "Gotik Ametist Kemer",
 		frameAssetId = "rarity_epic_amethyst",
 		order = 4,
 	},
 	Legendary = {
-		hex = "#F0AF24",
-		accentHex = "#A86808",
-		cardTintHex = "#FFF8E1",
+		hex = "#FFCA3A",
+		accentHex = "#FDE68A",
+		cardTintHex = "#291E0B",
 		label = "Efsanevi",
 		shapeCue = "Altın Taç Filigranı",
 		frameAssetId = "rarity_legendary_gold",
@@ -105,11 +114,11 @@ DesignTokens.RARITIES = {
 		order = 5,
 	},
 	Mythic = {
-		hex = "#1FC4B8",
-		accentHex = "#0E7A78",
-		cardTintHex = "#E8FDFB",
+		hex = "#2EF2E6",
+		accentHex = "#A5F3FC",
+		cardTintHex = "#0D242E",
 		label = "Mitik",
-		shapeCue = "Ay-Taşı Yıldız Arması",
+		shapeCue = "Prizmatik Astral Kanat",
 		frameAssetId = "rarity_mythic_astral",
 		order = 6,
 	},

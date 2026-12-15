@@ -100,12 +100,61 @@ function CrownwoodApp.Mount(playerGui: Instance, dispatchRemote: RemoteFunction,
 		local backdrop = Instance.new("Frame")
 		backdrop.Name = "WindowBackdrop"
 		backdrop.Size = UDim2.fromScale(1, 1)
-		backdrop.BackgroundColor3 = Color3.fromRGB(16, 10, 6)
-		backdrop.BackgroundTransparency = 0.72
+		backdrop.BackgroundColor3 = Color3.fromRGB(6, 10, 18)
+		backdrop.BackgroundTransparency = 0.52
 		backdrop.BorderSizePixel = 0
 		backdrop.Active = false
 		backdrop.ZIndex = 0
 		backdrop.Parent = layers.MainWindows
+
+		-- Reference 2: External protruding bookmark/ribbon category tabs on Collection & Build modals
+		local externalTabs: { { key: string, label: string, colorHex: string?, active: boolean?, onClick: () -> () } }? = nil
+		if winId == "Collection" then
+			local collCats = {
+				{ key = "All", label = "Tümü", color = "#3D9BFF" },
+				{ key = "Race", label = "Irklar", color = "#D9A441" },
+				{ key = "King", label = "Krallar", color = "#B85CFF" },
+				{ key = "Worker", label = "İşçiler", color = "#3BE06E" },
+				{ key = "Soldier", label = "Askerler", color = "#FF5C66" },
+				{ key = "BuildingVariant", label = "Binalar", color = "#2EF2E6" },
+				{ key = "Equipment", label = "Ekipman", color = "#FF9F43" },
+			}
+			local list = {}
+			for _, cc in ipairs(collCats) do
+				table.insert(list, {
+					key = cc.key,
+					label = cc.label,
+					colorHex = cc.color,
+					active = (collectionFilter == cc.key),
+					onClick = function()
+						collectionFilter = cc.key
+						renderActiveWindow()
+					end,
+				})
+			end
+			externalTabs = list
+		elseif winId == "Build" then
+			local buildCats = {
+				{ key = "Production", label = "Üretim", color = "#3BE06E" },
+				{ key = "Military", label = "Askeri", color = "#FF5C66" },
+				{ key = "Defense", label = "Savunma", color = "#3D9BFF" },
+				{ key = "Special", label = "Özel", color = "#D9A441" },
+			}
+			local list = {}
+			for _, bc in ipairs(buildCats) do
+				table.insert(list, {
+					key = bc.key,
+					label = bc.label,
+					colorHex = bc.color,
+					active = (buildCatKey == bc.key),
+					onClick = function()
+						buildCatKey = bc.key
+						renderActiveWindow()
+					end,
+				})
+			end
+			externalTabs = list
+		end
 
 		local _, body = Components.CreatePanel({
 			name = "ActiveMainWindow",
@@ -114,6 +163,7 @@ function CrownwoodApp.Mount(playerGui: Instance, dispatchRemote: RemoteFunction,
 			title = WINDOW_TITLES[winId] or winId,
 			closable = true,
 			animateOpen = shouldAnimate,
+			sideTabs = externalTabs,
 			onClose = function()
 				controller:CloseAllWindows()
 				renderActiveWindow()

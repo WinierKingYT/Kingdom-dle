@@ -111,3 +111,21 @@ Kullanıcı tarafından paylaşılan 4 üst düzey oyun UI referansı sentezlene
 2. **Dışa Taşan Fiziksel Ayraç / Kurdele Sekmeler (Ref 2 — Açık Kitap UI):** Kategori sekmeleri (ör. *Koleksiyon*: Tümü, Irklar, Krallar, İşçiler, Askerler, Binalar, Ekipman; *İnşa*: Üretim, Askeri, Savunma, Özel) pencere içine gömülü sıkıcı butonlar yerine pencerenin sağ dış kenarından fiziksel olarak taşan renkli ayraçlar şeklinde yerleştirilir; aktif sekme `+12 px` dışarı uzanır.
 3. **Asimetrik Soketli Kart Çerçevesi (Ref 3 — *Echo of Ayllu*):** Sol üstte renk kodlu nadirlik köşe etiketi + yüksek nadirliklerde altından sarkan küçük sancak (`mini-pennant`), sağ üstte çağ/sınıf madalyon yuvası, içte koyu derinlikli portre sahnesi ve radyal element parıltısı.
 4. **Geometrik Keskinlik & Alt Kademe Soketleri (Ref 4 — Taktik Kart Kiti):** Kart içinde ince `1 px` parlak iç filigran çizgisi, okunaklı koyu isim şeridi, parlak `RichText` etki/stat satırı ve alt kenarda 3 yuvarlak kademe/çağ soketi (pip); aynı DNA küçük kare envanter/yetenek slotlarına da birebir ölçeklenir.
+
+---
+
+## Bölüm 8 — R21.7 Programatik Katmanlı Yüzey Motoru (`LayeredSurface.luau`) & Dikişsiz Prosedürel Dokular
+
+Düz renkli ("flat solid") panel, sekme, kart ve alt/sağ menü hissini tamamen ortadan kaldırmak için her bileşen artık adreslenebilir, değiştirilebilir ve silinebilir **7 katmanlı** bir yüzey yöneticisi (`LayeredSurface.Attach`) üzerinde çalışır:
+
+| Katman | Rolü | Runtime Kontrol API'si |
+|---|---|---|
+| `L0_Shadow` | Dış gölge / nadirlik halesi | `GetLayer("L0_Shadow")` |
+| `L1_Base` | Ana gradyan dolgu + dış kontur | Kök `Frame` |
+| `L2_Texture` | **Dikişsiz `ScaleType.Tile` beyaz+alfa mikro doku** (`tex_dot_grid`, `tex_diamond_mesh`, `tex_diagonal_stripe`, `tex_hex_armor`, `tex_blueprint_grid`) | `surface:SetTexture(key, { colorHex, transparency, tileSize, animateScroll })` / `RemoveLayer("L2_Texture")` |
+| `L3_GlowEffect` | **Efekt katmanı** (`RadialGlow` spot ışığı veya animasyonlu `DiagonalSheen` parıltı taraması) | `surface:SetEffect("RadialGlow" \| "DiagonalSheen" \| "None", opts)` |
+| `L4_BevelFrame` | İç `1 px` specular parlak çizgi + pahlı iç kenar | `Attach(..., { topGloss = true })` |
+| `L5_UnderlayIcon` | **Yazı/içeriğin altında** kalan silik arka plan ikonu / arma watermark'ı | `surface:SetUnderlayIcon(assetId, { colorHex, transparency, size, position, rotation })` |
+| `L6_Content` | Ön plan metin, ikon, rozet ve butonlar | Üstte, dokudan ve efektten izole |
+
+**Gelecek oyunlar için prosedürel doku üreticisi:** `tools/generate_ui_textures.py` 2× supersampling ile saf beyaz+alfa dikişsiz PNG'ler üretir; Roblox `ImageColor3` ile her oyunun paletine anında boyanır.

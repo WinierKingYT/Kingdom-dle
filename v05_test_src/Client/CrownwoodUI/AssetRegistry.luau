@@ -160,6 +160,14 @@ AssetRegistry.ASSETS = {
 	orn_ribbon_tail_right = entry("orn_ribbon_tail_right", "Ornament", "assets/ui/ornaments/orn_ribbon_tail_right.png", 128, 128, false),
 	badge_lock_iron = entry("badge_lock_iron", "Badge", "assets/ui/ornaments/badge_lock_iron.png", 128, 128, false),
 	badge_equipped_check = entry("badge_equipped_check", "Badge", "assets/ui/ornaments/badge_equipped_check.png", 128, 128, false),
+
+	-- R21.7 Procedural Seamless White+Alpha Micro-Textures & Soft Radial Glow (6 assets -> 102 total)
+	tex_dot_grid = entry("tex_dot_grid", "Texture", "assets/ui/textures/tex_dot_grid.png", 128, 128, false),
+	tex_diamond_mesh = entry("tex_diamond_mesh", "Texture", "assets/ui/textures/tex_diamond_mesh.png", 128, 128, false),
+	tex_diagonal_stripe = entry("tex_diagonal_stripe", "Texture", "assets/ui/textures/tex_diagonal_stripe.png", 128, 128, false),
+	tex_hex_armor = entry("tex_hex_armor", "Texture", "assets/ui/textures/tex_hex_armor.png", 128, 128, false),
+	tex_blueprint_grid = entry("tex_blueprint_grid", "Texture", "assets/ui/textures/tex_blueprint_grid.png", 128, 128, false),
+	tex_radial_glow_soft = entry("tex_radial_glow_soft", "Effect", "assets/ui/textures/tex_radial_glow_soft.png", 256, 256, false),
 }
 
 local failedLoadReasons: { [string]: string } = {}

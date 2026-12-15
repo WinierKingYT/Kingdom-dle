@@ -6,7 +6,20 @@
 local DesignTokens = {}
 
 DesignTokens.STYLE_NAME = "Crownwood — Krallık El İşçiliği"
-DesignTokens.VERSION = "R21.6-Citadel"
+DesignTokens.VERSION = "R21.7-Layered"
+
+-- R21.7 Default Layered Surface Texture & Glow Presets (swappable at runtime via LayeredSurface)
+DesignTokens.SURFACE_PRESETS = {
+	ModalTrayDot = { texture = "tex_dot_grid", hex = "#7DA8F0", transparency = 0.78, tileSize = 36 },
+	ModalTrayBlueprint = { texture = "tex_blueprint_grid", hex = "#4EE3FF", transparency = 0.82, tileSize = 44 },
+	OuterArmor = { texture = "tex_hex_armor", hex = "#5C82C4", transparency = 0.84, tileSize = 44 },
+	SideTab = { texture = "tex_diagonal_stripe", hex = "#FFFFFF", transparency = 0.82, tileSize = 24 },
+	CardCollector = { texture = "tex_diamond_mesh", hex = "#FFFFFF", transparency = 0.82, tileSize = 36 },
+	CardBuild = { texture = "tex_diagonal_stripe", hex = "#FFFFFF", transparency = 0.84, tileSize = 26 },
+	QuickRail = { texture = "tex_hex_armor", hex = "#FFFFFF", transparency = 0.78, tileSize = 26 },
+	NavDock = { texture = "tex_hex_armor", hex = "#6F94D6", transparency = 0.84, tileSize = 34 },
+	FooterBlueprint = { texture = "tex_blueprint_grid", hex = "#4CF2FF", transparency = 0.80, tileSize = 34 },
+}
 
 -- R21.6 Royal Obsidian-Gold Citadel palette (legacy key names preserved for full 19-screen compatibility)
 DesignTokens.HEX = {

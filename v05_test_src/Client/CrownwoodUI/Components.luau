@@ -11,8 +11,10 @@ local CrownwoodUI = script.Parent
 local Tokens = require(CrownwoodUI:WaitForChild("DesignTokens"))
 local Theme = require(CrownwoodUI:WaitForChild("Theme"))
 local AssetRegistry = require(CrownwoodUI:WaitForChild("AssetRegistry"))
+local LayeredSurface = require(CrownwoodUI:WaitForChild("LayeredSurface"))
 
 local Components = {}
+Components.LayeredSurface = LayeredSurface
 
 local FONT_EXTRABOLD = Font.fromEnum(Enum.Font.BuilderSansExtraBold)
 local FONT_BOLD = Font.fromEnum(Enum.Font.BuilderSansBold)
@@ -23,6 +25,7 @@ local animationIntensity = "Full" -- "Full" | "Reduced" | "Off"
 function Components.SetAnimationIntensity(mode: string)
 	if mode == "Full" or mode == "Reduced" or mode == "Off" then
 		animationIntensity = mode
+		LayeredSurface.SetAnimationIntensity(mode)
 	end
 end
 
@@ -349,7 +352,7 @@ end
 
 -- Bright Front-Page Medieval Window Panel (Warm Chestnut Wood + Radiant Gold Rim + Bright Parchment Well)
 -- NEVER puts UIGradient on CanvasGroup (eliminates dark tinting bug completely!)
--- R21.6 6-Layer Obsidian-Gold Citadel Modal + Optional External Protruding Bookmark/Ribbon Tabs
+-- R21.7 7-Layer Composable Obsidian-Gold Citadel Modal + Textured External Bookmark Tabs
 function Components.CreatePanel(opts: {
 	name: string,
 	material: string?,
@@ -361,6 +364,10 @@ function Components.CreatePanel(opts: {
 	animateOpen: boolean?,
 	onClose: (() -> ())?,
 	sideTabs: { { key: string, label: string, colorHex: string?, active: boolean?, onClick: () -> () } }?,
+	trayTexture: string?,
+	trayTextureHex: string?,
+	trayTextureTransparency: number?,
+	trayTileSize: number?,
 	parent: Instance,
 }): (Frame, Frame)
 	local matKey = opts.material or "WalnutMain"
@@ -442,6 +449,31 @@ function Components.CreatePanel(opts: {
 			ts.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 			ts.Parent = tBtn
 
+			-- R21.7 LayeredSurface texture & radial glow inside each external bookmark tab (zero flat rectangles!)
+			local tabBg = Instance.new("Frame")
+			tabBg.Size = UDim2.fromScale(1, 1)
+			tabBg.BackgroundTransparency = 1
+			tabBg.Active = false
+			tabBg.ZIndex = tBtn.ZIndex
+			tabBg.Parent = tBtn
+			local tabSurf = LayeredSurface.Attach(tabBg, {
+				cornerRadius = 8,
+				zBase = tBtn.ZIndex,
+				topGloss = true,
+			})
+			tabSurf:SetTexture("tex_diagonal_stripe", {
+				colorHex = if isAct then "#FFFFFF" else accentHex,
+				transparency = if isAct then 0.78 else 0.86,
+				tileSize = 24,
+			})
+			if isAct then
+				tabSurf:SetEffect("RadialGlow", {
+					colorHex = accentHex,
+					transparency = 0.56,
+					position = UDim2.fromScale(0.65, 0.5),
+				})
+			end
+
 			-- Color accent tip on the right edge of inactive tabs (ribbon cue)
 			local tip = Instance.new("Frame")
 			tip.Size = UDim2.new(0, 5, 1, -8)
@@ -495,12 +527,14 @@ function Components.CreatePanel(opts: {
 	shellStroke.Thickness = Tokens.STROKE.Heavy
 	shellStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	shellStroke.Parent = shell
-	-- Subtle dark-etched geometric relief on outer chassis (zero brown wood!)
+	-- Layer 1: Armored Hex-Mesh relief on outer chassis via LayeredSurface
 	if isMainWindow then
-		local tex = Components.CreateTiledTexture(shell, "tex_parchment_tile", 180, 0.90, 2)
-		if tex then
-			tex.ImageColor3 = Theme.Color("#3D5B94")
-		end
+		local shellSurf = LayeredSurface.Attach(shell, { cornerRadius = Tokens.RADIUS.Panel, zBase = 2 })
+		shellSurf:SetTexture("tex_hex_armor", {
+			colorHex = "#5C82C4",
+			transparency = 0.82,
+			tileSize = 44,
+		})
 	end
 
 	-- Layer 2: Stepped Nested Beveled Frame Rim (Antique Gold + Crisp Specular Highlight)
@@ -555,13 +589,26 @@ function Components.CreatePanel(opts: {
 	iws.Thickness = 1.6
 	iws.Parent = innerWell
 
-	-- Faint center heraldic watermark behind tray (Ref 1 modular luxury detail)
+	-- R21.7 Layer 3: Composable LayeredSurface on Recessed Tray (DotGrid / BlueprintGrid + Ambient Glow + Underlay Watermark)
 	if isMainWindow then
-		local wm = Components.CreateIconImage(innerWell, "sys_citadel", UDim2.fromOffset(240, 240), UDim2.fromScale(0.5, 0.52), 3, Vector2.new(0.5, 0.5))
-		if wm then
-			wm.ImageColor3 = Theme.Color("#5274B3")
-			wm.ImageTransparency = 0.94
-		end
+		local traySurf = LayeredSurface.Attach(innerWell, { cornerRadius = Tokens.RADIUS.Card - 2, zBase = 3 })
+		traySurf:SetTexture(opts.trayTexture or "tex_dot_grid", {
+			colorHex = opts.trayTextureHex or "#84B0F8",
+			transparency = opts.trayTextureTransparency or 0.76,
+			tileSize = opts.trayTileSize or 36,
+		})
+		traySurf:SetEffect("RadialGlow", {
+			colorHex = opts.trayTextureHex or "#2A58A8",
+			transparency = 0.78,
+			size = UDim2.fromScale(1.2, 0.9),
+			position = UDim2.fromScale(0.5, 0.25),
+		})
+		traySurf:SetUnderlayIcon("sys_citadel", {
+			colorHex = "#5C7FC2",
+			transparency = 0.93,
+			size = UDim2.fromOffset(250, 250),
+			position = UDim2.fromScale(0.5, 0.52),
+		})
 	end
 
 	-- Inner top recessed drop shadow gradient
@@ -636,6 +683,11 @@ function Components.CreatePanel(opts: {
 		hStroke.Color = Theme.Color(Tokens.HEX.AgedGoldBright)
 		hStroke.Thickness = 3.0
 		hStroke.Parent = header
+
+		-- R21.7 Layered diamond lattice + radiant center highlight inside floating header crest
+		local hdrSurf = LayeredSurface.Attach(header, { cornerRadius = 12, zBase = 10, topGloss = true })
+		hdrSurf:SetTexture("tex_diamond_mesh", { colorHex = "#FFFFFF", transparency = 0.80, tileSize = 28 })
+		hdrSurf:SetEffect("RadialGlow", { colorHex = "#80C8FF", transparency = 0.62, position = UDim2.fromScale(0.5, 0.35) })
 
 		-- Subtle inner bevel rim inside header plaque
 		local hInner = Instance.new("Frame")
@@ -1020,6 +1072,29 @@ function Components.CreateRarityCard(opts: {
 
 	Components.AddInnerBevelAndShadow(card, Tokens.RADIUS.Card, 6)
 
+	-- R21.7 Composable LayeredSurface on Card Body (DiamondMesh on Collector / DiagonalStripe on Build + RadialGlow / Shimmer)
+	local cardSurf = LayeredSurface.Attach(card, { cornerRadius = Tokens.RADIUS.Card, zBase = 6, topGloss = true })
+	cardSurf:SetTexture(if isHoriz then "tex_diagonal_stripe" else "tex_diamond_mesh", {
+		colorHex = if opts.locked then "#4A5A78" else rSpec.hex,
+		transparency = if opts.locked then 0.88 else 0.78,
+		tileSize = if isHoriz then 26 else 36,
+	})
+	if not opts.locked then
+		if rarityKey == "Legendary" or rarityKey == "Mythic" then
+			cardSurf:SetEffect("DiagonalSheen", {
+				colorHex = if rarityKey == "Mythic" then "#A8FFF8" else "#FFF0A6",
+				transparency = 0.70,
+				animated = true,
+			})
+		elseif isHighTier then
+			cardSurf:SetEffect("RadialGlow", {
+				colorHex = rSpec.hex,
+				transparency = 0.70,
+				position = UDim2.fromScale(0.5, 0.38),
+			})
+		end
+	end
+
 	-- Ref 1 + Ref 4: Fine 1px inset filigree hairline frame inside card body
 	local innerFiligree = Instance.new("Frame")
 	innerFiligree.Name = "InnerFiligreeRim"
@@ -1222,6 +1297,8 @@ function Components.CreateRarityCard(opts: {
 			ps.Color = Theme.Color(if opts.locked then "#3A465C" else rSpec.hex)
 			ps.Thickness = 2
 			ps.Parent = ped
+			local hPedSurf = LayeredSurface.Attach(ped, { cornerRadius = 14, zBase = 7 })
+			hPedSurf:SetTexture("tex_dot_grid", { colorHex = rSpec.hex, transparency = 0.80, tileSize = 22 })
 			if useSunburst then
 				Components.CreateSunburstBackdrop(ped, rSpec.hex, pedSize + 26, 7, true)
 			end
@@ -1298,6 +1375,8 @@ function Components.CreateRarityCard(opts: {
 			ps.Color = Theme.Color(if opts.locked then "#3A465C" else rSpec.hex)
 			ps.Thickness = 2.2
 			ps.Parent = ped
+			local vPedSurf = LayeredSurface.Attach(ped, { cornerRadius = 18, zBase = 7 })
+			vPedSurf:SetTexture("tex_dot_grid", { colorHex = rSpec.hex, transparency = 0.80, tileSize = 22 })
 			if useSunburst then
 				Components.CreateSunburstBackdrop(ped, rSpec.hex, pedSize + 34, 7, true)
 			end
@@ -1665,6 +1744,26 @@ function Components.CreateConstructionFooterBar(parent: Instance, snap: { [strin
 	bs.Color = Theme.Color(Tokens.HEX.AgedGold)
 	bs.Thickness = 2.0
 	bs.Parent = bar
+
+	-- R21.7 Layered Blueprint Texture + Ambient Glow + Underlay Worker Watermark inside Construction Footer!
+	local barSurf = LayeredSurface.Attach(bar, { cornerRadius = 12, zBase = 6, topGloss = true })
+	barSurf:SetTexture("tex_blueprint_grid", {
+		colorHex = "#4CF2FF",
+		transparency = 0.76,
+		tileSize = 34,
+	})
+	barSurf:SetEffect("RadialGlow", {
+		colorHex = "#247BFF",
+		transparency = 0.72,
+		position = UDim2.fromScale(0.28, 0.5),
+	})
+	barSurf:SetUnderlayIcon("unit_worker", {
+		colorHex = "#78A8F0",
+		transparency = 0.88,
+		size = UDim2.fromOffset(80, 80),
+		position = UDim2.fromScale(0.62, 0.52),
+		rotation = -8,
+	})
 
 	local ped = Instance.new("Frame")
 	ped.Size = UDim2.fromOffset(48, 48)

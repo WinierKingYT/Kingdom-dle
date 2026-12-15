@@ -7,6 +7,7 @@ local CrownwoodUI = script.Parent.Parent
 local Tokens = require(CrownwoodUI:WaitForChild("DesignTokens"))
 local Theme = require(CrownwoodUI:WaitForChild("Theme"))
 local Components = require(CrownwoodUI:WaitForChild("Components"))
+local LayeredSurface = require(CrownwoodUI:WaitForChild("LayeredSurface"))
 
 local VillageAndBuildScreens = {}
 
@@ -65,6 +66,16 @@ local function makeKpiTile(parent: Instance, iconAssetId: string, title: string,
 	s.Thickness = 2.5
 	s.Parent = tile
 	Components.AddInnerBevelAndShadow(tile, 12, 6)
+	local kpiSurf = LayeredSurface.Attach(tile, { cornerRadius = 12, zBase = 6, topGloss = true })
+	kpiSurf:SetTexture("tex_dot_grid", { colorHex = accentHex, transparency = 0.78, tileSize = 24 })
+	kpiSurf:SetEffect("RadialGlow", { colorHex = accentHex, transparency = 0.76, position = UDim2.fromScale(0.2, 0.5) })
+	kpiSurf:SetUnderlayIcon(iconAssetId, {
+		colorHex = accentHex,
+		transparency = 0.86,
+		size = UDim2.fromOffset(68, 68),
+		position = UDim2.fromScale(0.88, 0.54),
+		rotation = -10,
+	})
 
 	local ped = Instance.new("Frame")
 	ped.Size = UDim2.fromOffset(54, 54)
@@ -233,6 +244,16 @@ function VillageAndBuildScreens.RenderVillage(
 		st.Thickness = 2.5
 		st.Parent = card
 		Components.AddInnerBevelAndShadow(card, 12, 6)
+		local wSurf = LayeredSurface.Attach(card, { cornerRadius = 12, zBase = 6, topGloss = true })
+		wSurf:SetTexture("tex_diagonal_stripe", { colorHex = taskDef.hex, transparency = 0.80, tileSize = 24 })
+		wSurf:SetEffect("RadialGlow", { colorHex = taskDef.hex, transparency = 0.74, position = UDim2.fromScale(0.18, 0.5) })
+		wSurf:SetUnderlayIcon(taskDef.icon, {
+			colorHex = taskDef.hex,
+			transparency = 0.88,
+			size = UDim2.fromOffset(72, 72),
+			position = UDim2.fromScale(0.62, 0.52),
+			rotation = -8,
+		})
 
 		local ped = Instance.new("Frame")
 		ped.Size = UDim2.fromOffset(64, 64)

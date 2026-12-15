@@ -12,6 +12,7 @@ local CrownwoodUI = script.Parent.Parent
 local Tokens = require(CrownwoodUI:WaitForChild("DesignTokens"))
 local Theme = require(CrownwoodUI:WaitForChild("Theme"))
 local Components = require(CrownwoodUI:WaitForChild("Components"))
+local LayeredSurface = require(CrownwoodUI:WaitForChild("LayeredSurface"))
 
 local MainHudView = {}
 
@@ -73,15 +74,24 @@ local function createQuickRailButton(opts: {
 	is.Thickness = 2.0
 	is.Parent = inner
 
-	local gloss = Instance.new("Frame")
-	gloss.Size = UDim2.new(1, -10, 0, 2)
-	gloss.Position = UDim2.fromOffset(5, 2)
-	gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	gloss.BackgroundTransparency = 0.72
-	gloss.BorderSizePixel = 0
-	gloss.Active = false
-	gloss.ZIndex = 8
-	gloss.Parent = inner
+	-- R21.7 LayeredSurface on Right Quick-Rail Tile: HexArmor texture + Radial Spotlight + Ghost Underlay Icon!
+	local tileSurf = LayeredSurface.Attach(inner, { cornerRadius = 11, zBase = 7, topGloss = true })
+	tileSurf:SetTexture("tex_hex_armor", {
+		colorHex = accent,
+		transparency = 0.72,
+		tileSize = 24,
+	})
+	tileSurf:SetEffect("RadialGlow", {
+		colorHex = accent,
+		transparency = 0.52,
+		position = UDim2.fromScale(0.5, 0.42),
+	})
+	tileSurf:SetUnderlayIcon(opts.iconAssetId, {
+		colorHex = accent,
+		transparency = 0.84,
+		size = UDim2.fromOffset(48, 48),
+		position = UDim2.fromScale(0.5, 0.46),
+	})
 
 	Components.CreateIconImage(inner, opts.iconAssetId, UDim2.fromOffset(30, 30), UDim2.new(0.5, 0, 0, 4), 9, Vector2.new(0.5, 0))
 
@@ -298,6 +308,9 @@ function MainHudView.Mount(
 	xprs.Color = Theme.Color("#4B6491")
 	xprs.Thickness = 1.4
 	xprs.Parent = xpRim
+	local xpSurf = LayeredSurface.Attach(xpPill, { cornerRadius = 12, zBase = 6, topGloss = true })
+	xpSurf:SetTexture("tex_diagonal_stripe", { colorHex = "#6F94D6", transparency = 0.82, tileSize = 22 })
+	xpSurf:SetEffect("RadialGlow", { colorHex = "#3CE6FF", transparency = 0.76, position = UDim2.fromScale(0.25, 0.5) })
 
 	-- Left double-beveled dark-steel avatar square sitting proud in front
 	local avBox = Instance.new("Frame")
@@ -587,6 +600,10 @@ function MainHudView.Mount(
 	nbs.Thickness = 2.8
 	nbs.Parent = navBar
 
+	-- R21.7 Layered Hex-Armor texture inside Bottom Navigation Dock
+	local dockSurf = LayeredSurface.Attach(navBar, { cornerRadius = 14, zBase = 5, topGloss = true })
+	dockSurf:SetTexture("tex_hex_armor", { colorHex = "#6F94D6", transparency = 0.80, tileSize = 34 })
+
 	-- Dark outer shadow around bottom dock
 	local navShadow = Instance.new("Frame")
 	navShadow.Size = UDim2.new(1, 8, 1, 8)
@@ -651,6 +668,9 @@ function MainHudView.Mount(
 		gg.Color = ColorSequence.new(Theme.Color("#1A3D6E"), Theme.Color("#2CB8E8"))
 		gg.Transparency = NumberSequence.new(0.55, 0.20)
 		gg.Parent = glow
+		local tabGlowSurf = LayeredSurface.Attach(glow, { cornerRadius = 10, zBase = 6 })
+		tabGlowSurf:SetTexture("tex_diagonal_stripe", { colorHex = "#6BF4FF", transparency = 0.76, tileSize = 20 })
+		tabGlowSurf:SetEffect("RadialGlow", { colorHex = "#3CE6FF", transparency = 0.48, position = UDim2.fromScale(0.5, 0.75) })
 
 		-- Bright glowing cyan bottom accent strip (Image 2 exact detail!)
 		local bottomBar = Instance.new("Frame")

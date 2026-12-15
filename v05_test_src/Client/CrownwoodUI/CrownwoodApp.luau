@@ -156,6 +156,11 @@ function CrownwoodApp.Mount(playerGui: Instance, dispatchRemote: RemoteFunction,
 			externalTabs = list
 		end
 
+		local trayTex = if winId == "Build" then "tex_blueprint_grid" else "tex_dot_grid"
+		local trayHex = if winId == "Build" then "#4EE3FF" else "#84B0F8"
+		local trayTrans = if winId == "Build" then 0.80 else 0.76
+		local trayTile = if winId == "Build" then 44 else 36
+
 		local _, body = Components.CreatePanel({
 			name = "ActiveMainWindow",
 			material = "WalnutMain",
@@ -164,6 +169,10 @@ function CrownwoodApp.Mount(playerGui: Instance, dispatchRemote: RemoteFunction,
 			closable = true,
 			animateOpen = shouldAnimate,
 			sideTabs = externalTabs,
+			trayTexture = trayTex,
+			trayTextureHex = trayHex,
+			trayTextureTransparency = trayTrans,
+			trayTileSize = trayTile,
 			onClose = function()
 				controller:CloseAllWindows()
 				renderActiveWindow()

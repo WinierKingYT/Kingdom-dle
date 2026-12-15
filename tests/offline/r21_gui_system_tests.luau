@@ -14,6 +14,7 @@ local Theme = require(CrownwoodRoot .. "Theme")
 local AssetRegistry = require(CrownwoodRoot .. "AssetRegistry")
 local UploadedAssetIds = require(CrownwoodRoot .. "UploadedAssetIds")
 local ScreenStateController = require(CrownwoodRoot .. "ScreenStateController")
+local LayeredSurface = require(CrownwoodRoot .. "LayeredSurface")
 
 local passed = 0
 local failed = 0
@@ -52,8 +53,8 @@ check(Theme.FormatRatePerMin(24) == "+24/dk", "11_format_rate_per_min")
 -- 2. AssetRegistry & manifest.json 1:1 integrity (zero fabricated rbxassetid://!)
 check(fs.isFile("assets/ui/manifest.json"), "12_manifest_json_exists")
 local manifest = serde.decode("json", fs.readFile("assets/ui/manifest.json"))
-check(type(manifest.assets) == "table" and #manifest.assets == 96, "13_manifest_has_96_assets")
-check(manifest.uploadedCount == 96, "14_manifest_all_96_assets_uploaded")
+check(type(manifest.assets) == "table" and #manifest.assets == 102, "13_manifest_has_102_assets")
+check(manifest.uploadedCount == 102, "14_manifest_all_102_assets_uploaded")
 
 local manifestById: { [string]: any } = {}
 local seenRobloxIds: { [string]: string } = {}
@@ -147,7 +148,7 @@ local uploadedIdCount = 0
 for _ in pairs(UploadedAssetIds) do
 	uploadedIdCount += 1
 end
-check(uploadedIdCount == 96, "21j_uploaded_asset_ids_module_has_all_96_entries")
+check(uploadedIdCount == 102, "21j_uploaded_asset_ids_module_has_all_102_entries")
 
 local allLifecycleFieldsPresent = true
 for _, item in ipairs(manifest.assets) do
@@ -203,8 +204,21 @@ check(fs.isFile("assets/ui/screens/concept_a_crownwood.png")
 	and fs.isFile("assets/ui/screens/hud_mockup_crownwood_1080p.png"), "37_all_4_concept_mockups_exist")
 check(fs.isFile("assets/ui/preview_sheet.jpg") and fs.isFile("assets/ui/screens/r21_2_before_after_qc.png"), "38_r21_2_preview_and_before_after_qc_exist")
 
--- 4. R21.6 Obsidian-Gold Citadel 6-Layer Theme, Token & Ornament contracts
-check(Tokens.VERSION == "R21.6-Citadel", "39_r21_6_design_tokens_version")
+-- 4. R21.7 Composable LayeredSurface, 6 Seamless Procedural Textures & Obsidian-Gold Citadel Contracts
+check(Tokens.VERSION == "R21.7-Layered", "39_r21_7_design_tokens_version")
+check(#LayeredSurface.LAYER_ORDER == 7 and LayeredSurface.LAYER_ORDER[3] == "L2_Texture" and LayeredSurface.LAYER_ORDER[6] == "L5_UnderlayIcon", "39f_r21_7_layered_surface_7_layer_order")
+local r217Textures = {
+	"tex_dot_grid", "tex_diamond_mesh", "tex_diagonal_stripe",
+	"tex_hex_armor", "tex_blueprint_grid", "tex_radial_glow_soft",
+}
+local allR217Bound = true
+for _, k in ipairs(r217Textures) do
+	if AssetRegistry.Get(k) == nil or UploadedAssetIds[k] == nil then
+		allR217Bound = false
+	end
+end
+check(allR217Bound, "39g_r21_7_all_6_seamless_procedural_textures_uploaded")
+check(type(Tokens.SURFACE_PRESETS) == "table" and Tokens.SURFACE_PRESETS.ModalTrayDot ~= nil and Tokens.SURFACE_PRESETS.FooterBlueprint ~= nil, "39h_r21_7_surface_presets_defined")
 local function hexLum(hex: string): number
 	local r, g, b = Theme.HexToRGB(hex)
 	return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255

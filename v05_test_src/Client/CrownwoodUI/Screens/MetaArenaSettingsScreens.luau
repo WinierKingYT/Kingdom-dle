@@ -120,6 +120,14 @@ function MetaArenaSettingsScreens.RenderMetaOrArena(
 			ts.Color = Theme.Color(if isToday then Tokens.HEX.AgedGold elseif isGrand then "#E59A1C" elseif isClaimed then Tokens.HEX.ForestGreen else Tokens.HEX.ParchmentBorder)
 			ts.Thickness = if isToday or isGrand then 3.5 else 2
 			ts.Parent = tile
+			Components.AddInnerBevelAndShadow(tile, 12, 6)
+			if isToday then
+				local todayBurst = Components.CreateSunburstBackdrop(tile, "#FFD95C", 116, 6, true)
+				if todayBurst then
+					todayBurst.Position = UDim2.new(0.5, 0, 0.5, 4)
+					todayBurst.ImageTransparency = 0.56
+				end
+			end
 
 			-- Top Day Header Band
 			local hdr = Instance.new("Frame")

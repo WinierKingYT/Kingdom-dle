@@ -6,7 +6,7 @@
 local DesignTokens = {}
 
 DesignTokens.STYLE_NAME = "Crownwood — Krallık El İşçiliği"
-DesignTokens.VERSION = "R21.4b-AAA"
+DesignTokens.VERSION = "R21.5-AAA"
 
 -- Vibrant high-contrast warm parchment + chunky chestnut wood + radiant gold palette
 DesignTokens.HEX = {

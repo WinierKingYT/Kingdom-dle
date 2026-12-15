@@ -12,34 +12,34 @@ local VillageAndBuildScreens = {}
 
 local BUILD_CATEGORIES = {
 	{ key = "Production", label = "Üretim", items = {
-		{ id = "Farm", name = "Çiftlik", desc = "Sürekli gıda üretimi", costs = { { icon = "res_wood", amt = "50" }, { icon = "res_stone", amt = "30" } }, duration = "20sn", icon = "bldg_farm" },
-		{ id = "LumberYard", name = "Oduncu", desc = "Odun toplama slotu", costs = { { icon = "res_wood", amt = "40" }, { icon = "res_stone", amt = "40" } }, duration = "20sn", icon = "bldg_lumber_yard" },
-		{ id = "Quarry", name = "Taş Ocağı", desc = "Taş toplama slotu", costs = { { icon = "res_wood", amt = "60" }, { icon = "res_stone", amt = "30" } }, duration = "25sn", icon = "bldg_quarry" },
-		{ id = "IronMine", name = "Demir Madeni", desc = "Doğrudan Demir (M1)", costs = { { icon = "res_wood", amt = "100" }, { icon = "res_stone", amt = "100" }, { icon = "res_gold", amt = "50" } }, duration = "40sn", minMerge = 1, icon = "bldg_iron_mine" },
+		{ id = "Farm", name = "Çiftlik", desc = "Sürekli gıda üretimi", effect = "+12 Gıda/dk", costs = { { resKey = "Wood", val = 50, icon = "res_wood", amt = "50" }, { resKey = "Stone", val = 30, icon = "res_stone", amt = "30" } }, duration = "20sn", icon = "bldg_farm" },
+		{ id = "LumberYard", name = "Oduncu", desc = "Odun toplama slotu", effect = "+10 Odun/dk", costs = { { resKey = "Wood", val = 40, icon = "res_wood", amt = "40" }, { resKey = "Stone", val = 40, icon = "res_stone", amt = "40" } }, duration = "20sn", icon = "bldg_lumber_yard" },
+		{ id = "Quarry", name = "Taş Ocağı", desc = "Taş toplama slotu", effect = "+8 Taş/dk", costs = { { resKey = "Wood", val = 60, icon = "res_wood", amt = "60" }, { resKey = "Stone", val = 30, icon = "res_stone", amt = "30" } }, duration = "25sn", icon = "bldg_quarry" },
+		{ id = "IronMine", name = "Demir Madeni", desc = "Doğrudan Demir (M1)", effect = "+4 Demir/dk", costs = { { resKey = "Wood", val = 100, icon = "res_wood", amt = "100" }, { resKey = "Stone", val = 100, icon = "res_stone", amt = "100" }, { resKey = "Gold", val = 50, icon = "res_gold", amt = "50" } }, duration = "40sn", minMerge = 1, icon = "bldg_iron_mine" },
 	} },
 	{ key = "Population", label = "Nüfus", items = {
-		{ id = "House", name = "Ev", desc = "+İşçi kapasitesi", costs = { { icon = "res_wood", amt = "60" }, { icon = "res_stone", amt = "40" } }, duration = "20sn", icon = "bldg_house" },
+		{ id = "House", name = "Ev", desc = "+İşçi kapasitesi", effect = "+2 İşçi", costs = { { resKey = "Wood", val = 60, icon = "res_wood", amt = "60" }, { resKey = "Stone", val = 40, icon = "res_stone", amt = "40" } }, duration = "20sn", icon = "bldg_house" },
 	} },
 	{ key = "Storage", label = "Depolama", items = {
-		{ id = "WoodStorage", name = "Odun Deposu", desc = "+Odun tavanı", costs = { { icon = "res_wood", amt = "80" }, { icon = "res_stone", amt = "60" }, { icon = "res_gold", amt = "40" } }, duration = "25sn", icon = "bldg_storage" },
-		{ id = "StoneStorage", name = "Taş Deposu", desc = "+Taş tavanı", costs = { { icon = "res_wood", amt = "80" }, { icon = "res_stone", amt = "60" }, { icon = "res_gold", amt = "40" } }, duration = "25sn", icon = "bldg_storage" },
-		{ id = "FoodStorage", name = "Gıda Ambarı", desc = "+Gıda tavanı", costs = { { icon = "res_wood", amt = "80" }, { icon = "res_stone", amt = "60" }, { icon = "res_gold", amt = "40" } }, duration = "25sn", icon = "bldg_storage" },
-		{ id = "GoldVault", name = "Hazine", desc = "+Altın tavanı", costs = { { icon = "res_wood", amt = "80" }, { icon = "res_stone", amt = "60" }, { icon = "res_gold", amt = "40" } }, duration = "30sn", icon = "bldg_storage" },
-		{ id = "IronVault", name = "Demir Deposu", desc = "+Demir tavanı (M1)", costs = { { icon = "res_wood", amt = "80" }, { icon = "res_stone", amt = "60" }, { icon = "res_gold", amt = "40" } }, duration = "30sn", minMerge = 1, icon = "bldg_storage" },
+		{ id = "WoodStorage", name = "Odun Deposu", desc = "+Odun tavanı", effect = "+400 Odun", costs = { { resKey = "Wood", val = 80, icon = "res_wood", amt = "80" }, { resKey = "Stone", val = 60, icon = "res_stone", amt = "60" }, { resKey = "Gold", val = 40, icon = "res_gold", amt = "40" } }, duration = "25sn", icon = "bldg_storage" },
+		{ id = "StoneStorage", name = "Taş Deposu", desc = "+Taş tavanı", effect = "+400 Taş", costs = { { resKey = "Wood", val = 80, icon = "res_wood", amt = "80" }, { resKey = "Stone", val = 60, icon = "res_stone", amt = "60" }, { resKey = "Gold", val = 40, icon = "res_gold", amt = "40" } }, duration = "25sn", icon = "bldg_storage" },
+		{ id = "FoodStorage", name = "Gıda Ambarı", desc = "+Gıda tavanı", effect = "+400 Gıda", costs = { { resKey = "Wood", val = 80, icon = "res_wood", amt = "80" }, { resKey = "Stone", val = 60, icon = "res_stone", amt = "60" }, { resKey = "Gold", val = 40, icon = "res_gold", amt = "40" } }, duration = "25sn", icon = "bldg_storage" },
+		{ id = "GoldVault", name = "Hazine", desc = "+Altın tavanı", effect = "+1.5K Altın", costs = { { resKey = "Wood", val = 80, icon = "res_wood", amt = "80" }, { resKey = "Stone", val = 60, icon = "res_stone", amt = "60" }, { resKey = "Gold", val = 40, icon = "res_gold", amt = "40" } }, duration = "30sn", icon = "bldg_storage" },
+		{ id = "IronVault", name = "Demir Deposu", desc = "+Demir tavanı (M1)", effect = "+250 Demir", costs = { { resKey = "Wood", val = 80, icon = "res_wood", amt = "80" }, { resKey = "Stone", val = 60, icon = "res_stone", amt = "60" }, { resKey = "Gold", val = 40, icon = "res_gold", amt = "40" } }, duration = "30sn", minMerge = 1, icon = "bldg_storage" },
 	} },
 	{ key = "Military", label = "Askeri", items = {
-		{ id = "Barracks", name = "Kışla", desc = "Piyade eğitimi", costs = { { icon = "res_wood", amt = "90" }, { icon = "res_stone", amt = "70" }, { icon = "res_gold", amt = "30" } }, duration = "30sn", icon = "bldg_barracks" },
-		{ id = "Stable", name = "Ahır", desc = "Süvari eğitimi (M1)", costs = { { icon = "res_wood", amt = "120" }, { icon = "res_stone", amt = "90" }, { icon = "res_gold", amt = "60" } }, duration = "40sn", minMerge = 1, icon = "bldg_stable" },
-		{ id = "ArcheryRange", name = "Okçu Atölyesi", desc = "Okçu eğitimi (M2)", costs = { { icon = "res_wood", amt = "140" }, { icon = "res_stone", amt = "100" }, { icon = "res_gold", amt = "80" } }, duration = "45sn", minMerge = 2, icon = "bldg_archery_range" },
-		{ id = "MageAcademy", name = "Büyü Akademisi", desc = "Büyücü eğitimi (M3)", costs = { { icon = "res_wood", amt = "180" }, { icon = "res_stone", amt = "140" }, { icon = "res_iron", amt = "25" } }, duration = "55sn", minMerge = 3, icon = "bldg_mage_academy" },
+		{ id = "Barracks", name = "Kışla", desc = "Piyade eğitimi", effect = "Piyade", costs = { { resKey = "Wood", val = 90, icon = "res_wood", amt = "90" }, { resKey = "Stone", val = 70, icon = "res_stone", amt = "70" }, { resKey = "Gold", val = 30, icon = "res_gold", amt = "30" } }, duration = "30sn", icon = "bldg_barracks" },
+		{ id = "Stable", name = "Ahır", desc = "Süvari eğitimi (M1)", effect = "Süvari", costs = { { resKey = "Wood", val = 120, icon = "res_wood", amt = "120" }, { resKey = "Stone", val = 90, icon = "res_stone", amt = "90" }, { resKey = "Gold", val = 60, icon = "res_gold", amt = "60" } }, duration = "40sn", minMerge = 1, icon = "bldg_stable" },
+		{ id = "ArcheryRange", name = "Okçu Atölyesi", desc = "Okçu eğitimi (M2)", effect = "Okçu", costs = { { resKey = "Wood", val = 140, icon = "res_wood", amt = "140" }, { resKey = "Stone", val = 100, icon = "res_stone", amt = "100" }, { resKey = "Gold", val = 80, icon = "res_gold", amt = "80" } }, duration = "45sn", minMerge = 2, icon = "bldg_archery_range" },
+		{ id = "MageAcademy", name = "Büyü Akademisi", desc = "Büyücü eğitimi (M3)", effect = "Büyücü", costs = { { resKey = "Wood", val = 180, icon = "res_wood", amt = "180" }, { resKey = "Stone", val = 140, icon = "res_stone", amt = "140" }, { resKey = "Iron", val = 25, icon = "res_iron", amt = "25" } }, duration = "55sn", minMerge = 3, icon = "bldg_mage_academy" },
 	} },
 	{ key = "Defense", label = "Savunma", items = {
-		{ id = "ArcherTower", name = "Okçu Kulesi", desc = "Menzilli savunma", costs = { { icon = "res_wood", amt = "100" }, { icon = "res_stone", amt = "80" }, { icon = "res_gold", amt = "40" } }, duration = "35sn", icon = "bldg_archer_tower" },
-		{ id = "MageTower", name = "Büyü Kulesi", desc = "AoE kule (M3)", costs = { { icon = "res_wood", amt = "120" }, { icon = "res_stone", amt = "100" }, { icon = "res_iron", amt = "15" } }, duration = "45sn", minMerge = 3, icon = "bldg_mage_tower" },
+		{ id = "ArcherTower", name = "Okçu Kulesi", desc = "Menzilli savunma", effect = "Menzilli", costs = { { resKey = "Wood", val = 100, icon = "res_wood", amt = "100" }, { resKey = "Stone", val = 80, icon = "res_stone", amt = "80" }, { resKey = "Gold", val = 40, icon = "res_gold", amt = "40" } }, duration = "35sn", icon = "bldg_archer_tower" },
+		{ id = "MageTower", name = "Büyü Kulesi", desc = "AoE kule (M3)", effect = "Alan Hasarı", costs = { { resKey = "Wood", val = 120, icon = "res_wood", amt = "120" }, { resKey = "Stone", val = 100, icon = "res_stone", amt = "100" }, { resKey = "Iron", val = 15, icon = "res_iron", amt = "15" } }, duration = "45sn", minMerge = 3, icon = "bldg_mage_tower" },
 	} },
 	{ key = "Special", label = "Özel", items = {
-		{ id = "AutoSawmill", name = "Özel Kereste", desc = "İşçisiz Odun (Plan)", costs = { { icon = "res_wood", amt = "120" }, { icon = "res_stone", amt = "80" } }, duration = "30sn", icon = "bldg_lumber_yard" },
-		{ id = "AutoQuarry", name = "Özel Taş Değirmeni", desc = "İşçisiz Taş (Plan)", costs = { { icon = "res_wood", amt = "100" }, { icon = "res_stone", amt = "120" } }, duration = "35sn", icon = "bldg_quarry" },
+		{ id = "AutoSawmill", name = "Özel Kereste", desc = "İşçisiz Odun (Plan)", effect = "Oto Odun", costs = { { resKey = "Wood", val = 120, icon = "res_wood", amt = "120" }, { resKey = "Stone", val = 80, icon = "res_stone", amt = "80" } }, duration = "30sn", icon = "bldg_lumber_yard" },
+		{ id = "AutoQuarry", name = "Özel Taş Değirmeni", desc = "İşçisiz Taş (Plan)", effect = "Oto Taş", costs = { { resKey = "Wood", val = 100, icon = "res_wood", amt = "100" }, { resKey = "Stone", val = 120, icon = "res_stone", amt = "120" } }, duration = "35sn", icon = "bldg_quarry" },
 	} },
 }
 
@@ -64,6 +64,7 @@ local function makeKpiTile(parent: Instance, iconAssetId: string, title: string,
 	s.Color = Theme.Color(accentHex)
 	s.Thickness = 2.5
 	s.Parent = tile
+	Components.AddInnerBevelAndShadow(tile, 12, 6)
 
 	local ped = Instance.new("Frame")
 	ped.Size = UDim2.fromOffset(54, 54)
@@ -231,6 +232,7 @@ function VillageAndBuildScreens.RenderVillage(
 		st.Color = Theme.Color(taskDef.hex)
 		st.Thickness = 2.5
 		st.Parent = card
+		Components.AddInnerBevelAndShadow(card, 12, 6)
 
 		local ped = Instance.new("Frame")
 		ped.Size = UDim2.fromOffset(64, 64)
@@ -297,6 +299,7 @@ function VillageAndBuildScreens.RenderVillage(
 		})
 	end
 
+	Components.AnimateGridStagger(wGrid)
 	-- Active Construction Queue & Slot Footer Bar (eliminates bottom dead space!)
 	Components.CreateConstructionFooterBar(body, snap)
 end
@@ -337,10 +340,12 @@ function VillageAndBuildScreens.RenderBuild(
 		})
 	end
 
-	-- Responsive 2-column spacious 148px horizontal building grid with 68px painted art & cost pills
+	-- Responsive 2-column spacious 148px horizontal building grid with 68px painted art, effect badge & affordability highlight
+	local resMap = snap.resources
 	local grid = Components.CreateGrid(body, UDim2.fromOffset(426, 148), UDim2.fromOffset(16, 14), UDim2.new(1, 0, 1, -122), UDim2.fromOffset(0, 46))
 	for i, b in ipairs(activeItems) do
 		local locked = (b.minMerge ~= nil and mergeCount < b.minMerge)
+		local canAffordAll = true
 		local card = Components.CreateRarityCard({
 			name = "BuildCard_" .. b.id,
 			title = b.name,
@@ -349,15 +354,21 @@ function VillageAndBuildScreens.RenderBuild(
 			iconAssetId = b.icon,
 			iconSize = 68,
 			layoutMode = "Horizontal",
+			headerRightPill = {
+				text = b.effect,
+				bgHex = if locked then "#5B554D" else "#1E521C",
+				borderHex = if locked then "#999084" else "#62D65A",
+				textHex = "#FFFFFF",
+			},
 			size = UDim2.fromOffset(426, 148),
 			locked = locked,
 			parent = grid,
 		})
 
-		-- Cost & Duration Icon Pills row at bottom-left of card
+		-- Cost & Duration Icon Pills row at bottom-left of card (red warning when balance < cost!)
 		local costRow = Instance.new("Frame")
-		costRow.Size = UDim2.new(1, -214, 0, 26)
-		costRow.Position = UDim2.fromOffset(96, 108)
+		costRow.Size = UDim2.new(1, -206, 0, 26)
+		costRow.Position = UDim2.fromOffset(92, 108)
 		costRow.BackgroundTransparency = 1
 		costRow.ZIndex = 8
 		costRow.Parent = card
@@ -368,9 +379,20 @@ function VillageAndBuildScreens.RenderBuild(
 		crl.Parent = costRow
 
 		for _, cDef in ipairs(b.costs) do
+			local insufficient = false
+			if type(resMap) == "table" and cDef.resKey then
+				local bal = tonumber(resMap[cDef.resKey]) or 0
+				if bal < cDef.val then
+					insufficient = true
+					canAffordAll = false
+				end
+			end
 			Components.CreateIconPill({
 				iconAssetId = cDef.icon,
 				text = cDef.amt,
+				bgHex = if insufficient then "#FDE6E4" else "#F2E2BE",
+				borderHex = if insufficient then "#D43831" else "#B8935A",
+				textHex = if insufficient then "#B81D18" else Tokens.HEX.TextDark,
 				height = 24,
 				parent = costRow,
 				zIndex = 8,
@@ -385,9 +407,9 @@ function VillageAndBuildScreens.RenderBuild(
 		})
 
 		Components.CreateButton({
-			text = if locked then ("M" .. tostring(b.minMerge) .. " Kilitli") else "İnşa Et",
-			variant = if locked then "Locked" else "Confirm",
-			disabled = locked,
+			text = if locked then ("M" .. tostring(b.minMerge) .. " Kilitli") elseif not canAffordAll then "Yetersiz" else "İnşa Et",
+			variant = if locked or not canAffordAll then "Locked" else "Confirm",
+			disabled = locked or not canAffordAll,
 			size = UDim2.fromOffset(92, 38),
 			position = UDim2.new(1, -102, 1, -48),
 			onClick = function()
@@ -402,6 +424,7 @@ function VillageAndBuildScreens.RenderBuild(
 		})
 	end
 
+	Components.AnimateGridStagger(grid)
 	-- Active Construction Queue & Slot Footer Bar (eliminates bottom dead space!)
 	Components.CreateConstructionFooterBar(body, snap)
 end

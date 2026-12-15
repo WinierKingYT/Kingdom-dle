@@ -147,6 +147,7 @@ function MainHudView.Mount(
 	kps.Color = Theme.Color(Tokens.HEX.AgedGoldBright)
 	kps.Thickness = 3.2
 	kps.Parent = kingdomPill
+	Components.AddInnerBevelAndShadow(kingdomPill, 14, 5)
 
 	Components.CreateIconImage(kingdomPill, "bldg_keep", UDim2.fromOffset(48, 48), UDim2.fromOffset(8, 8), 7)
 	Components.CreateIconImage(kingdomPill, "orn_rivet_gold", UDim2.fromOffset(12, 12), UDim2.new(1, -16, 0, 5), 8)
@@ -193,18 +194,57 @@ function MainHudView.Mount(
 	dsl.SortOrder = Enum.SortOrder.LayoutOrder
 	dsl.Parent = dynamicStack
 
-	local buildJobPill = Components.CreateIconPill({
-		name = "ActiveBuildPill",
-		iconAssetId = "unit_worker",
-		text = "İnşaat: 0",
-		bgHex = "#3B2212",
-		borderHex = Tokens.HEX.AgedGold,
-		textHex = "#FFFFFF",
-		textStrokeHex = "#1A0F08",
-		height = 30,
-		parent = dynamicStack,
-	})
+	local buildJobPill = Instance.new("Frame")
+	buildJobPill.Name = "ActiveBuildPill"
+	buildJobPill.Size = UDim2.fromOffset(244, 40)
+	buildJobPill.BackgroundColor3 = Theme.Color("#3B2212")
+	buildJobPill.BorderSizePixel = 0
 	buildJobPill.Visible = false
+	buildJobPill.ZIndex = 6
+	buildJobPill.Parent = dynamicStack
+	local bjpc = Instance.new("UICorner")
+	bjpc.CornerRadius = UDim.new(0, 12)
+	bjpc.Parent = buildJobPill
+	local bjps = Instance.new("UIStroke")
+	bjps.Color = Theme.Color(Tokens.HEX.AgedGold)
+	bjps.Thickness = 2
+	bjps.Parent = buildJobPill
+	Components.CreateIconImage(buildJobPill, "unit_worker", UDim2.fromOffset(26, 26), UDim2.fromOffset(8, 7), 8)
+	local buildJobText = Instance.new("TextLabel")
+	buildJobText.Name = "Text"
+	buildJobText.Size = UDim2.new(1, -46, 0, 18)
+	buildJobText.Position = UDim2.fromOffset(40, 4)
+	buildJobText.BackgroundTransparency = 1
+	buildJobText.FontFace = Components.GetFont("ExtraBold")
+	buildJobText.TextSize = 12
+	buildJobText.TextColor3 = Color3.fromRGB(255, 255, 255)
+	buildJobText.TextXAlignment = Enum.TextXAlignment.Left
+	buildJobText.TextTruncate = Enum.TextTruncate.AtEnd
+	buildJobText.Text = "İnşaat: 0"
+	buildJobText.ZIndex = 8
+	buildJobText.Parent = buildJobPill
+	Components.ApplyTextStroke(buildJobText, "#1A0F08", 1.5)
+	local buildMiniTrack = Instance.new("Frame")
+	buildMiniTrack.Name = "MiniProgressTrack"
+	buildMiniTrack.Size = UDim2.new(1, -50, 0, 6)
+	buildMiniTrack.Position = UDim2.new(0, 40, 1, -11)
+	buildMiniTrack.BackgroundColor3 = Theme.Color("#1A0D05")
+	buildMiniTrack.BorderSizePixel = 0
+	buildMiniTrack.ZIndex = 8
+	buildMiniTrack.Parent = buildJobPill
+	local bmtc = Instance.new("UICorner")
+	bmtc.CornerRadius = UDim.new(1, 0)
+	bmtc.Parent = buildMiniTrack
+	local buildMiniFill = Instance.new("Frame")
+	buildMiniFill.Name = "Fill"
+	buildMiniFill.Size = UDim2.fromScale(0, 1)
+	buildMiniFill.BackgroundColor3 = Theme.Color(Tokens.HEX.AgedGoldBright)
+	buildMiniFill.BorderSizePixel = 0
+	buildMiniFill.ZIndex = 9
+	buildMiniFill.Parent = buildMiniTrack
+	local bmfc = Instance.new("UICorner")
+	bmfc.CornerRadius = UDim.new(1, 0)
+	bmfc.Parent = buildMiniFill
 
 	local raidAlertPill = Components.CreateIconPill({
 		name = "RaidAlertPill",
@@ -254,6 +294,7 @@ function MainHudView.Mount(
 		cs.Color = Theme.Color(rDef.hex)
 		cs.Thickness = 2.8
 		cs.Parent = cell
+		Components.AddInnerBevelAndShadow(cell, 12, 5)
 		local popScale = Instance.new("UIScale")
 		popScale.Scale = 1
 		popScale.Parent = cell
@@ -590,11 +631,16 @@ function MainHudView.Mount(
 
 		-- Show dynamic status pills ONLY when active work or raid exists
 		local cons = snap.construction or {}
-		local activeJobs = if type(cons.activeJobs) == "table" then #cons.activeJobs else 0
+		local jobs = if type(cons.activeJobs) == "table" then cons.activeJobs else {}
+		local activeJobs = #jobs
 		buildJobPill.Visible = activeJobs > 0
 		local bTxt = buildJobPill:FindFirstChild("Text") :: TextLabel?
-		if bTxt then
-			bTxt.Text = string.format("Aktif İnşaat: %d", activeJobs)
+		if bTxt and activeJobs > 0 then
+			local j1 = jobs[1]
+			local jName = if type(j1) == "table" and j1.name then tostring(j1.name) else string.format("%d iş", activeJobs)
+			local pct = if type(j1) == "table" and tonumber(j1.progress) then math.clamp(tonumber(j1.progress) :: number, 0, 1) else 0.5
+			bTxt.Text = string.format("%s · %%%d", jName, math.floor(pct * 100))
+			buildMiniFill.Size = UDim2.fromScale(pct, 1)
 		end
 
 		local def = snap.defense or {}

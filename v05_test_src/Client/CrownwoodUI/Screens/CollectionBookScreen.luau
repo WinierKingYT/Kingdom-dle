@@ -21,22 +21,22 @@ local CATEGORIES = {
 }
 
 local SAMPLE_CATALOG_META = {
-	{ id = "Race_Human", name = "İnsan Krallığı", category = "Race", rarity = "Common", icon = "portrait_race_human" },
-	{ id = "Race_Dwarf", name = "Cüce Dağ Klanı", category = "Race", rarity = "Rare", icon = "portrait_race_dwarf" },
-	{ id = "Race_Orc", name = "Ork Savaş Klanı", category = "Race", rarity = "Rare", icon = "portrait_race_orc" },
-	{ id = "Race_HighElf", name = "Yüce Elf Meclisi", category = "Race", rarity = "Legendary", icon = "portrait_unit_ranged" },
-	{ id = "King_Starter", name = "Genç Hükümdar", category = "King", rarity = "Common", icon = "unit_king" },
-	{ id = "King_Mythic_Aurelius", name = "Kral Aurelius", category = "King", rarity = "Mythic", icon = "portrait_king_aurelius" },
-	{ id = "StandardWorker", name = "Standart İşçi", category = "Worker", rarity = "Common", icon = "unit_worker" },
-	{ id = "Worker_Epic_Mason", name = "Usta Taşçı", category = "Worker", rarity = "Epic", icon = "bldg_quarry" },
-	{ id = "StandardInfantry", name = "Standart Piyade", category = "Soldier", rarity = "Common", icon = "unit_infantry" },
-	{ id = "Infantry_Legendary_Paladin", name = "Altın Paladin", category = "Soldier", rarity = "Legendary", icon = "portrait_unit_paladin" },
-	{ id = "StandardCavalry", name = "Standart Süvari", category = "Soldier", rarity = "Uncommon", icon = "unit_cavalry" },
-	{ id = "StandardArcher", name = "Standart Okçu", category = "Soldier", rarity = "Uncommon", icon = "unit_archer" },
-	{ id = "StandardMage", name = "Standart Büyücü", category = "Soldier", rarity = "Rare", icon = "unit_mage" },
-	{ id = "Building_RoyalGranary", name = "Kraliyet Ambarı", category = "BuildingVariant", rarity = "Epic", icon = "bldg_storage" },
-	{ id = "Equip_IronSword", name = "Dövme Demir Kılıç", category = "Equipment", rarity = "Uncommon", icon = "cmd_attack" },
-	{ id = "Equip_MythicCrown", name = "Ebedi Taç", category = "Equipment", rarity = "Mythic", icon = "stage_4_crown" },
+	{ id = "Race_Human", name = "İnsan Krallığı", category = "Race", rarity = "Common", icon = "portrait_race_human", bonus = "<b>+%5</b> Tüm Üretim" },
+	{ id = "Race_Dwarf", name = "Cüce Dağ Klanı", category = "Race", rarity = "Rare", icon = "portrait_race_dwarf", bonus = "<b>+%12</b> Taş & Demir" },
+	{ id = "Race_Orc", name = "Ork Savaş Klanı", category = "Race", rarity = "Rare", icon = "portrait_race_orc", bonus = "<b>+%10</b> Ordu Saldırı" },
+	{ id = "Race_HighElf", name = "Yüce Elf Meclisi", category = "Race", rarity = "Legendary", icon = "portrait_unit_ranged", bonus = "<b>+%18</b> Menzil & Büyü" },
+	{ id = "King_Starter", name = "Genç Hükümdar", category = "King", rarity = "Common", icon = "unit_king", bonus = "<b>+%5</b> Kral Hasarı" },
+	{ id = "King_Mythic_Aurelius", name = "Kral Aurelius", category = "King", rarity = "Mythic", icon = "portrait_king_aurelius", bonus = "<b>+%25</b> Krallık Gücü" },
+	{ id = "StandardWorker", name = "Standart İşçi", category = "Worker", rarity = "Common", icon = "unit_worker", bonus = "<b>+%4</b> Toplama Hızı" },
+	{ id = "Worker_Epic_Mason", name = "Usta Taşçı", category = "Worker", rarity = "Epic", icon = "bldg_quarry", bonus = "<b>+%15</b> İnşaat Hızı" },
+	{ id = "StandardInfantry", name = "Standart Piyade", category = "Soldier", rarity = "Common", icon = "unit_infantry", bonus = "<b>+%5</b> Piyade Canı" },
+	{ id = "Infantry_Legendary_Paladin", name = "Altın Paladin", category = "Soldier", rarity = "Legendary", icon = "portrait_unit_paladin", bonus = "<b>+%20</b> Zırh & Hasar" },
+	{ id = "StandardCavalry", name = "Standart Süvari", category = "Soldier", rarity = "Uncommon", icon = "unit_cavalry", bonus = "<b>+%8</b> Süvari Hızı" },
+	{ id = "StandardArcher", name = "Standart Okçu", category = "Soldier", rarity = "Uncommon", icon = "unit_archer", bonus = "<b>+%8</b> Kritik Şans" },
+	{ id = "StandardMage", name = "Standart Büyücü", category = "Soldier", rarity = "Rare", icon = "unit_mage", bonus = "<b>+%12</b> Alan Hasarı" },
+	{ id = "Building_RoyalGranary", name = "Kraliyet Ambarı", category = "BuildingVariant", rarity = "Epic", icon = "bldg_storage", bonus = "<b>+%15</b> Depo Tavanı" },
+	{ id = "Equip_IronSword", name = "Dövme Demir Kılıç", category = "Equipment", rarity = "Uncommon", icon = "cmd_attack", bonus = "<b>+120</b> GS Saldırı" },
+	{ id = "Equip_MythicCrown", name = "Ebedi Taç", category = "Equipment", rarity = "Mythic", icon = "stage_4_crown", bonus = "<b>+450</b> GS & Altın" },
 }
 
 function CollectionBookScreen.Render(
@@ -127,7 +127,8 @@ function CollectionBookScreen.Render(
 			local card = Components.CreateRarityCard({
 				name = "Coll_" .. item.id,
 				title = item.name,
-				subtitle = if isEquipped then "Kuşanıldı" elseif isOwned then "Sahip" else "Kilitli",
+				subtitle = if isOwned then item.bonus else ("Kilitli · " .. item.bonus),
+				richSubtitle = true,
 				rarity = item.rarity,
 				stage = stage,
 				iconAssetId = item.icon,
@@ -162,6 +163,8 @@ function CollectionBookScreen.Render(
 			end
 		end
 	end
+
+	Components.AnimateGridStagger(grid)
 end
 
 return CollectionBookScreen

@@ -5,6 +5,8 @@
 -- dirty-snapshot diffing, pending-action debounce, toast notifications, and all screens.
 
 local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
 
 local CrownwoodUI = script.Parent
 local Screens = CrownwoodUI:WaitForChild("Screens")
@@ -45,6 +47,29 @@ function CrownwoodApp.Mount(playerGui: Instance, dispatchRemote: RemoteFunction,
 	local collectionFilter = "All"
 	local lastAnimatedWindow: string? = nil
 
+	-- P1.6: Managed subtle Lighting BlurEffect while a main window is open
+	local windowBlur = Lighting:FindFirstChild("CrownwoodWindowBlur") :: BlurEffect?
+	if not windowBlur then
+		windowBlur = Instance.new("BlurEffect")
+		windowBlur.Name = "CrownwoodWindowBlur"
+		windowBlur.Size = 0
+		windowBlur.Enabled = true
+		windowBlur.Parent = Lighting
+	end
+
+	local function setWindowBlur(targetSize: number)
+		if not windowBlur or not windowBlur.Parent then
+			return
+		end
+		if controller.state.settings.animationIntensity ~= "Off" then
+			TweenService:Create(windowBlur, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Size = targetSize,
+			}):Play()
+		else
+			windowBlur.Size = targetSize
+		end
+	end
+
 	Components.SetAnimationIntensity(controller.state.settings.animationIntensity)
 
 	local function applyDesktopScale()
@@ -65,10 +90,12 @@ function CrownwoodApp.Mount(playerGui: Instance, dispatchRemote: RemoteFunction,
 		local winId = controller.state.openWindow
 		if not winId then
 			lastAnimatedWindow = nil
+			setWindowBlur(0)
 			return
 		end
 		local shouldAnimate = (lastAnimatedWindow ~= winId)
 		lastAnimatedWindow = winId
+		setWindowBlur(8)
 
 		local backdrop = Instance.new("Frame")
 		backdrop.Name = "WindowBackdrop"
@@ -241,6 +268,10 @@ function CrownwoodApp.Mount(playerGui: Instance, dispatchRemote: RemoteFunction,
 		Destroy = function()
 			for _, conn in ipairs(connections) do
 				conn:Disconnect()
+			end
+			if windowBlur and windowBlur.Parent then
+				windowBlur.Size = 0
+				windowBlur:Destroy()
 			end
 			for _, sg in pairs(layers) do
 				if sg.Parent then sg:Destroy() end

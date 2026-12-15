@@ -30,6 +30,65 @@ function Components.GetAnimationIntensity(): string
 	return animationIntensity
 end
 
+-- P0.1: Portable inner depth helper (subtle bottom bevel shade + crisp 1.4px white inner highlight rim)
+-- Never covers card fill (in Sibling ZIndexBehavior, children always render above their parent!)
+function Components.AddInnerBevelAndShadow(target: Frame, cornerRadius: number, zBase: number)
+	local botShade = Instance.new("Frame")
+	botShade.Name = "CardBottomShade"
+	botShade.Size = UDim2.new(1, -6, 0, 4)
+	botShade.Position = UDim2.new(0, 3, 1, -5)
+	botShade.BackgroundColor3 = Theme.Color("#2A160A")
+	botShade.BackgroundTransparency = 0.84
+	botShade.BorderSizePixel = 0
+	botShade.Active = false
+	botShade.ZIndex = zBase + 1
+	botShade.Parent = target
+	local sc = Instance.new("UICorner")
+	sc.CornerRadius = UDim.new(0, 3)
+	sc.Parent = botShade
+
+	local bevel = Instance.new("Frame")
+	bevel.Name = "InnerHighlightBevel"
+	bevel.Size = UDim2.new(1, -4, 1, -4)
+	bevel.Position = UDim2.fromOffset(2, 2)
+	bevel.BackgroundTransparency = 1
+	bevel.Active = false
+	bevel.ZIndex = zBase + 1
+	bevel.Parent = target
+	local bc = Instance.new("UICorner")
+	bc.CornerRadius = UDim.new(0, math.max(2, cornerRadius - 2))
+	bc.Parent = bevel
+	local bs = Instance.new("UIStroke")
+	bs.Color = Color3.fromRGB(255, 255, 255)
+	bs.Transparency = 0.46
+	bs.Thickness = 1.4
+	bs.Parent = bevel
+end
+
+-- P1.6: Gentle staggered entrance for first 12 visible grid cards (respects animationIntensity)
+function Components.AnimateGridStagger(grid: ScrollingFrame)
+	if animationIntensity ~= "Full" then
+		return
+	end
+	local idx = 0
+	for _, child in ipairs(grid:GetChildren()) do
+		if child:IsA("Frame") and idx < 12 then
+			idx += 1
+			local sc = Instance.new("UIScale")
+			sc.Scale = 0.91
+			sc.Parent = child
+			local delaySec = (idx - 1) * 0.022
+			task.delay(delaySec, function()
+				if sc and sc.Parent then
+					TweenService:Create(sc, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+						Scale = 1.0,
+					}):Play()
+				end
+			end)
+		end
+	end
+end
+
 function Components.GetFont(weight: string?): Font
 	if weight == "ExtraBold" then
 		return FONT_EXTRABOLD
@@ -575,6 +634,58 @@ function Components.CreateButton(opts: {
 	glossCorner.CornerRadius = UDim.new(0, 4)
 	glossCorner.Parent = gloss
 
+	-- P0.2: Diagonal sheen + periodic UIGradient.Offset shimmer sweep on Primary & Confirm CTAs
+	if not opts.disabled and (variantKey == "Primary" or variantKey == "Confirm") then
+		local sheenClip = Instance.new("Frame")
+		sheenClip.Name = "ShimmerClip"
+		sheenClip.Size = UDim2.fromScale(1, 1)
+		sheenClip.BackgroundTransparency = 1
+		sheenClip.ClipsDescendants = true
+		sheenClip.Active = false
+		sheenClip.ZIndex = 8
+		sheenClip.Parent = face
+		local scc = Instance.new("UICorner")
+		scc.CornerRadius = UDim.new(0, Tokens.RADIUS.Button - 1)
+		scc.Parent = sheenClip
+
+		local sheen = Instance.new("Frame")
+		sheen.Name = "ShimmerBand"
+		sheen.Size = UDim2.fromScale(1, 1)
+		sheen.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		sheen.BackgroundTransparency = 0
+		sheen.BorderSizePixel = 0
+		sheen.Active = false
+		sheen.ZIndex = 8
+		sheen.Parent = sheenClip
+
+		local sg = Instance.new("UIGradient")
+		sg.Rotation = 25
+		sg.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.35, 1),
+			NumberSequenceKeypoint.new(0.5, 0.56),
+			NumberSequenceKeypoint.new(0.65, 1),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		sg.Offset = Vector2.new(-0.25, 0)
+		sg.Parent = sheen
+
+		if animationIntensity == "Full" then
+			sg.Offset = Vector2.new(-1.1, 0)
+			local tw = TweenService:Create(
+				sg,
+				TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, 2.6),
+				{ Offset = Vector2.new(1.1, 0) }
+			)
+			tw:Play()
+			sheen.AncestryChanged:Connect(function(_, newParent)
+				if newParent == nil then
+					tw:Cancel()
+				end
+			end)
+		end
+	end
+
 	-- Content row (optional crisp PNG icon + bold outlined text)
 	local hasIcon = false
 	if opts.iconAssetId then
@@ -718,6 +829,8 @@ function Components.CreateRarityCard(opts: {
 	selected: boolean?,
 	equipped: boolean?,
 	showSunburst: boolean?,
+	richSubtitle: boolean?,
+	headerRightPill: { text: string, bgHex: string?, borderHex: string?, textHex: string? }?,
 	onClick: (() -> ())?,
 	parent: Instance,
 }): Frame
@@ -745,6 +858,8 @@ function Components.CreateRarityCard(opts: {
 	st.Thickness = if opts.selected or opts.equipped then 3.5 else 3
 	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	st.Parent = card
+
+	Components.AddInnerBevelAndShadow(card, Tokens.RADIUS.Card, 6)
 
 	-- Top Rarity Accent Bar
 	local topBand = Instance.new("Frame")
@@ -778,6 +893,37 @@ function Components.CreateRarityCard(opts: {
 	rLabel.ZIndex = 8
 	rLabel.Parent = topBand
 	Components.ApplyTextStroke(rLabel, rSpec.accentHex, 1.5)
+
+	-- Optional top-right header pill (e.g., Build Catalog effect badge: "+12 Gıda/dk")
+	if opts.headerRightPill then
+		local hp = opts.headerRightPill
+		local badge = Instance.new("TextLabel")
+		badge.Name = "HeaderRightPill"
+		badge.AutomaticSize = Enum.AutomaticSize.X
+		badge.Size = UDim2.fromOffset(0, 18)
+		badge.AnchorPoint = Vector2.new(1, 0.5)
+		badge.Position = UDim2.new(1, -6, 0.5, 0)
+		badge.BackgroundColor3 = Theme.Color(hp.bgHex or "#1E521C")
+		badge.BorderSizePixel = 0
+		badge.FontFace = FONT_EXTRABOLD
+		badge.TextSize = 11
+		badge.TextColor3 = Theme.Color(hp.textHex or "#FFFFFF")
+		badge.Text = hp.text
+		badge.ZIndex = 9
+		badge.Parent = topBand
+		local hpc = Instance.new("UICorner")
+		hpc.CornerRadius = UDim.new(0, 9)
+		hpc.Parent = badge
+		local hps = Instance.new("UIStroke")
+		hps.Color = Theme.Color(hp.borderHex or "#62D65A")
+		hps.Thickness = 1.4
+		hps.Parent = badge
+		local hpp = Instance.new("UIPadding")
+		hpp.PaddingLeft = UDim.new(0, 7)
+		hpp.PaddingRight = UDim.new(0, 7)
+		hpp.Parent = badge
+		Components.ApplyTextStroke(badge, "#0E260D", 1.2)
+	end
 
 	-- Real painted Stage PNG Badge (top-right)
 	if opts.stage and Tokens.STAGES[opts.stage] then
@@ -840,40 +986,49 @@ function Components.CreateRarityCard(opts: {
 		end
 	end
 
-	local iconSz = opts.iconSize or (if isHoriz then 68 else 72)
+	local iconSz = opts.iconSize or (if isHoriz then 72 else 76)
 	if isHoriz then
-		-- Wide horizontal card (Build catalog / Army / Dungeon rows): icon pedestal on left, text on right
+		-- Wide horizontal card (Build catalog / Army / Dungeon rows): soft medallion pedestal + breakout icon
 		local textLeft = 12
 		if opts.iconAssetId then
+			local pedSize = iconSz + 4
 			local ped = Instance.new("Frame")
 			ped.Name = "IconPedestal"
-			ped.Size = UDim2.fromOffset(iconSz + 10, iconSz + 10)
-			ped.Position = UDim2.fromOffset(10, 32)
-			ped.BackgroundColor3 = Theme.Color("#F2E4C6")
+			ped.Size = UDim2.fromOffset(pedSize, pedSize)
+			ped.Position = UDim2.fromOffset(10, 34)
+			ped.BackgroundColor3 = Theme.Color("#F4E7CA")
 			ped.BorderSizePixel = 0
 			ped.ClipsDescendants = true
 			ped.ZIndex = 7
 			ped.Parent = card
 			local pc = Instance.new("UICorner")
-			pc.CornerRadius = UDim.new(0, 10)
+			pc.CornerRadius = UDim.new(0, 14)
 			pc.Parent = ped
 			local ps = Instance.new("UIStroke")
 			ps.Color = Theme.Color(if opts.locked then "#A8A095" else rSpec.hex)
 			ps.Thickness = 2
 			ps.Parent = ped
 			if useSunburst then
-				Components.CreateSunburstBackdrop(ped, rSpec.hex, iconSz + 26, 7, true)
+				Components.CreateSunburstBackdrop(ped, rSpec.hex, pedSize + 24, 7, true)
 			end
-			local ic = Components.CreateIconImage(ped, opts.iconAssetId, UDim2.fromOffset(iconSz, iconSz), UDim2.fromScale(0.5, 0.5), 8, Vector2.new(0.5, 0.5))
+			-- Breakout painted PNG icon sits slightly taller & above pedestal rim
+			local ic = Components.CreateIconImage(
+				card,
+				opts.iconAssetId,
+				UDim2.fromOffset(iconSz + 4, iconSz + 4),
+				UDim2.fromOffset(10 + pedSize / 2, 34 + pedSize / 2 - 3),
+				9,
+				Vector2.new(0.5, 0.5)
+			)
 			if ic and opts.locked then
 				ic.ImageTransparency = 0.45
 			end
 			if opts.locked then
-				Components.CreateIconImage(card, "badge_lock_iron", UDim2.fromOffset(26, 26), UDim2.fromOffset(iconSz - 6, 32 + iconSz - 12), 10)
+				Components.CreateIconImage(card, "badge_lock_iron", UDim2.fromOffset(26, 26), UDim2.fromOffset(10 + pedSize - 18, 34 + pedSize - 20), 10)
 			elseif opts.equipped then
-				Components.CreateIconImage(card, "badge_equipped_check", UDim2.fromOffset(26, 26), UDim2.fromOffset(4, 26), 10)
+				Components.CreateIconImage(card, "badge_equipped_check", UDim2.fromOffset(26, 26), UDim2.fromOffset(4, 28), 10)
 			end
-			textLeft = iconSz + 28
+			textLeft = pedSize + 22
 		end
 
 		local titleLbl = Instance.new("TextLabel")
@@ -902,18 +1057,20 @@ function Components.CreateRarityCard(opts: {
 			subLbl.TextXAlignment = Enum.TextXAlignment.Left
 			subLbl.TextYAlignment = Enum.TextYAlignment.Top
 			subLbl.TextWrapped = true
+			subLbl.RichText = opts.richSubtitle == true
 			subLbl.Text = opts.subtitle
 			subLbl.ZIndex = 8
 			subLbl.Parent = card
 		end
 	else
-		-- Vertical collectible showcase card (Collection Book): big centered painted icon/portrait pedestal + sunburst + badges
+		-- Vertical collectible showcase card: soft rounded medallion pedestal + breakout 76px painted portrait/icon
 		local contentTop = 30
 		if opts.iconAssetId then
+			local pedSize = iconSz + 2
 			local ped = Instance.new("Frame")
 			ped.Name = "IconPedestal"
-			ped.Size = UDim2.fromOffset(iconSz + 12, iconSz + 12)
-			ped.Position = UDim2.new(0.5, 0, 0, 30)
+			ped.Size = UDim2.fromOffset(pedSize, pedSize)
+			ped.Position = UDim2.new(0.5, 0, 0, 34)
 			ped.AnchorPoint = Vector2.new(0.5, 0)
 			ped.BackgroundColor3 = Theme.Color("#F5E8C8")
 			ped.BorderSizePixel = 0
@@ -921,35 +1078,43 @@ function Components.CreateRarityCard(opts: {
 			ped.ZIndex = 7
 			ped.Parent = card
 			local pc = Instance.new("UICorner")
-			pc.CornerRadius = UDim.new(0, 12)
+			pc.CornerRadius = UDim.new(0, 18)
 			pc.Parent = ped
 			local ps = Instance.new("UIStroke")
 			ps.Color = Theme.Color(if opts.locked then "#ACA498" else rSpec.hex)
 			ps.Thickness = 2.2
 			ps.Parent = ped
 			if useSunburst then
-				Components.CreateSunburstBackdrop(ped, rSpec.hex, iconSz + 32, 7, true)
+				Components.CreateSunburstBackdrop(ped, rSpec.hex, pedSize + 30, 7, true)
 			end
-			local ic = Components.CreateIconImage(ped, opts.iconAssetId, UDim2.fromOffset(iconSz, iconSz), UDim2.fromScale(0.5, 0.5), 8, Vector2.new(0.5, 0.5))
+			-- Breakout icon sits slightly larger & -4px higher than medallion rim
+			local ic = Components.CreateIconImage(
+				card,
+				opts.iconAssetId,
+				UDim2.fromOffset(iconSz + 6, iconSz + 6),
+				UDim2.new(0.5, 0, 0, 34 + pedSize / 2 - 4),
+				9,
+				Vector2.new(0.5, 0.5)
+			)
 			if ic and opts.locked then
-				ic.ImageTransparency = 0.48
+				ic.ImageTransparency = 0.50
 			end
 			if useSparkle then
-				local sp1 = Components.CreateIconImage(card, "fx_rarity_sparkle", UDim2.fromOffset(30, 30), UDim2.new(0.5, -iconSz / 2 - 14, 0, 26), 10)
+				local sp1 = Components.CreateIconImage(card, "fx_rarity_sparkle", UDim2.fromOffset(30, 30), UDim2.new(0.5, -pedSize / 2 - 12, 0, 28), 10)
 				if sp1 then
 					sp1.ImageColor3 = Theme.Color(if rarityKey == "Mythic" then "#A8FFF8" else "#FFF2A6")
 				end
-				local sp2 = Components.CreateIconImage(card, "fx_rarity_sparkle", UDim2.fromOffset(26, 26), UDim2.new(0.5, iconSz / 2 - 10, 0, 30 + iconSz - 16), 10)
+				local sp2 = Components.CreateIconImage(card, "fx_rarity_sparkle", UDim2.fromOffset(26, 26), UDim2.new(0.5, pedSize / 2 - 10, 0, 34 + pedSize - 18), 10)
 				if sp2 then
 					sp2.ImageColor3 = Theme.Color(if rarityKey == "Mythic" then "#A8FFF8" else "#FFF2A6")
 				end
 			end
 			if opts.locked then
-				Components.CreateIconImage(card, "badge_lock_iron", UDim2.fromOffset(28, 28), UDim2.new(0.5, iconSz / 2 - 12, 0, 30 + iconSz - 14), 10)
+				Components.CreateIconImage(card, "badge_lock_iron", UDim2.fromOffset(30, 30), UDim2.new(0.5, pedSize / 2 - 14, 0, 34 + pedSize - 18), 11)
 			elseif opts.equipped then
-				Components.CreateIconImage(card, "badge_equipped_check", UDim2.fromOffset(28, 28), UDim2.new(0.5, -iconSz / 2 - 14, 0, 26), 10)
+				Components.CreateIconImage(card, "badge_equipped_check", UDim2.fromOffset(28, 28), UDim2.new(0.5, -pedSize / 2 - 12, 0, 28), 11)
 			end
-			contentTop = 30 + iconSz + 16
+			contentTop = 34 + pedSize + 6
 		end
 
 		local titleLbl = Instance.new("TextLabel")
@@ -977,6 +1142,7 @@ function Components.CreateRarityCard(opts: {
 			subLbl.TextColor3 = Theme.Color(if opts.locked then "#8C8276" else rSpec.accentHex)
 			subLbl.TextXAlignment = Enum.TextXAlignment.Center
 			subLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			subLbl.RichText = opts.richSubtitle == true
 			subLbl.Text = opts.subtitle
 			subLbl.ZIndex = 8
 			subLbl.Parent = card

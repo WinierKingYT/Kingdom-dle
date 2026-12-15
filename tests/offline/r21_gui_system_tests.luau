@@ -203,8 +203,8 @@ check(fs.isFile("assets/ui/screens/concept_a_crownwood.png")
 	and fs.isFile("assets/ui/screens/hud_mockup_crownwood_1080p.png"), "37_all_4_concept_mockups_exist")
 check(fs.isFile("assets/ui/preview_sheet.jpg") and fs.isFile("assets/ui/screens/r21_2_before_after_qc.png"), "38_r21_2_preview_and_before_after_qc_exist")
 
--- 4. R21.4b Front-Page AAA Hybrid Theme, Token & Ornament contracts
-check(Tokens.VERSION == "R21.4b-AAA", "39_r21_4b_design_tokens_version")
+-- 4. R21.5 Front-Page AAA Hybrid Theme, Token & Ornament contracts
+check(Tokens.VERSION == "R21.5-AAA", "39_r21_5_design_tokens_version")
 local r214bOrnaments = {
 	"tex_wood_grain_tile", "tex_parchment_tile", "fx_sunburst_halo", "fx_rarity_sparkle",
 	"orn_corner_gold", "orn_rivet_gold", "orn_ribbon_tail_left", "orn_ribbon_tail_right",

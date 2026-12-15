@@ -82,3 +82,21 @@ Kullanıcı geri bildirimlerinin Style C üzerine uygulanmış haritası ([`styl
 3. **Orta Pencere & `KOLEKSİYON` Başlığı (TAMAMEN YENİDEN TASARLANDI):**
    - **Style C-1 — Forged Heraldic Layers** ([`style_c1_forged_heraldic.jpg`](./roblox_style_candidates/style_c1_forged_heraldic.jpg)): Keskin zırhlı çelik-lacivert dış gövde + basamaklı ikinci çerçeve + derin iç kuyu + üstten taşan kanatlı safir-altın `KOLEKSİYON` arması.
    - **Style C-2 — Royal Citadel Carved Layers** ([`style_c2_royal_citadel.jpg`](./roblox_style_candidates/style_c2_royal_citadel.jpg)): Daha derin obsidyen-indigo ve antik altın oymalı katmanlı kale silüeti + çift basamaklı iç çerçeve + kristal taçlı çok katmanlı `KOLEKSİYON` başlık plakası.
+
+---
+
+## Bölüm 6 — Onaylı Final Golden Master Kararları (R21.6 Uygulama Sözleşmesi)
+
+Kullanıcının `style_c_v2_layered_comparison.jpg` üzerinde işaretlediği 5 bölgeye göre kilitlenen son görsel tasarım:
+- **Final Golden Master Ekranı:** [`style_c_golden_master_final.jpg`](./roblox_style_candidates/style_c_golden_master_final.jpg)
+- **5 Nadirlik Katmanı Makro Kart Gösterimi:** [`style_c_upgraded_cards_closeup.jpg`](./roblox_style_candidates/style_c_upgraded_cards_closeup.jpg)
+- **Kart Önce / Sonra Karşılaştırması:** [`style_c_cards_before_after.jpg`](./roblox_style_candidates/style_c_cards_before_after.jpg)
+
+| Bileşen | Kilitlenen Kaynak | Kesin Tasarım Kuralı (`R21.6` Luau Uygulaması) |
+|---|---|---|
+| **Üst Kaynak Çubuğu** | Style C v1 (İşaret 0) | Koyu kutusuz (borderless), gökyüzü üzerinde doğrudan yüzen kalın konturlu ikonlar + saf beyaz kalın siyah konturlu sayılar + küçük parlak `+` butonları |
+| **Oyuncu Profil / XP Pili** | Style C-2 (İşaret 1) | Çift pahlı koyu çelik avatar karesine bitişik yuvarlatılmış `Seviye` + parlak camgöbeği gradyan XP çubuğu |
+| **Sağ Hızlı Menü Rayı** | Style C-2 (İşaret 3) | Pahlı sekizgen çift konturlu koyu lacivert & antik altın çerçeveler (`Mağaza`, `Hediyeler` + kırmızı bildirim rozeti, `Klan`, `Ayarlar`) |
+| **Alt Navigasyon Barı** | Style C v1 (İşaret 2) | Eğimli yamuk (trapezoid) altın şeritli koyu lacivert köprü bar; aktif sekmede alttan parlak camgöbeği ışığı ve altın üst kenardan yukarı taşan aktif ikon |
+| **Orta Pencere & Başlık** | Style C-2 (İşaret 4) | Oymalı filigran koyu lacivert dış çerçeve + çentikli antik altın köşe kalkanları + basamaklı koyu iç kuyu (`#0A0D1A`) + üstten taşan kanatlı kristal taçlı `KOLEKSİYON` arması + kesme yakut `X` |
+| **Koleksiyon Kartları** | Yükseltilmiş 5-Kademe | Nadirlik arttıkça hem çerçeve silüeti hem ışık yoğunluğu yükselir: *Sıradan* (perçinli demir) → *Nadir* (safir kristal) → *Destansı* (gotik ametist + rün parıltısı) → *Efsanevi* (ergimiş altın taç + güneş ışınları/kıvılcım) → *Mitik* (prizmatik astral-cyan/yakut kanatlı çerçeve + holografik sheen); içte kemerli karanlık sahne, köşe `Lv.` kalkanı, gömülü stat çipleri (`⚔ / 🛡`) ve 3D parlak butonlar |

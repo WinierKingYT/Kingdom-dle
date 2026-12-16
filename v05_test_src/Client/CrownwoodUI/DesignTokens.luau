@@ -6,7 +6,7 @@
 local DesignTokens = {}
 
 DesignTokens.STYLE_NAME = "Crownwood — Krallık El İşçiliği"
-DesignTokens.VERSION = "R21.7-Layered"
+DesignTokens.VERSION = "R21.8-SculptedKit"
 
 -- R21.7 Default Layered Surface Texture & Glow Presets (swappable at runtime via LayeredSurface)
 DesignTokens.SURFACE_PRESETS = {
@@ -87,6 +87,7 @@ DesignTokens.RARITIES = {
 		label = "Sıradan",
 		shapeCue = "Perçinli Düz Demir",
 		frameAssetId = "rarity_common_iron",
+		kitFrameAssetId = "kit_card_common_iron",
 		order = 1,
 	},
 	Uncommon = {
@@ -96,6 +97,7 @@ DesignTokens.RARITIES = {
 		label = "Sıra Dışı",
 		shapeCue = "Pahlı Yeşil Mine",
 		frameAssetId = "rarity_uncommon_forest",
+		kitFrameAssetId = "kit_card_uncommon_emerald",
 		order = 2,
 	},
 	Rare = {
@@ -105,6 +107,7 @@ DesignTokens.RARITIES = {
 		label = "Nadir",
 		shapeCue = "Safir Kristal Kalkan",
 		frameAssetId = "rarity_rare_cobalt",
+		kitFrameAssetId = "kit_card_rare_sapphire",
 		order = 3,
 	},
 	Epic = {
@@ -114,6 +117,7 @@ DesignTokens.RARITIES = {
 		label = "Destansı",
 		shapeCue = "Gotik Ametist Kemer",
 		frameAssetId = "rarity_epic_amethyst",
+		kitFrameAssetId = "kit_card_epic_amethyst",
 		order = 4,
 	},
 	Legendary = {
@@ -123,6 +127,7 @@ DesignTokens.RARITIES = {
 		label = "Efsanevi",
 		shapeCue = "Altın Taç Filigranı",
 		frameAssetId = "rarity_legendary_gold",
+		kitFrameAssetId = "kit_card_legendary_gold",
 		crestAssetId = "rarity_legendary_crown_crest",
 		order = 5,
 	},
@@ -133,6 +138,7 @@ DesignTokens.RARITIES = {
 		label = "Mitik",
 		shapeCue = "Prizmatik Astral Kanat",
 		frameAssetId = "rarity_mythic_astral",
+		kitFrameAssetId = "kit_card_mythic_astral",
 		order = 6,
 	},
 }

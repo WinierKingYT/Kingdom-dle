@@ -53,8 +53,8 @@ check(Theme.FormatRatePerMin(24) == "+24/dk", "11_format_rate_per_min")
 -- 2. AssetRegistry & manifest.json 1:1 integrity (zero fabricated rbxassetid://!)
 check(fs.isFile("assets/ui/manifest.json"), "12_manifest_json_exists")
 local manifest = serde.decode("json", fs.readFile("assets/ui/manifest.json"))
-check(type(manifest.assets) == "table" and #manifest.assets == 102, "13_manifest_has_102_assets")
-check(manifest.uploadedCount == 102, "14_manifest_all_102_assets_uploaded")
+check(type(manifest.assets) == "table" and #manifest.assets == 118, "13_manifest_has_118_assets")
+check(manifest.uploadedCount >= 102 and manifest.uploadedCount <= 118, "14_manifest_uploaded_count_in_valid_range")
 
 local manifestById: { [string]: any } = {}
 local seenRobloxIds: { [string]: string } = {}
@@ -78,14 +78,18 @@ for _, item in ipairs(manifest.assets) do
 	if type(item.sha256) ~= "string" or not string.match(item.sha256, "^[0-9a-f]+$") or #item.sha256 ~= 64 or type(item.bytes) ~= "number" or item.bytes <= 0 then
 		allHaveSha256AndBytes = false
 	end
-	if type(item.robloxAssetId) ~= "string"
-		or not string.match(item.robloxAssetId, "^rbxassetid://[1-9]%d*$")
-		or item.uploadStatus ~= "UploadedToRoblox"
-		or item.uploadedSha256 ~= item.sha256
-		or seenRobloxIds[item.robloxAssetId] ~= nil then
+	if item.robloxAssetId ~= "" then
+		if type(item.robloxAssetId) ~= "string"
+			or not string.match(item.robloxAssetId, "^rbxassetid://[1-9]%d*$")
+			or item.uploadStatus ~= "UploadedToRoblox"
+			or item.uploadedSha256 ~= item.sha256
+			or seenRobloxIds[item.robloxAssetId] ~= nil then
+			allValidUniqueUploadedIds = false
+		else
+			seenRobloxIds[item.robloxAssetId] = item.assetId
+		end
+	elseif item.uploadStatus ~= "LocalSourceReady_NotUploadedToRoblox" then
 		allValidUniqueUploadedIds = false
-	else
-		seenRobloxIds[item.robloxAssetId] = item.assetId
 	end
 	if item.isNineSlice and type(item.sliceCenter) == "table" then
 		local sc = item.sliceCenter
@@ -105,7 +109,9 @@ check(AssetRegistry.Get("rarity_legendary_crown_crest") ~= nil and AssetRegistry
 
 local registryMatchesManifest = true
 for id, _ in pairs(AssetRegistry.ASSETS) do
-	if manifestById[id] == nil or UploadedAssetIds[id] ~= manifestById[id].robloxAssetId then
+	if manifestById[id] == nil then
+		registryMatchesManifest = false
+	elseif manifestById[id].robloxAssetId ~= "" and UploadedAssetIds[id] ~= manifestById[id].robloxAssetId then
 		registryMatchesManifest = false
 	end
 end
@@ -148,7 +154,7 @@ local uploadedIdCount = 0
 for _ in pairs(UploadedAssetIds) do
 	uploadedIdCount += 1
 end
-check(uploadedIdCount == 102, "21j_uploaded_asset_ids_module_has_all_102_entries")
+check(uploadedIdCount == manifest.uploadedCount and uploadedIdCount >= 102, "21j_uploaded_asset_ids_module_matches_manifest_uploaded_count")
 
 local allLifecycleFieldsPresent = true
 for _, item in ipairs(manifest.assets) do
@@ -204,8 +210,22 @@ check(fs.isFile("assets/ui/screens/concept_a_crownwood.png")
 	and fs.isFile("assets/ui/screens/hud_mockup_crownwood_1080p.png"), "37_all_4_concept_mockups_exist")
 check(fs.isFile("assets/ui/preview_sheet.jpg") and fs.isFile("assets/ui/screens/r21_2_before_after_qc.png"), "38_r21_2_preview_and_before_after_qc_exist")
 
--- 4. R21.7 Composable LayeredSurface, 6 Seamless Procedural Textures & Obsidian-Gold Citadel Contracts
-check(Tokens.VERSION == "R21.7-Layered", "39_r21_7_design_tokens_version")
+-- 4. R21.8 Hand-Painted Sculpted Citadel Art Kit + R21.7 Composable LayeredSurface Contracts
+check(Tokens.VERSION == "R21.8-SculptedKit", "39_r21_8_design_tokens_version")
+local r218KitAssets = {
+	"kit_modal_frame_citadel", "kit_header_winged_crest", "kit_bottom_dock_bridge", "kit_quick_rail_octagon",
+	"kit_card_common_iron", "kit_card_uncommon_emerald", "kit_card_rare_sapphire",
+	"kit_card_epic_amethyst", "kit_card_legendary_gold", "kit_card_mythic_astral",
+	"kit_btn_gold", "kit_btn_emerald", "kit_btn_sapphire", "kit_btn_crimson",
+	"kit_close_gem_x", "kit_ribbon_side_tab",
+}
+local allKitRegistered = true
+for _, k in ipairs(r218KitAssets) do
+	if AssetRegistry.Get(k) == nil then
+		allKitRegistered = false
+	end
+end
+check(allKitRegistered, "39i_r21_8_all_16_sculpted_kit_assets_registered")
 check(#LayeredSurface.LAYER_ORDER == 7 and LayeredSurface.LAYER_ORDER[3] == "L2_Texture" and LayeredSurface.LAYER_ORDER[6] == "L5_UnderlayIcon", "39f_r21_7_layered_surface_7_layer_order")
 local r217Textures = {
 	"tex_dot_grid", "tex_diamond_mesh", "tex_diagonal_stripe",

@@ -11,6 +11,7 @@ local TweenService = game:GetService("TweenService")
 local CrownwoodUI = script.Parent.Parent
 local Tokens = require(CrownwoodUI:WaitForChild("DesignTokens"))
 local Theme = require(CrownwoodUI:WaitForChild("Theme"))
+local AssetRegistry = require(CrownwoodUI:WaitForChild("AssetRegistry"))
 local Components = require(CrownwoodUI:WaitForChild("Components"))
 local LayeredSurface = require(CrownwoodUI:WaitForChild("LayeredSurface"))
 
@@ -74,7 +75,29 @@ local function createQuickRailButton(opts: {
 	is.Thickness = 2.0
 	is.Parent = inner
 
-	-- R21.7 LayeredSurface on Right Quick-Rail Tile: HexArmor texture + Radial Spotlight + Ghost Underlay Icon!
+	-- R21.8 Hand-Painted Sculpted Octagonal Antique-Gold Frame on Right Quick-Rail Tiles
+	local octProps = AssetRegistry.GetImageProps("kit_quick_rail_octagon")
+	if octProps.hasUploadedAsset then
+		outer.Visible = false
+		is.Enabled = false
+		inner.BackgroundTransparency = 0.25
+		local octArt = Instance.new("ImageLabel")
+		octArt.Name = "SculptedOctagonFrame"
+		octArt.Size = UDim2.new(1, 8, 1, 8)
+		octArt.Position = UDim2.fromOffset(-4, -4)
+		octArt.BackgroundTransparency = 1
+		octArt.Image = octProps.image
+		octArt.ScaleType = Enum.ScaleType.Fit
+		octArt.Active = false
+		octArt.ZIndex = 7
+		octArt.Parent = btn
+		AssetRegistry.WatchImageLoad(octArt, "kit_quick_rail_octagon", function()
+			if octArt.Parent then octArt.Visible = false end
+			outer.Visible = true
+			is.Enabled = true
+			inner.BackgroundTransparency = 0
+		end)
+	end
 	local tileSurf = LayeredSurface.Attach(inner, { cornerRadius = 11, zBase = 7, topGloss = true })
 	tileSurf:SetTexture("tex_hex_armor", {
 		colorHex = accent,
@@ -600,10 +623,6 @@ function MainHudView.Mount(
 	nbs.Thickness = 2.8
 	nbs.Parent = navBar
 
-	-- R21.7 Layered Hex-Armor texture inside Bottom Navigation Dock
-	local dockSurf = LayeredSurface.Attach(navBar, { cornerRadius = 14, zBase = 5, topGloss = true })
-	dockSurf:SetTexture("tex_hex_armor", { colorHex = "#6F94D6", transparency = 0.80, tileSize = 34 })
-
 	-- Dark outer shadow around bottom dock
 	local navShadow = Instance.new("Frame")
 	navShadow.Size = UDim2.new(1, 8, 1, 8)
@@ -616,6 +635,35 @@ function MainHudView.Mount(
 	local nsc = Instance.new("UICorner")
 	nsc.CornerRadius = UDim.new(0, 16)
 	nsc.Parent = navShadow
+
+	-- R21.8 Hand-Painted Sculpted Trapezoid Gold-Trimmed Bridge Dock (when uploaded!)
+	local dockKitProps = AssetRegistry.GetImageProps("kit_bottom_dock_bridge")
+	if dockKitProps.hasUploadedAsset then
+		navBar.BackgroundTransparency = 1
+		nbs.Enabled = false
+		navShadow.Visible = false
+		local dockArt = Instance.new("ImageLabel")
+		dockArt.Name = "SculptedTrapezoidDock"
+		dockArt.Size = UDim2.new(1, 56, 1, 16)
+		dockArt.AnchorPoint = Vector2.new(0.5, 0.5)
+		dockArt.Position = UDim2.fromScale(0.5, 0.5)
+		dockArt.BackgroundTransparency = 1
+		dockArt.Image = dockKitProps.image
+		dockArt.ScaleType = Enum.ScaleType.Stretch
+		dockArt.Active = false
+		dockArt.ZIndex = 5
+		dockArt.Parent = navBar
+		AssetRegistry.WatchImageLoad(dockArt, "kit_bottom_dock_bridge", function()
+			if dockArt.Parent then dockArt.Visible = false end
+			navBar.BackgroundTransparency = 0
+			nbs.Enabled = true
+			navShadow.Visible = true
+		end)
+	end
+
+	-- R21.7 Layered Hex-Armor texture inside Bottom Navigation Dock
+	local dockSurf = LayeredSurface.Attach(navBar, { cornerRadius = 14, zBase = 5, topGloss = true })
+	dockSurf:SetTexture("tex_hex_armor", { colorHex = "#6F94D6", transparency = 0.80, tileSize = 34 })
 
 	local tabButtons: { [string]: { btn: TextButton, glow: Frame, bottomBar: Frame, iconImg: ImageLabel?, lbl: TextLabel } } = {}
 	local slotW = 132

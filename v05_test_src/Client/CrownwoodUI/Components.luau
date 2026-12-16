@@ -422,7 +422,7 @@ function Components.CreatePanel(opts: {
 			local tBtn = Instance.new("TextButton")
 			tBtn.Name = "SideTab_" .. stDef.key
 			tBtn.LayoutOrder = idx
-			tBtn.Size = UDim2.fromOffset(tabW, 38)
+			tBtn.Size = UDim2.fromOffset(tabW, 40)
 			tBtn.BackgroundColor3 = Theme.Color(if isAct then accentHex else "#16223A")
 			tBtn.BorderSizePixel = 0
 			tBtn.AutoButtonColor = false
@@ -430,62 +430,76 @@ function Components.CreatePanel(opts: {
 			tBtn.ZIndex = if isAct then 4 else 2
 			tBtn.Parent = tabRail
 
-			local tc = Instance.new("UICorner")
-			tc.CornerRadius = UDim.new(0, 8)
-			tc.Parent = tBtn
-
-			local tg = Instance.new("UIGradient")
-			tg.Rotation = 90
-			if isAct then
-				tg.Color = ColorSequence.new(Theme.Color(accentHex), Theme.Color("#142038"))
+			local ribbonProps = AssetRegistry.GetImageProps("kit_ribbon_side_tab")
+			if ribbonProps.hasUploadedAsset then
+				tBtn.BackgroundTransparency = 1
+				local rib = Instance.new("ImageLabel")
+				rib.Name = "SculptedRibbonTab"
+				rib.Size = UDim2.fromScale(1, 1)
+				rib.BackgroundTransparency = 1
+				rib.Image = ribbonProps.image
+				rib.ImageColor3 = Theme.Color(if isAct then accentHex else "#43567A")
+				rib.ScaleType = Enum.ScaleType.Slice
+				rib.SliceCenter = Rect.new(42, 22, 180, 74)
+				rib.Active = false
+				rib.ZIndex = tBtn.ZIndex
+				rib.Parent = tBtn
+				AssetRegistry.WatchImageLoad(rib, "kit_ribbon_side_tab", function()
+					if rib.Parent then rib.Visible = false end
+					tBtn.BackgroundTransparency = 0
+				end)
 			else
-				tg.Color = ColorSequence.new(Theme.Color("#1E2D4C"), Theme.Color("#0F182B"))
-			end
-			tg.Parent = tBtn
-
-			local ts = Instance.new("UIStroke")
-			ts.Color = Theme.Color(if isAct then Tokens.HEX.AgedGoldBright else accentHex)
-			ts.Thickness = if isAct then 2.4 else 1.6
-			ts.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-			ts.Parent = tBtn
-
-			-- R21.7 LayeredSurface texture & radial glow inside each external bookmark tab (zero flat rectangles!)
-			local tabBg = Instance.new("Frame")
-			tabBg.Size = UDim2.fromScale(1, 1)
-			tabBg.BackgroundTransparency = 1
-			tabBg.Active = false
-			tabBg.ZIndex = tBtn.ZIndex
-			tabBg.Parent = tBtn
-			local tabSurf = LayeredSurface.Attach(tabBg, {
-				cornerRadius = 8,
-				zBase = tBtn.ZIndex,
-				topGloss = true,
-			})
-			tabSurf:SetTexture("tex_diagonal_stripe", {
-				colorHex = if isAct then "#FFFFFF" else accentHex,
-				transparency = if isAct then 0.78 else 0.86,
-				tileSize = 24,
-			})
-			if isAct then
-				tabSurf:SetEffect("RadialGlow", {
-					colorHex = accentHex,
-					transparency = 0.56,
-					position = UDim2.fromScale(0.65, 0.5),
+				local tc = Instance.new("UICorner")
+				tc.CornerRadius = UDim.new(0, 8)
+				tc.Parent = tBtn
+				local tg = Instance.new("UIGradient")
+				tg.Rotation = 90
+				if isAct then
+					tg.Color = ColorSequence.new(Theme.Color(accentHex), Theme.Color("#142038"))
+				else
+					tg.Color = ColorSequence.new(Theme.Color("#1E2D4C"), Theme.Color("#0F182B"))
+				end
+				tg.Parent = tBtn
+				local ts = Instance.new("UIStroke")
+				ts.Color = Theme.Color(if isAct then Tokens.HEX.AgedGoldBright else accentHex)
+				ts.Thickness = if isAct then 2.4 else 1.6
+				ts.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+				ts.Parent = tBtn
+				local tabBg = Instance.new("Frame")
+				tabBg.Size = UDim2.fromScale(1, 1)
+				tabBg.BackgroundTransparency = 1
+				tabBg.Active = false
+				tabBg.ZIndex = tBtn.ZIndex
+				tabBg.Parent = tBtn
+				local tabSurf = LayeredSurface.Attach(tabBg, {
+					cornerRadius = 8,
+					zBase = tBtn.ZIndex,
+					topGloss = true,
 				})
+				tabSurf:SetTexture("tex_diagonal_stripe", {
+					colorHex = if isAct then "#FFFFFF" else accentHex,
+					transparency = if isAct then 0.78 else 0.86,
+					tileSize = 24,
+				})
+				if isAct then
+					tabSurf:SetEffect("RadialGlow", {
+						colorHex = accentHex,
+						transparency = 0.56,
+						position = UDim2.fromScale(0.65, 0.5),
+					})
+				end
+				local tip = Instance.new("Frame")
+				tip.Size = UDim2.new(0, 5, 1, -8)
+				tip.Position = UDim2.new(1, -8, 0, 4)
+				tip.BackgroundColor3 = Theme.Color(if isAct then Tokens.HEX.AgedGoldBright else accentHex)
+				tip.BorderSizePixel = 0
+				tip.Active = false
+				tip.ZIndex = tBtn.ZIndex + 1
+				tip.Parent = tBtn
+				local tipc = Instance.new("UICorner")
+				tipc.CornerRadius = UDim.new(0, 3)
+				tipc.Parent = tip
 			end
-
-			-- Color accent tip on the right edge of inactive tabs (ribbon cue)
-			local tip = Instance.new("Frame")
-			tip.Size = UDim2.new(0, 5, 1, -8)
-			tip.Position = UDim2.new(1, -8, 0, 4)
-			tip.BackgroundColor3 = Theme.Color(if isAct then Tokens.HEX.AgedGoldBright else accentHex)
-			tip.BorderSizePixel = 0
-			tip.Active = false
-			tip.ZIndex = tBtn.ZIndex + 1
-			tip.Parent = tBtn
-			local tipc = Instance.new("UICorner")
-			tipc.CornerRadius = UDim.new(0, 3)
-			tipc.Parent = tip
 
 			local tLbl = Instance.new("TextLabel")
 			tLbl.Size = UDim2.new(1, -22, 1, 0)
@@ -625,8 +639,31 @@ function Components.CreatePanel(opts: {
 	tisGrad.Transparency = NumberSequence.new(0.50, 1.0)
 	tisGrad.Parent = topInsetShadow
 
-	-- Forged Antique-Gold Corner Shields & Bottom Filigree Divider on main windows
-	if isMainWindow then
+	-- R21.8 Hand-Painted Hollow 9-Slice Carved Obsidian-Gold Citadel Modal Frame (overlays cleanly over LayeredSurface tray!)
+	local modalKitProps = if isMainWindow then AssetRegistry.GetImageProps("kit_modal_frame_citadel") else nil
+	if isMainWindow and modalKitProps and modalKitProps.hasUploadedAsset then
+		shell.Visible = false
+		goldRim.Visible = false
+		innerWell.Size = UDim2.new(1, -34, 1, -34)
+		innerWell.Position = UDim2.fromOffset(17, 17)
+		local sculptedFrame = Instance.new("ImageLabel")
+		sculptedFrame.Name = "SculptedCitadelFrame"
+		sculptedFrame.Size = UDim2.new(1, 14, 1, 14)
+		sculptedFrame.Position = UDim2.fromOffset(-7, -7)
+		sculptedFrame.BackgroundTransparency = 1
+		sculptedFrame.Image = modalKitProps.image
+		sculptedFrame.ScaleType = Enum.ScaleType.Slice
+		sculptedFrame.SliceCenter = Rect.new(112, 112, 400, 400)
+		sculptedFrame.SliceScale = 0.55
+		sculptedFrame.Active = false
+		sculptedFrame.ZIndex = 9
+		sculptedFrame.Parent = root
+		AssetRegistry.WatchImageLoad(sculptedFrame, "kit_modal_frame_citadel", function()
+			if sculptedFrame.Parent then sculptedFrame.Visible = false end
+			shell.Visible = true
+			goldRim.Visible = true
+		end)
+	elseif isMainWindow then
 		local cornerSpecs = {
 			{ pos = UDim2.fromOffset(-5, -5), rot = 0 },
 			{ pos = UDim2.new(1, -31, 0, -5), rot = 90 },
@@ -639,108 +676,147 @@ function Components.CreatePanel(opts: {
 				cImg.Rotation = cs.rot
 			end
 		end
-		-- Delicate gold filigree ornament anchored at bottom center rim (Ref 1)
 		Components.CreateIconImage(root, "divider_ornate_gold", UDim2.fromOffset(220, 18), UDim2.new(0.5, 0, 1, -4), 10, Vector2.new(0.5, 0.5))
 	end
 
 	local bodyTop = 18
 	if opts.title then
 		-- Layer 5: Floating Sculpted Winged Royal Crest Header breaking ABOVE top modal rim!
-		local titleLen = string.len(opts.title)
-		local bannerW = math.clamp(titleLen * 13 + 110, 300, 500)
+		local headerKitProps = AssetRegistry.GetImageProps("kit_header_winged_crest")
+		if headerKitProps.hasUploadedAsset then
+			local crestImg = Instance.new("ImageLabel")
+			crestImg.Name = "SculptedWingedHeader"
+			crestImg.Size = UDim2.fromOffset(560, 175)
+			crestImg.AnchorPoint = Vector2.new(0.5, 0.52)
+			crestImg.Position = UDim2.new(0.5, 0, 0, 2)
+			crestImg.BackgroundTransparency = 1
+			crestImg.Image = headerKitProps.image
+			crestImg.ScaleType = Enum.ScaleType.Fit
+			crestImg.Active = false
+			crestImg.ZIndex = 11
+			crestImg.Parent = root
 
-		local headerWrap = Instance.new("Frame")
-		headerWrap.Name = "HeaderCrestWrap"
-		headerWrap.Size = UDim2.fromOffset(bannerW, 50)
-		headerWrap.AnchorPoint = Vector2.new(0.5, 0)
-		headerWrap.Position = UDim2.new(0.5, 0, 0, -20)
-		headerWrap.BackgroundTransparency = 1
-		headerWrap.ClipsDescendants = false
-		headerWrap.ZIndex = 9
-		headerWrap.Parent = root
+			local titleLbl = Instance.new("TextLabel")
+			titleLbl.Name = "Title"
+			titleLbl.Size = UDim2.fromOffset(310, 40)
+			titleLbl.AnchorPoint = Vector2.new(0.5, 0.5)
+			titleLbl.Position = UDim2.new(0.5, 0, 0.56, 0)
+			titleLbl.BackgroundTransparency = 1
+			titleLbl.FontFace = FONT_EXTRABOLD
+			titleLbl.TextSize = Tokens.TEXT_SIZE.Title - 2
+			titleLbl.TextColor3 = Theme.Color(Tokens.HEX.TextLight)
+			titleLbl.TextXAlignment = Enum.TextXAlignment.Center
+			titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			titleLbl.Text = upperTR(opts.title)
+			titleLbl.ZIndex = 12
+			titleLbl.Parent = crestImg
+			Components.ApplyTextStroke(titleLbl, "#081730", 2.8)
+		else
+			local titleLen = string.len(opts.title)
+			local bannerW = math.clamp(titleLen * 13 + 110, 300, 500)
 
-		-- Winged swallowtail ribbon flanks protruding left & right of the floating crest
-		Components.CreateIconImage(headerWrap, "orn_ribbon_tail_left", UDim2.fromOffset(62, 50), UDim2.fromOffset(-42, 4), 8)
-		Components.CreateIconImage(headerWrap, "orn_ribbon_tail_right", UDim2.fromOffset(62, 50), UDim2.new(1, -20, 0, 4), 8)
+			local headerWrap = Instance.new("Frame")
+			headerWrap.Name = "HeaderCrestWrap"
+			headerWrap.Size = UDim2.fromOffset(bannerW, 50)
+			headerWrap.AnchorPoint = Vector2.new(0.5, 0)
+			headerWrap.Position = UDim2.new(0.5, 0, 0, -20)
+			headerWrap.BackgroundTransparency = 1
+			headerWrap.ClipsDescendants = false
+			headerWrap.ZIndex = 9
+			headerWrap.Parent = root
 
-		-- Floating sculpted royal sapphire & gold banner plaque
-		local header = Instance.new("Frame")
-		header.Name = "HeaderBanner"
-		header.Size = UDim2.fromScale(1, 1)
-		header.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		header.BorderSizePixel = 0
-		header.ZIndex = 10
-		header.Parent = headerWrap
+			Components.CreateIconImage(headerWrap, "orn_ribbon_tail_left", UDim2.fromOffset(62, 50), UDim2.fromOffset(-42, 4), 8)
+			Components.CreateIconImage(headerWrap, "orn_ribbon_tail_right", UDim2.fromOffset(62, 50), UDim2.new(1, -20, 0, 4), 8)
 
-		local hCorner = Instance.new("UICorner")
-		hCorner.CornerRadius = UDim.new(0, 12)
-		hCorner.Parent = header
-		local hGrad = Instance.new("UIGradient")
-		hGrad.Rotation = 90
-		hGrad.Color = ColorSequence.new(Theme.Color(Tokens.HEX.RoyalBlueBright), Theme.Color(Tokens.HEX.RoyalBlue))
-		hGrad.Parent = header
-		local hStroke = Instance.new("UIStroke")
-		hStroke.Color = Theme.Color(Tokens.HEX.AgedGoldBright)
-		hStroke.Thickness = 3.0
-		hStroke.Parent = header
+			local header = Instance.new("Frame")
+			header.Name = "HeaderBanner"
+			header.Size = UDim2.fromScale(1, 1)
+			header.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+			header.BorderSizePixel = 0
+			header.ZIndex = 10
+			header.Parent = headerWrap
 
-		-- R21.7 Layered diamond lattice + radiant center highlight inside floating header crest
-		local hdrSurf = LayeredSurface.Attach(header, { cornerRadius = 12, zBase = 10, topGloss = true })
-		hdrSurf:SetTexture("tex_diamond_mesh", { colorHex = "#FFFFFF", transparency = 0.80, tileSize = 28 })
-		hdrSurf:SetEffect("RadialGlow", { colorHex = "#80C8FF", transparency = 0.62, position = UDim2.fromScale(0.5, 0.35) })
+			local hCorner = Instance.new("UICorner")
+			hCorner.CornerRadius = UDim.new(0, 12)
+			hCorner.Parent = header
+			local hGrad = Instance.new("UIGradient")
+			hGrad.Rotation = 90
+			hGrad.Color = ColorSequence.new(Theme.Color(Tokens.HEX.RoyalBlueBright), Theme.Color(Tokens.HEX.RoyalBlue))
+			hGrad.Parent = header
+			local hStroke = Instance.new("UIStroke")
+			hStroke.Color = Theme.Color(Tokens.HEX.AgedGoldBright)
+			hStroke.Thickness = 3.0
+			hStroke.Parent = header
 
-		-- Subtle inner bevel rim inside header plaque
-		local hInner = Instance.new("Frame")
-		hInner.Size = UDim2.new(1, -8, 1, -8)
-		hInner.Position = UDim2.fromOffset(4, 4)
-		hInner.BackgroundTransparency = 1
-		hInner.ZIndex = 10
-		hInner.Parent = header
-		local hic = Instance.new("UICorner")
-		hic.CornerRadius = UDim.new(0, 8)
-		hic.Parent = hInner
-		local his = Instance.new("UIStroke")
-		his.Color = Color3.fromRGB(255, 255, 255)
-		his.Transparency = 0.72
-		his.Thickness = 1.2
-		his.Parent = hInner
+			local hdrSurf = LayeredSurface.Attach(header, { cornerRadius = 12, zBase = 10, topGloss = true })
+			hdrSurf:SetTexture("tex_diamond_mesh", { colorHex = "#FFFFFF", transparency = 0.80, tileSize = 28 })
+			hdrSurf:SetEffect("RadialGlow", { colorHex = "#80C8FF", transparency = 0.62, position = UDim2.fromScale(0.5, 0.35) })
 
-		-- Crown crest breaking above top center of the floating header!
-		Components.CreateIconImage(headerWrap, "rarity_legendary_crown_crest", UDim2.fromOffset(62, 28), UDim2.new(0.5, 0, 0, -10), 11, Vector2.new(0.5, 0.5))
-		-- Gold rivets anchoring left & right ends
-		Components.CreateIconImage(header, "orn_rivet_gold", UDim2.fromOffset(12, 12), UDim2.new(0, 10, 0.5, -6), 11)
-		Components.CreateIconImage(header, "orn_rivet_gold", UDim2.fromOffset(12, 12), UDim2.new(1, -22, 0.5, -6), 11)
+			local hInner = Instance.new("Frame")
+			hInner.Size = UDim2.new(1, -8, 1, -8)
+			hInner.Position = UDim2.fromOffset(4, 4)
+			hInner.BackgroundTransparency = 1
+			hInner.ZIndex = 10
+			hInner.Parent = header
+			local hic = Instance.new("UICorner")
+			hic.CornerRadius = UDim.new(0, 8)
+			hic.Parent = hInner
+			local his = Instance.new("UIStroke")
+			his.Color = Color3.fromRGB(255, 255, 255)
+			his.Transparency = 0.72
+			his.Thickness = 1.2
+			his.Parent = hInner
 
-		local titleLbl = Instance.new("TextLabel")
-		titleLbl.Name = "Title"
-		titleLbl.Size = UDim2.new(1, -48, 1, 0)
-		titleLbl.Position = UDim2.fromOffset(24, 0)
-		titleLbl.BackgroundTransparency = 1
-		titleLbl.FontFace = FONT_EXTRABOLD
-		titleLbl.TextSize = Tokens.TEXT_SIZE.Title - 1
-		titleLbl.TextColor3 = Theme.Color(Tokens.HEX.TextLight)
-		titleLbl.TextXAlignment = Enum.TextXAlignment.Center
-		titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
-		titleLbl.Text = upperTR(opts.title)
-		titleLbl.ZIndex = 11
-		titleLbl.Parent = header
-		Components.ApplyTextStroke(titleLbl, "#081730", 2.8)
+			Components.CreateIconImage(headerWrap, "rarity_legendary_crown_crest", UDim2.fromOffset(62, 28), UDim2.new(0.5, 0, 0, -10), 11, Vector2.new(0.5, 0.5))
+			Components.CreateIconImage(header, "orn_rivet_gold", UDim2.fromOffset(12, 12), UDim2.new(0, 10, 0.5, -6), 11)
+			Components.CreateIconImage(header, "orn_rivet_gold", UDim2.fromOffset(12, 12), UDim2.new(1, -22, 0.5, -6), 11)
 
-		if opts.closable then
-			-- Overlapping faceted ruby-red "X" corner gem button breaking out of top-right corner!
-			local closeBtn = Components.CreateButton({
-				name = "CloseBtn",
-				text = "X",
-				variant = "Danger",
-				size = UDim2.fromOffset(40, 40),
-				position = UDim2.new(1, -28, 0, -14),
-				onClick = opts.onClose,
-				parent = root,
-			})
-			closeBtn.ZIndex = 13
+			local titleLbl = Instance.new("TextLabel")
+			titleLbl.Name = "Title"
+			titleLbl.Size = UDim2.new(1, -48, 1, 0)
+			titleLbl.Position = UDim2.fromOffset(24, 0)
+			titleLbl.BackgroundTransparency = 1
+			titleLbl.FontFace = FONT_EXTRABOLD
+			titleLbl.TextSize = Tokens.TEXT_SIZE.Title - 1
+			titleLbl.TextColor3 = Theme.Color(Tokens.HEX.TextLight)
+			titleLbl.TextXAlignment = Enum.TextXAlignment.Center
+			titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			titleLbl.Text = upperTR(opts.title)
+			titleLbl.ZIndex = 11
+			titleLbl.Parent = header
+			Components.ApplyTextStroke(titleLbl, "#081730", 2.8)
 		end
 
-		bodyTop = 42
+		if opts.closable then
+			local closeKitProps = AssetRegistry.GetImageProps("kit_close_gem_x")
+			if closeKitProps.hasUploadedAsset then
+				local closeBtn = Instance.new("ImageButton")
+				closeBtn.Name = "CloseBtn"
+				closeBtn.Size = UDim2.fromOffset(46, 46)
+				closeBtn.Position = UDim2.new(1, -30, 0, -18)
+				closeBtn.BackgroundTransparency = 1
+				closeBtn.Image = closeKitProps.image
+				closeBtn.ScaleType = Enum.ScaleType.Fit
+				closeBtn.ZIndex = 13
+				closeBtn.Parent = root
+				if opts.onClose then
+					closeBtn.Activated:Connect(opts.onClose)
+				end
+			else
+				local closeBtn = Components.CreateButton({
+					name = "CloseBtn",
+					text = "X",
+					variant = "Danger",
+					size = UDim2.fromOffset(40, 40),
+					position = UDim2.new(1, -28, 0, -14),
+					onClick = opts.onClose,
+					parent = root,
+				})
+				closeBtn.ZIndex = 13
+			end
+		end
+
+		bodyTop = 44
 	end
 
 	local body = Instance.new("Frame")
@@ -793,13 +869,25 @@ function Components.CreateButton(opts: {
 	btn.ZIndex = 6
 	btn.Parent = opts.parent
 
-	-- 3D Bottom Lip (gives Clash Royale / Roblox front-page chunky tactile depth)
+	-- R21.8 Hand-Painted Sculpted 9-Slice Metallic Button (when uploaded; falls back cleanly to 3D Luau lip+face!)
+	local KIT_BTN_MAP: { [string]: string } = {
+		Primary = "kit_btn_gold",
+		Confirm = "kit_btn_emerald",
+		Tab = "kit_btn_sapphire",
+		Danger = "kit_btn_crimson",
+	}
+	local kitBtnKey = KIT_BTN_MAP[variantKey]
+	local kitBtnProps = if kitBtnKey then AssetRegistry.GetImageProps(kitBtnKey) else nil
+	local useSculptedBtn = (kitBtnProps ~= nil and kitBtnProps.hasUploadedAsset == true)
+
+	-- 3D Bottom Lip (used when sculpted PNG is not bound)
 	local lip = Instance.new("Frame")
 	lip.Name = "BaseLip"
 	lip.Size = UDim2.fromScale(1, 1)
 	lip.BackgroundColor3 = Theme.Color(v.lipHex or v.pressed)
 	lip.BorderSizePixel = 0
 	lip.Active = false
+	lip.Visible = not useSculptedBtn
 	lip.ZIndex = 6
 	lip.Parent = btn
 	local lipCorner = Instance.new("UICorner")
@@ -811,16 +899,35 @@ function Components.CreateButton(opts: {
 	lipStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	lipStroke.Parent = lip
 
-	-- Vibrant Gradient Top Face (sits 4px above bottom lip)
+	-- Vibrant Gradient Top Face (hosts button text; transparent when sculpted metallic PNG renders behind it)
 	local face = Instance.new("Frame")
 	face.Name = "Face"
-	face.Size = UDim2.new(1, 0, 1, -4)
+	face.Size = if useSculptedBtn then UDim2.fromScale(1, 1) else UDim2.new(1, 0, 1, -4)
 	face.Position = UDim2.fromOffset(0, 0)
 	face.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	face.BackgroundTransparency = if useSculptedBtn then 1 else 0
 	face.BorderSizePixel = 0
 	face.Active = false
 	face.ZIndex = 7
 	face.Parent = btn
+	if useSculptedBtn and kitBtnProps then
+		local btnArt = Instance.new("ImageLabel")
+		btnArt.Name = "SculptedButtonArt"
+		btnArt.Size = UDim2.fromScale(1, 1)
+		btnArt.BackgroundTransparency = 1
+		btnArt.Image = kitBtnProps.image
+		btnArt.ScaleType = Enum.ScaleType.Slice
+		btnArt.SliceCenter = Rect.new(68, 28, 316, 100)
+		btnArt.SliceScale = 0.42
+		btnArt.Active = false
+		btnArt.ZIndex = 7
+		btnArt.Parent = face
+		AssetRegistry.WatchImageLoad(btnArt, kitBtnKey :: string, function()
+			if btnArt.Parent then btnArt.Visible = false end
+			lip.Visible = true
+			face.BackgroundTransparency = 0
+		end)
+	end
 	local faceCorner = Instance.new("UICorner")
 	faceCorner.CornerRadius = UDim.new(0, Tokens.RADIUS.Button - 1)
 	faceCorner.Parent = face
@@ -835,7 +942,7 @@ function Components.CreateButton(opts: {
 	gloss.Size = UDim2.new(1, -10, 0, 7)
 	gloss.Position = UDim2.fromOffset(5, 3)
 	gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	gloss.BackgroundTransparency = if opts.disabled then 0.88 else 0.72
+	gloss.BackgroundTransparency = if useSculptedBtn then 1 elseif opts.disabled then 0.88 else 0.72
 	gloss.BorderSizePixel = 0
 	gloss.Active = false
 	gloss.ZIndex = 8
@@ -1069,6 +1176,28 @@ function Components.CreateRarityCard(opts: {
 	st.Thickness = if opts.selected or opts.equipped then 3.2 else 2.6
 	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	st.Parent = card
+
+	-- R21.8 Hand-Painted Hollow Sculpted Rarity Card Frame on Vertical Collector Cards (zero flat rectangular box!)
+	local kitCardId = (rSpec :: any).kitFrameAssetId :: string?
+	local kitCardProps = if (not isHoriz and kitCardId) then AssetRegistry.GetImageProps(kitCardId) else nil
+	local useSculptedCard = (kitCardProps ~= nil and kitCardProps.hasUploadedAsset == true)
+	if useSculptedCard and kitCardProps then
+		st.Enabled = false
+		local frameArt = Instance.new("ImageLabel")
+		frameArt.Name = "SculptedCardFrame"
+		frameArt.Size = UDim2.new(1, 16, 1, 16)
+		frameArt.Position = UDim2.fromOffset(-8, -8)
+		frameArt.BackgroundTransparency = 1
+		frameArt.Image = kitCardProps.image
+		frameArt.ScaleType = Enum.ScaleType.Stretch
+		frameArt.Active = false
+		frameArt.ZIndex = 10
+		frameArt.Parent = card
+		AssetRegistry.WatchImageLoad(frameArt, kitCardId :: string, function()
+			if frameArt.Parent then frameArt.Visible = false end
+			st.Enabled = true
+		end)
+	end
 
 	Components.AddInnerBevelAndShadow(card, Tokens.RADIUS.Card, 6)
 

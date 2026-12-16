@@ -168,6 +168,24 @@ AssetRegistry.ASSETS = {
 	tex_hex_armor = entry("tex_hex_armor", "Texture", "assets/ui/textures/tex_hex_armor.png", 128, 128, false),
 	tex_blueprint_grid = entry("tex_blueprint_grid", "Texture", "assets/ui/textures/tex_blueprint_grid.png", 128, 128, false),
 	tex_radial_glow_soft = entry("tex_radial_glow_soft", "Effect", "assets/ui/textures/tex_radial_glow_soft.png", 256, 256, false),
+
+	-- R21.8 Hand-Painted AAA Sculpted UI Art Kit (16 hollow/beveled assets -> 118 total)
+	kit_modal_frame_citadel = entry("kit_modal_frame_citadel", "SculptedKit", "assets/ui/citadel_kit/kit_modal_frame_citadel.png", 512, 512, true, { 112, 112, 400, 400 }),
+	kit_header_winged_crest = entry("kit_header_winged_crest", "SculptedKit", "assets/ui/citadel_kit/kit_header_winged_crest.png", 1024, 320, false),
+	kit_bottom_dock_bridge = entry("kit_bottom_dock_bridge", "SculptedKit", "assets/ui/citadel_kit/kit_bottom_dock_bridge.png", 1024, 224, false),
+	kit_quick_rail_octagon = entry("kit_quick_rail_octagon", "SculptedKit", "assets/ui/citadel_kit/kit_quick_rail_octagon.png", 256, 256, false),
+	kit_card_common_iron = entry("kit_card_common_iron", "SculptedKit", "assets/ui/citadel_kit/kit_card_common_iron.png", 384, 448, false),
+	kit_card_uncommon_emerald = entry("kit_card_uncommon_emerald", "SculptedKit", "assets/ui/citadel_kit/kit_card_uncommon_emerald.png", 384, 448, false),
+	kit_card_rare_sapphire = entry("kit_card_rare_sapphire", "SculptedKit", "assets/ui/citadel_kit/kit_card_rare_sapphire.png", 384, 448, false),
+	kit_card_epic_amethyst = entry("kit_card_epic_amethyst", "SculptedKit", "assets/ui/citadel_kit/kit_card_epic_amethyst.png", 384, 448, false),
+	kit_card_legendary_gold = entry("kit_card_legendary_gold", "SculptedKit", "assets/ui/citadel_kit/kit_card_legendary_gold.png", 384, 448, false),
+	kit_card_mythic_astral = entry("kit_card_mythic_astral", "SculptedKit", "assets/ui/citadel_kit/kit_card_mythic_astral.png", 384, 448, false),
+	kit_btn_gold = entry("kit_btn_gold", "SculptedKit", "assets/ui/citadel_kit/kit_btn_gold.png", 384, 128, true, { 68, 28, 316, 100 }),
+	kit_btn_emerald = entry("kit_btn_emerald", "SculptedKit", "assets/ui/citadel_kit/kit_btn_emerald.png", 384, 128, true, { 68, 28, 316, 100 }),
+	kit_btn_sapphire = entry("kit_btn_sapphire", "SculptedKit", "assets/ui/citadel_kit/kit_btn_sapphire.png", 384, 128, true, { 68, 28, 316, 100 }),
+	kit_btn_crimson = entry("kit_btn_crimson", "SculptedKit", "assets/ui/citadel_kit/kit_btn_crimson.png", 384, 128, true, { 68, 28, 316, 100 }),
+	kit_close_gem_x = entry("kit_close_gem_x", "SculptedKit", "assets/ui/citadel_kit/kit_close_gem_x.png", 128, 128, false),
+	kit_ribbon_side_tab = entry("kit_ribbon_side_tab", "SculptedKit", "assets/ui/citadel_kit/kit_ribbon_side_tab.png", 256, 96, true, { 42, 22, 180, 74 }),
 }
 
 local failedLoadReasons: { [string]: string } = {}
